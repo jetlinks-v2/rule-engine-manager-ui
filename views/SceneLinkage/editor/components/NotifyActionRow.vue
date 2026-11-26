@@ -1,66 +1,94 @@
 <template>
   <SceneNodeCard v-if="!dialogOnly" :class="['notify-action-row', { 'notify-action-row--invalid': invalid }]" :title="$t('IotSceneLinkage.action.sendNotify')" icon="NotificationOutlined" :number="index + 1">
     <template #actions><a-tooltip :title="$t('IotSceneLinkage.action.edit')"><a-button type="text" @click="openEditor"><AIcon type="EditOutlined" /></a-button></a-tooltip><a-button type="text" danger @click="$emit('remove')"><AIcon type="DeleteOutlined" /></a-button></template>
-    <SceneNotifySummary :config="action.config" :options="action.options" :users="users" :methods="methods" />
+    <SceneNotifySummary :config="action.config" :options="previewOptions" :users="users" :methods="methods" />
   </SceneNodeCard>
 
   <a-modal :open="editorVisible" :title="$t('IotSceneLinkage.action.sendNotify')" :mask-closable="false" @cancel="cancelEditor" @ok="saveEditor">
-    <div class="notify-action-row__editor">
-      <div class="notify-action-row__main">
-        <span class="notify-action-row__label">{{ $t('IotSceneLinkage.action.send') }}</span>
+    <a-form class="notify-action-row__editor" layout="vertical">
+      <a-form-item :label="$t('IotSceneLinkage.form.notifyMethod')" required>
         <a-select
           class="notify-action-row__method"
+          size="large"
           popup-class-name="scene-editor__compact-dropdown"
           :dropdown-match-select-width="false"
           :value="methodValue"
           :loading="methodsLoading"
           :placeholder="$t('IotSceneLinkage.placeholder.notifyMethod')"
+          :aria-label="$t('IotSceneLinkage.form.notifyMethod')"
           :options="methodOptions"
           @change="changeMethod"
         />
-        <span class="notify-action-row__label">{{ $t('IotSceneLinkage.action.to') }}</span>
-        <a-select
-          class="notify-action-row__users"
-          popup-class-name="scene-editor__resource-dropdown"
-          :dropdown-match-select-width="false"
-          mode="multiple"
-          :value="recipientIds"
-          :loading="usersLoading"
-          :placeholder="$t('IotSceneLinkage.placeholder.notifyUsers')"
-          :options="userOptions"
-          @dropdownVisibleChange="loadUsers"
-          @popupScroll="handleUserPopupScroll"
-          @change="changeRecipients"
-        />
-      </div>
-      <div class="notify-action-row__content">
-      <span class="notify-action-row__content-label">
-        {{ $t('IotSceneLinkage.form.notifyContent') }}
-        <a-tooltip :title="$t('IotSceneLinkage.hint.notifyContentTemplate')">
-          <AIcon class="notify-action-row__help" type="QuestionCircleOutlined" />
-        </a-tooltip>
-        ：
-      </span>
-      <span v-if="templateContent" class="notify-action-row__template">
-        <template v-for="(segment, segmentIndex) in templateSegments" :key="segmentIndex">
-          <span v-if="segment.variable" class="notify-action-row__variable" :title="segment.token">{{ segment.text }}</span>
-          <span v-else>{{ segment.text }}</span>
+      </a-form-item>
+      <a-form-item v-if="requiresRecipients" :label="$t('IotSceneLinkage.form.notifyRecipients')" required>
+        <a-radio-group v-if="recipientKinds.length > 1" v-model:value="recipientKind" size="small" class="notify-action-row__kinds">
+          <a-radio-button v-for="kind in recipientKinds" :key="kind" :value="kind">{{ $t('IotSceneLinkage.recipient.' + kind) }}</a-radio-button>
+        </a-radio-group>
+        <template v-if="recipientKind !== 'people'">
+          <a-alert v-if="recipientDirectory?.status === 'error'" type="error" show-icon :message="$t('IotSceneLinkage.recipient.failed')">
+            <template #action><a-button type="link" size="small" @click="retryRecipients">{{ $t('IotSceneLinkage.recipient.retry') }}</a-button></template>
+          </a-alert>
+          <a-select v-else class="notify-action-row__scope" :value="scopeIds" :options="scopeOptions" mode="multiple" show-search option-filter-prop="label" :max-tag-count="2"
+            :loading="recipientDirectory?.status === 'loading'" :placeholder="$t('IotSceneLinkage.recipient.selectScope')" @update:value="changeScope">
+            <template #notFoundContent>{{ $t('IotSceneLinkage.recipient.noResults') }}</template>
+          </a-select>
         </template>
-      </span>
-      <span v-else class="notify-action-row__template">{{ $t('IotSceneLinkage.action.notifyTemplate') }}</span>
+        <a-popover v-else :open="recipientPopoverOpen" trigger="click" placement="bottomLeft" @open-change="openRecipients">
+          <template #content>
+            <div class="notify-recipient-panel" role="dialog" :aria-label="$t('IotSceneLinkage.form.notifyRecipients')" @keydown.esc.stop.prevent="closeRecipients">
+              <a-input v-model:value="recipientSearch" allow-clear :placeholder="$t('IotSceneLinkage.recipient.search')" :aria-label="$t('IotSceneLinkage.recipient.search')"><template #prefix><AIcon type="SearchOutlined" /></template></a-input>
+              <div class="notify-recipient-panel__items" @scroll="handleUserPopupScroll">
+                <div v-for="user in filteredUsers" :key="user.id" class="notify-recipient-panel__item">
+                  <a-checkbox :checked="recipientIds.includes(user.id)" :disabled="usersLoading" @change="toggleRecipient(user.id)">
+                    <span class="notify-recipient-panel__person"><AIcon type="UserOutlined" /><span class="notify-recipient-panel__text"><span :title="formatNotificationRecipient(user)">{{ user.name || user.username }}</span><small v-if="user.username" :title="user.username">{{ user.username }}</small></span></span>
+                  </a-checkbox>
+                </div>
+                <div v-if="usersLoading" class="notify-recipient-panel__state" role="status"><a-spin size="small" /> {{ $t('IotSceneLinkage.recipient.loading') }}</div>
+                <div v-else-if="!filteredUsers.length" class="notify-recipient-panel__state" role="status">{{ $t(recipientSearch.trim() ? 'IotSceneLinkage.recipient.noResults' : 'IotSceneLinkage.recipient.empty') }}</div>
+                <a-button v-if="usersHasMore" type="link" size="small" block :loading="usersLoading" @click="$emit('load-more-users')">{{ $t('IotSceneLinkage.recipient.loadMore') }}</a-button>
+              </div>
+            </div>
+          </template>
+          <a-button ref="recipientTrigger" class="notify-action-row__users" :class="{ 'is-open': recipientPopoverOpen }" :disabled="!methodValue" :aria-label="$t('IotSceneLinkage.form.notifyRecipients')" :aria-expanded="recipientPopoverOpen" aria-haspopup="dialog" @keydown.esc.stop.prevent="closeRecipients">
+            <span class="notify-action-row__selected"><AIcon type="TeamOutlined" /><SelectionSummary :names="selectedRecipientNames" :placeholder="$t('IotSceneLinkage.placeholder.notifyUsers')" /></span><AIcon type="DownOutlined" />
+          </a-button>
+        </a-popover>
+      </a-form-item>
+      <a-alert v-else-if="selectedMethod && !selectedMethod.templateId" type="warning" show-icon :message="$t('IotSceneLinkage.hint.notifyTemplateRequired')" />
+      <p v-else class="notify-action-row__hint">{{ $t('IotSceneLinkage.hint.fixedNotifyRecipients') }}</p>
+      <p class="notify-action-row__hint">{{ $t('IotSceneLinkage.hint.notifyContentTemplate') }}</p>
+    </a-form>
+    <SceneConfigPreview class="notify-action-row__preview" :hint="!isSceneNotifyConfigured(action.config, methods) ? $t('IotSceneLinkage.message.notifyRequired') : undefined">
+      <div v-if="requiresRecipients" class="notify-action-row__recipient-preview">
+        <span>{{ selectedMethod?.name || previewOptions.channelName }}</span>
+        <section v-for="group in recipientGroups" :key="group.type" class="notify-action-row__recipient-group" role="group" :aria-label="$t('IotSceneLinkage.recipient.' + group.type)">
+          <span class="notify-action-row__recipient-label">{{ $t('IotSceneLinkage.recipient.' + group.type) }}</span>
+          <div class="notify-action-row__recipient-tags">
+            <a-tag v-for="item in group.items" :key="item.id" closable @close.prevent="removePreviewRecipient(group.type, item.id)">
+              <span :title="item.name">{{ item.name }}</span>
+              <template #closeIcon><button type="button" class="notify-action-row__remove-recipient" :aria-label="$t('IotSceneLinkage.recipient.remove', { name: item.name })"><AIcon type="CloseOutlined" /></button></template>
+            </a-tag>
+          </div>
+        </section>
       </div>
-    </div>
+      <SceneNotifySummary v-else :config="action.config" :options="previewOptions" :users="users" :methods="methods" />
+    </SceneConfigPreview>
   </a-modal>
 </template>
 
 <script setup lang="ts">
+import { useSceneNotifyRecipients } from '../useSceneNotification'
+import SceneConfigPreview from './SceneConfigPreview.vue'
+import SelectionSummary from '@jetlinks-web-core/components/SelectionSummary'
 import { computed, onMounted, ref, watch } from 'vue'
 import SceneNodeCard from './SceneNodeCard.vue'
 import SceneNotifySummary from './SceneNotifySummary.vue'
 import { useI18n } from 'vue-i18n'
 import { onlyMessage } from '@jetlinks-web-core/utils/comm'
 import type { SceneNotifyMethod, SceneNotifyUser } from '../../../../api/scene-linkage'
+import { formatNotificationRecipient, getNotificationSummary, getNotificationRecipientGroups, type SceneNotifyRecipientKind } from '../notificationSummary'
 import type { SceneActionForm } from '../../utils'
+import { changeSceneNotifyMethod, isSceneNotifyConfigured, requiresSceneNotifyRecipients } from '../../../../utils/sceneNotify'
 
 const props = defineProps<{
   action: SceneActionForm
@@ -69,6 +97,7 @@ const props = defineProps<{
   users: SceneNotifyUser[]
   methodsLoading?: boolean
   usersLoading?: boolean
+  usersHasMore?: boolean
   invalid?: boolean
   autoOpen?: boolean
   /** 详细模式沿用此对话框，但由原版动作卡承载列表项。 */
@@ -88,57 +117,48 @@ const emit = defineEmits<{
 const { t } = useI18n()
 
 const methodValue = computed(() => props.action.config?.notifyChannelIds?.[0])
+const selectedMethod = computed(() => props.methods.find(method => method.id === methodValue.value))
+const requiresRecipients = computed(() => requiresSceneNotifyRecipients(selectedMethod.value))
 const recipientIds = computed(() => props.action.config?.userIds || [])
 const methodOptions = computed(() => props.methods.map(method => ({
   label: method.name,
   value: method.id,
 })))
-const userOptions = computed(() => props.users.map(user => ({
-  label: user.email || user.telephone || user.username
-    ? `${user.name || user.username} (${user.email || user.telephone || user.username})`
-    : user.name,
-  value: user.id,
-})))
-const templateContent = computed(() => String(
-  props.action.options?.templateContent
-  || props.action.options?.channelName
-  || '',
-))
-const templateSegments = computed(() => {
-  const variableNames = new Map(
-    (Array.isArray(props.action.options?.templateVariables) ? props.action.options.templateVariables : [])
-      .map((variable: any) => [String(variable?.id || ''), String(variable?.name || variable?.i18nName || '').trim()] as const)
-      .filter(([id, name]) => Boolean(id && name)),
-  )
-  const segments: Array<{ text: string; variable: boolean; token?: string }> = []
-  const pattern = /\$\{[^}]+}/g
-  let offset = 0
-  let matched: RegExpExecArray | null
-  while ((matched = pattern.exec(templateContent.value))) {
-    if (matched.index > offset) segments.push({ text: templateContent.value.slice(offset, matched.index), variable: false })
-    const variableId = matched[0].slice(2, -1).trim()
-    segments.push({ text: variableNames.get(variableId) || t('IotSceneLinkage.notify.unnamedVariable'), token: matched[0], variable: true })
-    offset = matched.index + matched[0].length
-  }
-  if (offset < templateContent.value.length || !segments.length) segments.push({ text: templateContent.value.slice(offset), variable: false })
-  return segments
+const recipientPopoverOpen = ref(false)
+const recipientSearch = ref('')
+const recipientTrigger = ref<{ focus: () => void }>()
+const filteredUsers = computed(() => {
+  const keyword = recipientSearch.value.trim().toLocaleLowerCase()
+  return keyword ? props.users.filter(user => user.name?.toLocaleLowerCase().includes(keyword) || user.username?.toLocaleLowerCase().includes(keyword)) : props.users
 })
+const selectedRecipientNames = computed(() => recipientIds.value.length
+  ? getNotificationSummary({ ...props.action.config, dimensions: [] }, props.action.options, t, props.users, props.methods).recipients : [])
 const editorVisible = ref(false)
+const { kind: recipientKind, kinds: recipientKinds, directory: recipientDirectory, ids: scopeIds, options: scopeOptions, scopeNames, change: buildScopeAction, remove: buildRemoveRecipientAction, retry: retryRecipients } = useSceneNotifyRecipients(() => props.action, () => selectedMethod.value, () => editorVisible.value)
+const previewOptions = computed(() => ({ ...props.action.options, recipientScopes: scopeNames.value }))
+const recipientGroups = computed(() => getNotificationRecipientGroups(props.action.config, previewOptions.value, t, props.users))
+function removePreviewRecipient(type: SceneNotifyRecipientKind, id: string) {
+  emit('change', buildRemoveRecipientAction(type, id))
+}
+const changeScope = (value: unknown) => {
+  if (Array.isArray(value)) emit('change', buildScopeAction(value.filter((id): id is string => typeof id === 'string')))
+}
 const originalAction = ref<SceneActionForm>()
 const createdByPicker = ref(false)
 
 
 onMounted(() => {
-  if (recipientIds.value.length) emit('load-users', true)
+  if (requiresRecipients.value && recipientIds.value.length) emit('load-users', true)
 })
 
 /** Notification configuration is committed by the dialog, so closing it restores the action snapshot. */
 function openEditor() {
   originalAction.value = JSON.parse(JSON.stringify(props.action)) as SceneActionForm
   editorVisible.value = true
-  emit('load-users', true)
+  if (requiresRecipients.value) emit('load-users', true)
 }
 function cancelEditor() {
+  recipientPopoverOpen.value = false
   if (createdByPicker.value) emit('cancel-new')
   else if (originalAction.value) emit('change', originalAction.value)
   originalAction.value = undefined
@@ -146,28 +166,44 @@ function cancelEditor() {
   editorVisible.value = false
 }
 function saveEditor() {
-  if (!methodValue.value || !recipientIds.value.length) {
+  if (!isSceneNotifyConfigured(props.action.config, props.methods)) {
     onlyMessage(t('IotSceneLinkage.message.notifyRequired'), 'warning')
     return
   }
   // 名称只写入 options 展示元数据，运行时仍使用原有渠道和用户 ID。
   const action = {
     ...props.action,
+    config: selectedMethod.value ? changeSceneNotifyMethod(props.action.config, selectedMethod.value) : props.action.config,
     options: {
       ...props.action.options,
       channelName: props.methods.find(method => method.id === methodValue.value)?.name || props.action.options?.channelName,
-      users: props.users.filter(user => recipientIds.value.includes(user.id)).map(user => ({ id: user.id, name: user.name })),
+      fixedRecipient: !requiresRecipients.value,
+      recipientScopes: requiresRecipients.value ? scopeNames.value : [],
+      users: requiresRecipients.value ? props.users.filter(user => recipientIds.value.includes(user.id)).map(user => ({ id: user.id, name: user.name, username: user.username })) : [],
     },
   }
   emit('change', action)
   emit('saved', action)
+  recipientPopoverOpen.value = false
   originalAction.value = undefined
   createdByPicker.value = false
   editorVisible.value = false
 }
 
-const loadUsers = (open: boolean) => {
-  if (open) emit('load-users', true)
+function openRecipients(open: boolean) {
+  recipientPopoverOpen.value = open && Boolean(methodValue.value)
+  if (recipientPopoverOpen.value) {
+    recipientSearch.value = ''
+    emit('load-users', true)
+  }
+}
+function closeRecipients() {
+  recipientPopoverOpen.value = false
+  recipientTrigger.value?.focus()
+}
+function toggleRecipient(id: string) {
+  if (props.usersLoading) return
+  changeRecipients(recipientIds.value.includes(id) ? recipientIds.value.filter((value: string) => value !== id) : [...recipientIds.value, id])
 }
 
 const handleUserPopupScroll = (event: Event) => {
@@ -177,9 +213,13 @@ const handleUserPopupScroll = (event: Event) => {
   }
 }
 
-const changeMethod = (channelId: string) => {
+const changeMethod = (channelId: unknown) => {
   const method = props.methods.find(item => item.id === channelId)
-  if (method) emit('method-change', method)
+  if (method) {
+    recipientKind.value = 'people'
+    emit('method-change', method)
+    if (requiresSceneNotifyRecipients(method)) emit('load-users', true)
+  }
 }
 
 const changeRecipients = (userIds: string[]) => {
@@ -195,33 +235,42 @@ watch(() => props.autoOpen, value => {
   openEditor()
   emit('opened')
 }, { immediate: true })
+watch(methodValue, () => { recipientPopoverOpen.value = false; recipientSearch.value = '' })
 </script>
 
 <style scoped>
 .notify-action-row { margin-bottom: var(--space-3, 12px); }
 .notify-action-row--invalid { border-color: var(--ant-color-error); }
-.notify-action-row__summary { display: grid; grid-template-columns: 22px 28px max-content minmax(0, 1fr) auto auto; gap: var(--space-3, 12px); align-items: center; min-width: 0; }
-.notify-action-row__summary-text { min-width: 0; overflow: hidden; color: var(--ant-color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
-.notify-action-row__editor { display: grid; gap: var(--space-4, 16px); }
-.notify-action-row__main { display: flex; flex-wrap: nowrap; align-items: center; min-width: max-content; gap: var(--space-3, 12px); min-height: 32px; }
-.notify-action-row__index { display: grid; place-items: center; flex: none; width: 22px; height: 22px; color: var(--ant-color-primary); background: #eef4ff; border-radius: 50%; font-size: 12px; font-weight: 600; }
-.notify-action-row__icon { display: grid; place-items: center; width: 28px; height: 28px; color: #d46b08; background: #fff7e8; border-radius: 6px; }
-.notify-action-row__icon :deep(.anticon) { display: block; line-height: 1; }
-.notify-action-row__label, .notify-action-row__content { color: var(--ant-color-text-secondary); font-size: 13px; }
-.notify-action-row__method {
-	flex: 0 0 var(--scene-linkage-compact-select-width, 8rem);
-	width: var(--scene-linkage-compact-select-width, 8rem);
-}
-.notify-action-row__users {
-	flex: 0 0 var(--scene-linkage-resource-select-width, 18rem);
-	width: var(--scene-linkage-resource-select-width, 18rem);
-	min-width: var(--scene-linkage-resource-select-width, 18rem);
-}
-.notify-action-row__content { display: flex; gap: var(--space-2, 8px); align-items: flex-start; width: 100%; max-width: 100%; box-sizing: border-box; padding-top: var(--space-3, 12px); line-height: 24px; }
-.notify-action-row__content-label { display: inline-flex; flex: none; gap: var(--space-1, 4px); align-items: center; }
-.notify-action-row__remove { flex: none; margin-left: auto; }
-.notify-action-row__help { color: var(--ant-color-text-tertiary); cursor: help; }
-.notify-action-row__template { flex: 1; min-width: 0; max-width: 100%; color: var(--ant-color-text); font-weight: 500; overflow-wrap: anywhere; word-break: break-word; white-space: pre-wrap; }
-.notify-action-row__variable { display: inline-flex; align-items: center; margin: 0 2px; padding: 0 5px; color: var(--ant-color-primary); background: color-mix(in srgb, var(--ant-color-primary) 12%, var(--ant-color-bg-container)); border-radius: 4px; font-weight: 650; }
-@media (max-width: 960px) { .notify-action-row__users { min-width: 180px; } .notify-action-row__content { padding-left: 0; } }
+.notify-action-row__editor { display: grid; gap: var(--space-4, 16px); min-width: 0; }
+.notify-action-row__editor :deep(.ant-form-item) { margin-bottom: 0; }
+.notify-action-row__method, .notify-action-row__users { width: 100%; min-width: 0; }
+.notify-action-row__users { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px; text-align: left; }
+.notify-action-row__selected { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; overflow: hidden; }
+.notify-action-row__selected > .selection-summary { flex: 1; }
+.notify-action-row__users > :deep(.anticon) { flex: none; margin-left: 8px; color: var(--jet-theme-text-disabled, #86909c); font-size: 12px; }
+.notify-action-row__users.is-open, .notify-action-row__users:focus-visible { border-color: var(--ant-color-primary, #1677ff); background: var(--ant-color-primary-bg, #edf5ff); outline: 2px solid var(--ant-color-primary-border, #d8e8ff); }
+.notify-recipient-panel { width: min(300px, calc(100vw - 64px)); }
+.notify-recipient-panel__items { max-height: 268px; overflow-y: auto; padding: 4px 0; }
+.notify-recipient-panel__item { min-height: 44px; border-radius: 4px; }
+.notify-recipient-panel__item:hover { background: var(--ant-color-fill-quaternary, #f7f8fb); }
+.notify-recipient-panel__item :deep(.ant-checkbox-wrapper) { display: flex; width: 100%; min-height: 44px; align-items: center; margin: 0; padding: 3px 8px; font-size: 14px; }
+.notify-recipient-panel__item :deep(.ant-checkbox + span) { flex: 1; min-width: 0; padding-right: 0; }
+.notify-recipient-panel__person { display: flex; width: 100%; align-items: center; gap: 10px; }
+.notify-recipient-panel__person > :deep(.anticon) { flex: none; color: var(--ant-color-primary, #1677ff); }
+.notify-recipient-panel__text { display: flex; flex: 1; min-width: 0; align-items: center; justify-content: space-between; gap: 12px; line-height: 19px; }
+.notify-recipient-panel__text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.notify-recipient-panel__text small { flex: none; max-width: min(136px, 55%); overflow: hidden; color: var(--jet-theme-text-secondary, #86909c); font-size: 12px; line-height: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.notify-recipient-panel__state { padding: 12px 4px; color: var(--jet-theme-text-secondary, #86909c); font-size: 12px; }
+.notify-action-row__kinds { display: flex; width: fit-content; margin-bottom: 12px; }
+.notify-action-row__hint { margin: 0; color: var(--jet-theme-text-secondary, #595959); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.notify-action-row__preview { max-height: min(280px, 36dvh); }
+.notify-action-row__preview :deep(.scene-summary-parts__field) { display: inline-block; max-width: calc(100% - 4px); box-sizing: border-box; }
+.notify-action-row__recipient-preview, .notify-action-row__recipient-group { display: grid; min-width: 0; gap: var(--space-1, 4px); }
+.notify-action-row__recipient-preview { gap: var(--space-2, 8px); }
+.notify-action-row__recipient-label { color: var(--jet-theme-text-secondary, #595959); font-size: 12px; line-height: 18px; }
+.notify-action-row__recipient-tags { display: flex; flex-wrap: wrap; min-width: 0; gap: var(--space-1, 4px); }
+.notify-action-row__recipient-tags :deep(.ant-tag) { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; margin: 0; }
+.notify-action-row__recipient-tags :deep(.ant-tag > span:first-child) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notify-action-row__remove-recipient { display: inline-flex; flex: none; align-items: center; justify-content: center; padding: 0; border: 0; background: none; color: var(--jet-theme-text-secondary, #595959); cursor: pointer; }
+.notify-action-row__remove-recipient:focus-visible { outline: 2px solid var(--ant-color-primary, #1677ff); outline-offset: 2px; }
 </style>

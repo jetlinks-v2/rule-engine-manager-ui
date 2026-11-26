@@ -1,5 +1,10 @@
+import { notificationRecipientCapabilities, queryNotificationRecipientNotifier } from '@jetlinks-web-core/api/notificationRecipients'
+import type { NotificationRecipient, NotificationRecipientType } from '@jetlinks-web-core/api/notificationRecipients'
 import { request } from '@jetlinks-web/core'
 import { IOT_DEVICE_LIST_EXCLUDED_ACCESS_PROVIDERS } from './deviceListDefaultTerms'
+import { toSceneNotifyMethods } from '../utils/sceneNotify'
+
+export type { NotificationRecipient }
 
 export type SceneEntity = Record<string, any>
 
@@ -18,11 +23,24 @@ export type SceneDetail = SceneEntity & {
   runtimeInfo?: SceneRuntimeInfo | null
 }
 
+/** 场景通知的持久化配置；展示名称仅保存在动作 options。 */
+export interface SceneNotifyConfig {
+  notifyChannelIds?: string[]
+  userIds?: string[]
+  dimensions?: NotificationRecipient[]
+  useThirdPartyRelation?: boolean
+}
+
 export interface SceneNotifyMethod {
   id: string
   providerId: string
   name: string
   channelProvider: string
+  /** 固定目标和组织角色能力与视觉告警共用。 */
+  fixedRecipient?: boolean
+  templateId?: string
+  notifierId?: string
+  recipientTypes?: NotificationRecipientType[]
 }
 
 export interface SceneNotifyUser {
@@ -31,6 +49,7 @@ export interface SceneNotifyUser {
   username?: string
   email?: string
   telephone?: string
+  orgName?: string
 }
 
 export interface SceneProviderInfo {
@@ -52,23 +71,24 @@ export interface AiSceneTreeOption {
   children: AiTaskTargetOption[]
 }
 
-export interface AiAggregateTaskOption {
+export interface AiVisualAlarmTaskOption {
   id: string
   name: string
   sceneId: string
   alarmLevel?: number
-  timeInterval?: Record<string, unknown> | null
-  videoCount?: number
+  timerPeriodSpec?: Record<string, unknown> | null
+  sourceCount?: number
   state?: string | { value?: string, text?: string }
   taskTargets: AiTaskTargetOption[]
 }
 
-export interface AiAggregateTaskVideoScope {
+export interface AiVisualAlarmTask {
   id: string
-  aggregateTaskId: string
-  deviceId: string
-  channelId: string
-  sourceName?: string
+  name: string
+  type: string
+  enabled?: boolean
+  trigger?: { type?: string; config?: { sceneId?: string; taskTarget?: string; targets?: unknown[] } }
+  actions?: Array<{ type: string; config?: { alarmLevel?: number; timerPeriodSpec?: Record<string, unknown> | null } }>
 }
 
 export interface AiEventMediaDevice {
@@ -81,7 +101,9 @@ export interface AiEventMediaDevice {
 export interface AiEventMediaChannel {
   id: string
   deviceId: string
-  channelId: string
+  channelId?: string
+  /** 设备映射来源不通过媒体播放接口预览。 */
+  mappingType?: 'event' | 'property'
   name?: string
   image?: string
   others?: { playerScreenshotCover?: string }
@@ -202,11 +224,21 @@ export const queryAiSceneTreeNoPaging = () =>
 export const queryAiAlarmSceneTree = (data: Record<string, any>) =>
   request.post('/ai/scene/alarm/tree/_query', data)
 
-export const queryAiAggregateTasks = (data: Record<string, any>) =>
-  request.post('/ai/aggregate/task/list/_query', data)
+/** JSON 标量条件交给 ORM 按数据库方言转换，分页前先限定业务类型和场景算法。 */
+export const queryAiVisualAlarmTasks = (data: Record<string, any>, scope: { sceneId?: string; taskTarget?: string } = {}) =>
+  request.post('/ai/trigger/tasks/_query', {
+    ...data,
+    terms: [
+      { column: 'type', termType: 'eq', value: 'visualAlarm' },
+      ...Object.entries(scope).filter(([, value]) => value).map(([key, value]) => ({
+        column: 'trigger', termType: 'json_value', value: { path: `$.config.${key}`, termType: 'eq', value },
+      })),
+      ...(data.terms?.length ? [{ terms: data.terms }] : []),
+    ],
+  })
 
-export const queryAiAggregateTaskVideos = (id: string) =>
-  request.get<AiAggregateTaskVideoScope[]>(`/ai/aggregate/task/${encodeURIComponent(id)}/videos/_query`)
+export const getAiVisualAlarmTask = (id: string) =>
+  request.get(`/ai/trigger/tasks/${encodeURIComponent(id)}`) as Promise<{ result: AiVisualAlarmTask }>
 
 // 区域、网关和通道接口均在服务端执行资产权限过滤；场景联动仅按来源组织展示，不能在前端补造权限条件。
 export const queryAiEventSpaceTree = () =>
@@ -274,6 +306,22 @@ export const querySceneContextRecords = (id: string, contextId: string, data: Re
 
 export const querySceneNotifyChannels = () =>
   request.get('/notify/channel/all')
+
+/** 两种场景编辑模式共用当前用户可访问的通知渠道。 */
+export async function querySceneNotifyMethods(): Promise<SceneNotifyMethod[]> {
+  const response = await querySceneNotifyChannels()
+  if (response?.success === false) throw new Error('Notification channels unavailable')
+  const result = response?.result ?? response
+  const providers = Array.isArray(result) ? result : result?.data
+  if (!Array.isArray(providers)) throw new Error('Invalid notification channels')
+  const configs = new Map<string, ReturnType<typeof queryNotificationRecipientNotifier>>()
+  return Promise.all(toSceneNotifyMethods(providers).map(async method => {
+    if (!method.notifierId) return method
+    const pending = configs.get(method.notifierId) ?? queryNotificationRecipientNotifier(method.notifierId)
+    configs.set(method.notifierId, pending)
+    return { ...method, ...notificationRecipientCapabilities(await pending) }
+  }))
+}
 
 export const queryCurrentSceneNotifyUser = () =>
   request.get('/user/detail')

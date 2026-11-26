@@ -1,5 +1,18 @@
 # 告警中心仪表盘组件方案
 
+## 告警中心文档帮助补点
+
+已按浏览器 9 条标注补齐 12 个可配置帮助点位，范围仅为运行时三个 owning modules：
+
+- 本模块启动登记 `rule-engine/DashBoard` 下 7 个点位：`quickStart.iotRules`、`quickStart.visionRules`、`quickStart.templates`、`quickStart.channels`、`dashboard.alarmTrend`、`dashboard.iotHandling`、`dashboard.visionHandling`。实现位于 `documentHelpPoints.ts`、`index.ts#register`、`visDashboard/AlarmCenter/components/AlarmQuickStartPanel.vue` 和 `AlarmWidget.vue`。
+- 设备模块在告警记录卡登记 `iot-user/device/alarm` 下的 `history.logs`、`history.handles`；AI 模块在视觉事件登记 `video/event` 下的 `scope.scene`、`review.noiseStats`，在选择告警事件标题登记 `machine-vision/VisualAlarm` 下的 `rule.event`。对应实现与验证记录位于设备 `views/device/alarm/README.md` 和 AI `docs/plans/video-event-result-summary.md`、`visual-alarm-preview.md`。
+
+各模块启动即登记，业务页面尚未访问也可在文档管理配置；中英日名称与正文沿用现有能力，未配置/禁用时隐藏，不预置正文。快速开始关闭 `JEllipsis` 原省略浮层并保留短描述，整卡导航与帮助为兄弟按钮；图表标题帮助隔离指针按下事件，画布内容仍在 `.no-drag` 区域。原导航、权限、五档时间筛选、日志/处理记录、场景切换及事件保存链路保留。
+
+验证：`node --test tests/alarmConfiguration.test.mjs tests/alarmDashboard.test.mjs tests/alarmHandling.test.mjs tests/alarmDashboardStorage.test.mjs tests/alarmRanking.test.mjs` 101/101 通过，覆盖 7 点位启动及三语登记、帮助不导航、无按钮嵌套、禁用导航保留帮助、原省略浮层关闭、三个图表独立时间筛选。设备工作区回归 200/200、公共帮助 16/16 通过；12 点位真实注册表去重及中英日标签解析通过。定向真实帮助组件内存检查覆盖设备两类历史事件、场景切换、统计展示、标题帮助及三语正文；未替代真实浏览器验收。变更 Vue 脚本/模板/样式、三语 JSON 与 `git diff --check` 通过。
+
+运行时三模块联合生产构建通过。完整 `vue-tsc --noEmit -p modules/rule-engine-manager-ui/tsconfig.json` 未通过（938 条诊断）；触及文件中的 4 条分别在 `index.ts` 既有路由索引和 `AlarmQuickStartPanel.vue` 既有共享组件导入，均为本次未修改行，无新增点位或帮助装配诊断。设备/AI 完整检查分别有 1741/711 条诊断，相关修改文件无命中。宿主及模块无独立 lint。真实页面位置、悬停、配置保存回读和窄屏布局仍待实景验收；构建基于当前多仓库工作区，干净检出 CI 仍需配套依赖 [Web Core #243](https://github.com/jetlinks-v2/jetlinks-web-core/pull/243) 与 [认证 #165](https://github.com/jetlinks-v2/authentication-manager-ui/pull/165)。设备/AI 延续原 Draft，本模块从 `2.20` 建立 `codex/alarm-document-help`；不提交聚合仓库子模块指针。实现提交：`02fa22e`，交付至 [Draft #150](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/150)，base 为 `2.20`。
+
 ## 状态与目标
 
 状态：已实施，本地定向验证完成；正式菜单入口需部署后同步并启用。“今日事件 = 视觉事件原始上报量（包含后续被拦截的事件）”按用户确认执行。任务级别 M，主要归属 `runtime-ui/modules/rule-engine-manager-ui`。
@@ -67,7 +80,7 @@
 
 - 方案档案：保留监控感知页和当前画布，新增 `IotHandlingStatistics / alarmCenterIotHandlingStatistics` 与 `VisionHandlingStatistics / alarmCenterVisionHandlingStatistics` 两个独立组件；保留旧 `HandlingStatistics` 引用兼容。物联、视觉各自使用今天 / 昨天 / 近3天 / 近7天 / 近30天筛选；每卡展示当前范围的未处理数、总量、已处理数、处理率及状态占比。整卡打开对应待处理记录，沿用“分页列表 → 重新查询详情 → 必填处理说明 → 确认处理”。底部口径 / 更新时间小字与组件内部刷新按钮均不显示。只读监控区不引入主搜索、侧栏或额外指标；窄屏两卡顺排。
 - 数据口径：沿用 `api/alarmDashboard.ts` 的分类聚合，显式 targetType；按同一 alarmTime 窗口与 state 分组计数，warning 为未处理、normal 为已处理，总量为两种状态之和；处理率使用同一结果计算，成功返回零总量时处理率显示 0%、隐藏状态占比条。每类查询独立失败，不把错误转为零。
-- 处理复用：认证模块将既有 `AlarmQuickEntry` 作为 `QuickAlarmEntry` 公开注册；新增可选 trigger slot、查询 terms、scopeKey，既有概览默认行为保持。新仪表盘通过 `moduleRegistry` 消费公开组件，不直接导入认证模块私有路径。列表带当前统计窗口；详情按类型与记录 ID 重新读取。物联仍提交 `/alarm/record/_handle`，视觉仍提交 `/ai/aggregate/task/alarm/_handle`，说明必填、trim 后不超过 200 字。提交失败保留输入；成功重新查询统计与后续打开的列表。范围 / 账号 / 项目切换及卸载使旧回调失效。
+- 处理复用：认证模块将既有 `AlarmQuickEntry` 作为 `QuickAlarmEntry` 公开注册；新增可选 trigger slot、查询 terms、scopeKey，既有概览默认行为保持。新仪表盘通过 `moduleRegistry` 消费公开组件，不直接导入认证模块私有路径。列表带当前统计窗口；详情按类型与记录 ID 重新读取。物联提交 `/alarm/record/_handle`，视觉提交 `/ai/trigger/alarms/_handle`，说明必填、trim 后不超过 200 字。提交失败保留输入；成功重新查询统计与后续打开的列表。范围 / 账号 / 项目切换及卸载使旧回调失效。
 - 接线与布局：补齐目录四件套、缩略图、双语文案、配置和扫描白名单；新卡默认位于趋势后、排行前。缓存先迁移再交给公共画布：旧完整默认布局升级为九卡默认布局；手动七卡追加两张新卡，手动八卡优先拆分原处理区，保留其他卡坐标；保留旧七卡长 key 的识别，继续使用原短 key。
 - 实现入口：`services/handling.ts` 使用现有分类聚合并独立处理来源失败；`AlarmHandlingPanel.vue / AlarmHandlingCard.vue` 按来源展示处理指标，`useAlarmHandlingEntry.ts` 监听公开注册资源。扩展 `useAlarmWidget` 时保留轮询中的已挂载处理面板；只有显式筛选或身份改变才使 scope 失效。默认每张处理卡高度为桌面 6 行、中宽 / 窄屏 9 行；桌面 / 中宽各占 12 列、窄屏各占 24 列。每张只查询本分类，保留旧组合组件的双来源查询兼容。
 - 定向验证：`node --test tests/alarmHandling.test.mjs tests/alarmDashboard.test.mjs tests/alarmDashboardStorage.test.mjs tests/alarmConfiguration.test.mjs tests/alarmRanking.test.mjs` 59/59 通过。本次 11 项新增检查覆盖同窗状态聚合、分类隔离、空值 / 非法状态 / 单类失败 / 取消、默认及手动缓存升级、公开列表的时间条件、scope 迟到响应、普通轮询保留详情、KeepAlive 关闭与返回。既有概览 `node scripts/verify-quick-alarms.cjs` 两组处理契约及生命周期检查通过。
@@ -156,7 +169,7 @@
 - 空间利用调整：图表原先固定为 208px 并在处理区垂直居中，在 356px 卡片中复现到图表上下各空出 34px。继续仅调整共享 Panel / Card 的局部样式：将画布分配的剩余高度经 Spin、网格和卡片 body 传至图表，去掉固定高度和居中留白，保留小卡最小绘图高度，并收紧图内坐标轴到图例的间距。数据、筛选、布局缓存和默认卡高保持现有契约。 实际组件隔离核对通过：356px 卡片图高由 208px 增至 276px，上下额外间隙均由 34px 变为 0；2372 / 1280 / 820 / 375px 与 288 / 356 / 450px 卡高的 12 组组合均可伸缩，无横向或内容区溢出。加载保留图表高度，零数据保持 0，失败重试和旧组合卡宽 / 窄展示正常；2 个 SFC 脚本 / 模板 / scoped CSS 与差异检查通过。纯布局调整未重复运行上一轮数据测试，未执行全量 lint / typecheck / build；真实登录整页待复验，刷新开发页面 / 更新前端资源生效，无后端重启要求。
 - 图例位置调整：参照现有告警趋势，将两张处理情况卡的图例移至绘图区右上角，左侧保留区间总量，释放原底部图例占用。窄卡把图例移至总量下一行并收紧间隔，保留两状态的精确合计；继续使用同一时间序列、主题色和高度自适应。已用真实 Card / Echarts 与隔离数据核对 2372 / 1440 / 1280 / 1100 / 820 / 375px 及回切，覆盖中英文、普通 / 十亿级 / 零值共 42 组；另核对默认 288px 卡高及旧组合卡宽窄展示。图例与总量 / 坐标轴无重叠，精确合计保留，宽度恢复后图例回到顶部同一行，无横向或内容区溢出。实际 SFC 脚本 / 模板 / scoped CSS 和差异检查通过；仅展示调整，复用既有数据验证，未执行全量 lint / typecheck / build，真实登录整页待复验。刷新开发页面 / 更新前端资源生效，无后端重启要求，未提交 / 推送。
 - 图表纵向间距：按用户要求，处理情况图与现有 `AlarmTrendPanel.vue` 使用相同的 grid.top=44、grid.bottom=24；窄卡图例换行时，顶部在 44px 基础上增加该行的 24px，保留既有高度自适应与总量 / 图例布局。仅调整共享 `AlarmHandlingCard.vue` 的间距配置，数据、交互、默认卡高和个人布局不变。同时按用户反馈，将告警总量一行从 14px / 500 主文字色调整为 12px / 400 次级文字色，降低与卡片主标题的视觉竞争，主标题沿用全页 18px / 600 样式。已用真实处理组件和 AlarmTrendPanel 同高对照：1440px 下 288 / 356px 卡高的两图上下间距均为 44 / 24px；375px 下保留处理图换行后的 68 / 24px，回到宽屏恢复 44 / 24px，图例不遮挡、无内容溢出。实际总量样式为次级色 12px / 400，主标题仍为 18px / 600。SFC 脚本 / 模板 / scoped CSS 及差异检查通过；纯展示调整未重复运行数据测试或全量 lint / typecheck / build，正式登录整页待复验。临时预览已清理，刷新开发页面 / 更新前端资源生效，无后端重启要求，未提交 / 推送。
-- 卡片样式与资源中心对齐：以 `authentication-manager-ui/views/resources/Dashboard/resourcePage.css`、`components/ResourceSummaryCard.vue` 及资源排行样式的最终运行效果为基线。普通卡标题使用 15px / 600 / 24px，标题栏至少 48px、内边距 8px 16px、底部 1px `#f0f2f5` 分割线；正文内边距 16px，排行标题栏后留 12px，维度说明采用 12px / 18px、`#64748b`，下间距 10px。顶部指标标签采用 13px / 500 / 20px，主值 24px / 600，单位 12px，图标 42px；为适配既有 120px 卡高，保留主值 28px 行高、上下区 4px 间距。卡片边框、8px 圆角、轻阴影及指标底栏分割线与资源中心一致。卡间距仍为 16px，保留 34px 网格步长与个人布局。图表字体继续由 `hooks/useAlarmTypography.ts` 管理；不跨业务模块深引用 CSS，不改变数据与交互，空态继续在剩余绘图区居中。
+- 卡片样式与资源中心对齐：以 `authentication-manager-ui/views/resources/Dashboard/resourcePage.css`、`components/ResourceSummaryCard.vue` 及资源排行样式的最终运行效果为基线。普通卡标题使用 15px / 600 / 24px，标题栏至少 48px、内边距 8px 16px、底部 1px `#f0f2f5` 分割线；正文内边距 16px，排行标题栏后留 12px，维度说明采用 12px / 18px、`#64748b`，下间距 10px。顶部指标标签采用 13px / 500 / 20px，主值 24px / 600，单位 12px，图标 42px；为适配既有 120px 卡高，保留主值 28px 行高、上下区 4px 间距。卡片用边框、8px 圆角和指标底栏分割线与资源中心保持一致，默认外阴影关闭。卡间距仍为 16px，保留 34px 网格步长与个人布局。图表字体继续由 `hooks/useAlarmTypography.ts` 管理；不跨业务模块深引用 CSS，不改变数据与交互，空态继续在剩余绘图区居中。
 
 ## 组件拆分与数据方案
 
@@ -190,7 +203,7 @@
 - 展示范围由 `AlarmWidget`、`AlarmConfigurationGuide` 和 `useAlarmWidget` 共同承载。顶部今日事件、今日物联告警、今日视觉告警只展示真实统计值与图标，成功零值显示 `0`。快速开始保留原有授权入口，移除“未配置”标记。顶部指标与快速开始不订阅规则配置检测。
 - 下方趋势、处理情况、排行在数据查询成功且无记录时，复用 `CloudEmpty` 展示居中插图、标题、说明与授权配置入口。空态插图为 40px，按钮使用 24px 紧凑尺寸。单来源按钮为“前往配置”，双来源按钮为“物联配置 / 视觉配置”。短卡片隐藏插图，内容超出时允许卡内滚动。
 - 趋势按当前时间范围的数据决定空态，任一来源有记录即展示柱状图。有数据时不显示其他来源的未配置提示或配置按钮。已有事件和历史告警继续展示。处理图补齐的全零时间桶仍属于无记录。
-- 配置检测以物联 `/message/preprocessor/device-alarm/_query` 和视觉 `/ai/aggregate/task/_count` 为准，沿用账号 / 项目请求身份，不附加时间或启用状态筛选，禁用规则仍属于已配置。只有成功确认无规则时才显示配置说明，配置失败或 403 使用中性空态，无可访问菜单时不提供配置按钮。数据查询失败或部分失败保留原错误展示。
+- 配置检测以物联 `/message/preprocessor/device-alarm/_query` 和视觉 `/ai/trigger/tasks/_query` 为准，视觉查询限定 `type=visualAlarm`，两个来源均只查询第一页的一条配置。沿用账号 / 项目请求身份，不附加时间或启用状态筛选，禁用规则仍属于已配置。只有成功确认无规则时才显示配置说明，配置失败或 403 使用中性空态，无可访问菜单时不提供配置按钮。数据查询失败或部分失败保留原错误展示。
 - `services/configuration.ts` 校验配置响应并映射来源。`hooks/useAlarmRuleConfiguration.ts` 按仍挂载消费者共享同作用域状态，每 60 秒重查，最后一个消费者离开即取消请求并清理。预览使用样例且无真实请求或跳转，账号 / 项目切换及返回页面时重新核对。
 - 相关四组测试共 90/90 通过，覆盖零值、全零时间桶、两种单来源有数据时的图表展示、配置权限、导航和失败隔离。修改组件的脚本、模板、样式编译及双语 JSON 检查通过。隔离展示和静态预览已核对 40px 插图及紧凑按钮，真实项目入口需验证码登录，尚未完成该项目的真实接口联调。未执行完整类型检查或构建。验证命令为 `TZ=Asia/Shanghai node --test tests/alarmConfiguration.test.mjs tests/alarmDashboard.test.mjs tests/alarmHandling.test.mjs tests/alarmRanking.test.mjs`。
 - 交付需更新 runtime-ui 前端静态资源。
