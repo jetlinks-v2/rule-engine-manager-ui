@@ -116,7 +116,7 @@ JDK21/256MiB堆，每项单线程单fork，预热2轮/测量3轮、每轮1秒，
 
 通用指标和节点专有指标使用同一套声明、采样与展示。节点通过 `TaskExecutor.metrics()` 提供稳定的 `ObjectMetrics<?>` 引用，由 `DefaultTask.runtime()` 读取为 `TaskRuntimeSnapshot.observations`；任务关闭时释放引用。管理层按原授权与范围读取，通过 `RuleNodeRuntimeFrame` 投影当前值和标准属性元数据。
 
-数值显示最多一位小数，计数保持整数，不改变原始值或精度处理。重点指标可通过 `presentation.hideWhenZero=true` 隐藏摘要中的真实零值；共有待处理指标采用该声明，缺测仍显示“—”，完整监控详情保留零值。
+数值显示最多一位小数，计数保持整数，不改变原始值或精度处理。重点指标可通过 `presentation.hideWhenZero=true` 隐藏摘要中的真实零值；共有待处理指标采用该声明，缺测仍显示“—”，完整监控详情保留零值。最终隔离候选 45 项定向测试通过；内置浏览器在真实双副本数据中确认一位小数及底部零待处理隐藏。
 
 - 声明复用 core `MetricSet`／`MetadataUtils`、`@Counter`／`@Gauge`／`@Duration`／`@Timestamp` 等组合注解及 `PropertyMetadata`。文案、单位、类型、顺序与国际化由节点 owner 声明；底部摘要复用 `@Presentation(primary = true)` 的展示优先级，不以节点类型或字段名称猜测。
 - 实例采样复用 `ObjectMetrics` 及现有任务身份索引。无平台依赖的 `ObjectMetrics`／`MetricSnapshot` 已移入 core 的 `monitor.metrics`，逐项读取与异常隔离由 `MetricSet.read` 统一承接；MBean 适配仍归 `common-component`。独立 `rule-engine` 只依赖 core，不建立全局节点指标注册表。
@@ -134,7 +134,17 @@ JDK21/256MiB堆，每项单线程单fork，预热2轮/测量3轮、每轮1秒，
 
 ## 关联交付
 
-- core继承支持：[jetlinks-core #130](https://github.com/jetlinks/jetlinks-core/pull/130)，已合并至 `9bad5a4c6882d1029b759a8f51590f7f9a88292d`，运行构件须包含该变更。
-- 引擎实现 `22a5ff10e21089bcc02cda502c7ee6c1de8607de`：[rule-engine #17](https://github.com/jetlinks/rule-engine/pull/17)，基于原 QPS [#16](https://github.com/jetlinks/rule-engine/pull/16)，并依赖 core继承支持。
-- 管理入口 `b2f1874ea7a1e96f646faff8b88ef9f4eecccbe1`：[rule-engine-manager #294](https://github.com/jetlinks-v2/rule-engine-manager/pull/294)，Draft，等待完整依赖验证。
-- 页面实现 `91ba2aadf5a2bfc70b5ed66a96e806e66c76ed24`：[rule-engine-manager-ui #164](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/164)，Draft，等待完整构建与新宿主数值联调。
+- 原继承与规则列表观测已合并：[core #130](https://github.com/jetlinks/jetlinks-core/pull/130)、[引擎 #17](https://github.com/jetlinks/rule-engine/pull/17)、[管理入口 #294](https://github.com/jetlinks-v2/rule-engine-manager/pull/294)、[规则列表 #164](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/164)。
+
+当前节点语义监控分支均为 `codex/node-monitoring`：
+
+| 模块 | 实现提交 | PR | 状态 |
+| --- | --- | --- | --- |
+| core 共享采样 | `2a94ee9adb67` | [#136](https://github.com/jetlinks/jetlinks-core/pull/136) | 可评审 |
+| 独立规则引擎 | `608336300852` | [#18](https://github.com/jetlinks/rule-engine/pull/18) | Draft |
+| 平台组件迁移 | `e0afb4d77aa1` | [#1787](https://github.com/jetlinks-v2/jetlinks-components/pull/1787) | Draft |
+| 数采包引用迁移 | `141fad6f1809` | [#32](https://github.com/jetlinks-v2/collector-manager/pull/32) | Draft |
+| 节点监控与原生资源 | `54ce231b1248` | [#299](https://github.com/jetlinks-v2/rule-engine-manager/pull/299) | Draft |
+| 运行时前端接入 | `61e0d43ab542` | [#168](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/168) | Draft |
+
+先合并并发布 core，再发布引擎与组件；数采依赖组件迁移，节点管理依赖新引擎和组件，最后配套更新前端及各运行宿主。完整构建限制见上文，不以定向联编或真实页面验收代替全量 CI。
