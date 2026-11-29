@@ -1,5 +1,27 @@
 # 规则编排列表与运行观测
 
+## 节点运行观测接入（已实施）
+
+画布使用原生节点短状态、`RED.sidebar` 监控侧栏，并联动原 Debug 节点过滤。监控面板仅在点击“监控”入口后显示，重新进入编辑器不恢复该面板；其他侧栏偏好沿用编辑器机制，节点选择与实时更新不主动打开监控。节点短状态独立于面板保持更新，运行中显示执行速率、发出速率与待处理数量；缺测数量显示“—”，不补零。数据复用引擎 `TaskRuntimeSnapshot`；管理层沿原规则资产授权读取，以规则／节点分组并保留任务副本，规则级汇总接口保持原职责。执行次数与逻辑发出次数分别表达，缓冲读取真实值，缺测不显示为零，历史累计失败不当作当前故障。
+
+实施入口为后端 `RuleInstanceObservationService`／`RuleInstanceRuntimeSubscriptionProvider`、前端 `RuleEditor` 独立观测 hook 和编辑器 `node-observation.js`。使用平台 WebSocket 客户端，观测通信独立于 AI 工具协议；校验 iframe 来源、规则与会话，切换／隐藏／卸载释放订阅，运行刷新不改变保存脏标记。节点属于流程结构，权限复用所属规则，不建立节点资产或本体注册表。
+
+实施顺序：补节点级有限范围请求及投影；接通原生状态与运行侧栏；联动 Debug；最后集中验证授权允许／拒绝、撤权、多宿主、缺测、大整数、任务重建和取消，以及浏览器交互。第一阶段为实时只读观测，不接入官方 Node.js 运行控制插件；历史与耗时字段依来源实际支持再接入。后端、前端及实际页面验证结果回填本节，运营端 `ui/` 不在范围。
+
+节点订阅为 `/rule-instance/runtime/nodes/observe`，参数沿用 `ruleIds`／`interval`，增加 `nodeIds`，上限复用引擎 `MAX_INSTANCES`／`MAX_TASKS`。每轮返回授权规则范围、覆盖状态及节点投影，节点按规则 ID／节点 ID 归并，副本按宿主和任务身份稳定排列。缺字段不沿用上一轮值，空画布不启动采样；页面隐藏、关闭、切换或恢复均保持订阅和用户暂停状态的归属。计数沿用现有传输约定，本轮未修改通用精度能力，相关制品等待后续发布。
+
+验证：Java 21 联编本次相关生产源码及测试通过，原规则观测 7 项与节点观测 5 项共 12 项通过。前端新增传输／生命周期／原生适配行为测试 3 项及原列表／展示回归 15 项共 18 项通过；收尾修改已重跑受影响用例。入口为后端 `RuleNodeObservationTest`、`RuleInstanceObservationServiceTest`，前端 `node --test tests/nodeObservation.test.mjs` 和 `pnpm test:instance-list`。本地后端复验入口 `/private/tmp/node-observation-verify.py`，结果位于 `/private/tmp/node-observation-verification/`。
+
+内置浏览器前阶段使用明确标注的样本帧验证展示与交互，不作为真实引擎验收证据。本轮按授权以原 IDE 配置重启规则服务、IoT 执行宿主及认证服务，并定向编译本次生产源码和编辑器资源。真实加载发现连接消息早于侧栏初始化时注册失败，现以侧栏内容容器作为就绪条件，沿已有 `workspace:change` 重试；回归覆盖早到连接和重复工作区事件，节点相关 3 项与列表相关 15 项均通过。
+
+真实订阅曾返回 `error.unsupported_topic`：旧 IoT／Edge 进程仍发布同名 provider，远程订阅目录保留首次主题信息。更新实际发布者后，按网关连接字节变化定位并重启真实 WebSocket 入口 `FileApplication`（8300），节点订阅恢复。该平台目录的更新行为未在本功能中扩充；部署新增主题时，应保证所有同名本地发布者使用新实现，并刷新已缓存旧目录的入口。
+
+恢复登录后，内置浏览器通过正式 `/api/rule-editor` 资源和平台 WebSocket 完成真实验收，未注入样本帧。`设备数据转发` 的 CPU 节点显示运行中、缓冲 2，展开为 IoT 与规则服务各一个任务副本；`测试2` 的 ReactorQL 节点实际速率约 5.9 次／秒和 5.9 条／秒，执行／发出累计从 10738 增至 10874。暂停刷新清除当前数值与短状态，恢复后取得新采样；节点状态开关可隐藏／恢复原生短状态，“查看相关日志”进入原 Debug 并限定到所选节点，真实日志的节点 ID 与选择一致。规则切换未带入上一条的节点数据，未保存／发布或启停规则。验收期间执行宿主发生另一次重启，旧数值被清除，替代实例就绪后通过“重新获取”恢复两个副本，累计按新任务实例重新计数；最终截图同时显示节点短状态与右侧详情，采样速率均为 8.2，执行／发出累计均为 1265。真实截图见本聊天附件。
+
+完整验证边界：管理模块 Maven 测试仍缺少 `things-component:tests:2.21.0-20261127.092706-27`，没有修改 POM 绕过；前端完整类型检查保留 182 项现有跨模块诊断，本次新文件无诊断；生产构建仍被场景页 `Product.vue` 引用设备 API 未导出的 `queryDeviceProductCategoryTree_api` 阻断。本模块未配置独立 lint 命令；本轮 JavaScript 语法与改动空白检查通过。日志为 `/private/tmp/node-observation-{manager-maven,typecheck,build}.log`，本地服务重启和真实数值验收已完成；通用精度制品仍沿既有发布安排。
+
+监控按需打开及待处理短状态已补充验证：节点相关 4 项测试通过，编辑器资源定向编译通过。内置浏览器确认点击“监控”才能进入面板，从监控页刷新后回到普通信息侧栏，选择节点不会打开监控；真实节点下方同时显示执行／发出速率和“待处理 0”。资源版本已更新，截图见本聊天附件。
+
 运行时 `/rule-engine/Instance` 使用紧凑卡片展示规则名称、启用状态与流程预览。点击卡片进入原编排抽屉，保留 `editorId` 深链接、条件筛选、新增、启停和删除；列表不另设编辑操作。没有说明时不显示占位。
 
 规则名称保持单行，从开头显示并在末尾省略；悬停或键盘聚焦标题可查看完整名称。顶部按图标、可收缩标题和固定宽度操作按钮排列。启用／禁用以底部状态图标呈现，与运行观测共用信息行，不使用状态标签；图标提示“点击启用／点击禁用”，点击使用图标旁的原位确认，复用现有启停请求与动作权限，提交期间禁用。
@@ -90,9 +112,39 @@ JDK21/256MiB堆，每项单线程单fork，预热2轮/测量3轮、每轮1秒，
 
 重验入口：`pnpm test:instance-list`（包含三个测试文件）、`vue-tsc --noEmit -p tsconfig.instance-list.json`、`pnpm -F jetlinks-web-core build -- --module-name rule-engine-manager-ui`；后端 `mvn -Dtest=RuleInstanceObservationServiceTest test`，上游 reactor 执行 `TaskOutputMetricsTest,TaskRuntimeProjectionTest,TaskExecutionMonitorTest,TaskExecutionMetricsTest,FunctionTaskObservationTest,TaskDumpMetricsRpcTest,QueueInputObservationTest`。
 
+## 节点自定义指标与动态展示
+
+通用指标和节点专有指标使用同一套声明、采样与展示。节点通过 `context.monitor().metrics().observe(scope, contract, target)` 注册，任务上下文复用 core `ObjectMetrics` 管理生命周期，由 `DefaultTask.runtime()` 将各注册范围读取为 `TaskRuntimeSnapshot.observations`；热重载保留注册，任务关闭或启动失败时释放。管理层按原授权与范围读取，通过 `RuleNodeRuntimeFrame` 投影当前值和标准属性元数据，前端递归读取注册范围，不建立节点字段映射。
+
+数值显示最多一位小数，计数保持整数，不改变原始值或精度处理。重点指标可通过 `presentation.hideWhenZero=true` 隐藏摘要中的真实零值；共有待处理指标采用该声明，缺测仍显示“—”，完整监控详情保留零值。最终隔离候选 45 项定向测试通过；内置浏览器在真实双副本数据中确认一位小数及底部零待处理隐藏。
+
+- 声明复用 core `MetricSet`／`MetadataUtils`、`@Counter`／`@Gauge`／`@Duration`／`@Timestamp` 等组合注解及 `PropertyMetadata`。文案、单位、类型、顺序与国际化由节点 owner 声明；底部摘要复用 `@Presentation(primary = true)` 的展示优先级，不以节点类型或字段名称猜测。
+- 实例采样复用 `ObjectMetrics` 及现有任务身份索引。无平台依赖的 `ObjectMetrics`／`MetricSnapshot` 已移入 core 的 `monitor.metrics`，逐项读取与异常隔离由 `MetricSet.read` 统一承接；MBean 适配仍归 `common-component`。独立 `rule-engine` 只依赖 core，不建立全局节点指标注册表。
+- 通用描述每帧仅传一份 `metricMetadata`，节点与副本的 `metrics.values` 按同一声明读取；专有指标保留在各副本的 `observations`。前端按描述生成详情，底部展示共有指标与 `presentation.primary` 声明的重点指标，遵循 `order` 排序。单位复用平台 `useValueUnits`，请求 `locale` 用于标准元数据国际化，字段不再由前端词典和固定列表定义。
+- 自定义指标未声明跨副本合并口径时保留各副本值，不根据 counter／gauge 擅自求和或平均；缺测与真实零值分开。当前阶段不增加历史存储、指标配置页面、额外统计框架、本体模块依赖或通用精度机制。
+- 展示同时遵循已有 `availableProperty`、`sampleCountProperty` 和 `valueProperty` 关联；无样本、不可用及关联值缺失显示“—”，真实零值继续显示。时间戳零值按 Unix epoch 呈现，不由通用视图猜测为未采样。
+- 单位与样式精简：共有速率由 `RuleNodeRuntimeFrame.Metrics` 声明 `/s`，无量纲计数不重复附加 `count`；沿用 core 注解和平台单位表，保持节点自定义单位。底部仍使用原生状态摘要，侧栏以对齐的名称／数值展示并突出语义声明的重点指标。`node-observation.js` 保留空单位，不把已格式化的时间戳再次附加时间单位；不扩展指标或精度能力。
+- 监控默认范围：打开侧栏时未选节点，直接显示当前画布中有运行快照的节点；单选／多选后聚焦选中节点，取消选择后恢复画布范围。复用已采样数据，不增加订阅或按节点类型过滤；画布没有运行节点时提供明确空态。节点相关 4 项测试通过，覆盖默认范围、选择／取消选择、跨工作区隔离和空画布；资源定向编译、JavaScript 语法与改动空白检查通过。内置浏览器在真实页面确认未选节点点击监控即可显示详情，选择无运行实例的节点显示明确提示，取消选择后恢复运行详情。未重复执行无关全量构建。
+- 节点状态入口：监控拥有的原生底部状态支持点击及 Enter／空格，复用 `RED.view.select` 与 `RED.sidebar.show` 聚焦对应节点的监控详情。按下状态不启动节点拖动，双击不进入节点编辑；撤销监控状态时同时撤销交互与可访问属性。节点相关 4 项测试通过，覆盖选中目标、侧栏切换、键盘、原生状态恢复及流程未被修改；资源定向编译、JavaScript 语法及改动空白检查通过。内置浏览器在真实状态上验证单击、Enter、空格和双击，均进入对应监控，没有打开节点编辑器，节点 SVG 位置保持一致。未保存／发布规则或重跑无关全量构建。
+- 图标精简：底部以图标加当前值展示重点指标，监控面板使用相同图标并保留名称。指标 owner 通过 core `@Expands(@Attr(key = "icon", ...))` 声明 Node-RED 图标路径，消费方复用 `RED.nodes.fontAwesome`；未声明或不支持的图标回退到通用指标图标，不按字段 ID 映射。悬停与可访问名称保留完整语义，多个副本仍分别标识。沿原生 `viewRedrawNode` hook 保持展示。管理／共享采样 24 项、引擎 2 项及相关前端 19 项测试通过，覆盖图标声明／回退、原生重绘、零值／缺测和状态恢复；IDE 定向编译、JavaScript 语法及改动空白检查通过。原本地服务重载后，内置浏览器使用真实双副本监控验证图标、非零速率、累计值、悬停语义、点击／键盘、暂停／恢复，未注入数据或保存／发布规则。完整构建边界沿前文。
+- 精简验证：管理／共享采样 24 项、引擎 2 项及前端节点 4 项测试通过，IDE 定向生产／资源编译、JavaScript 语法和改动空白检查通过。重启原规则、IoT 与网关配置后，内置浏览器通过真实 WebSocket 确认“执行 0/s · 发出 0/s · 待处理 2”、侧栏计数无多余单位、两个副本展开对齐；没有注入样本或保存／发布规则。完整构建限制沿用前文，本轮未重复执行无关全量检查。
+- 验证：共享采样及管理层 23 项、引擎实际任务 2 项、前端相关 19 项通过；已覆盖一个注解声明的自定义执行器、读取异常隔离、零值／缺测、重点与普通字段、国际化／单位、任务释放和副本不擅自合并。已有调用方定向编译通过。完整类型检查仍有 182 项既有诊断，本次相关文件零诊断。
+- 规则、IoT、Edge 按原配置重启后，内置浏览器使用正式页面验证真实字段、底部摘要、持续计数、两个副本和暂停／恢复，中／英／日字段文案均正确。截图中当前执行／发出速率为 5.84 count/s，累计均为 3014。未注入样本帧、保存／发布或启停规则；节点专有指标由实际执行器声明，扩展链路另由上述实际任务与展示测试覆盖。补充可用性规则后已重跑受影响的节点测试与资源编译。
+- 相关制品必须协调升级：core 需包含共享采样类型后，才能部署依赖新类型的引擎及平台模块；本轮不保留未发布旧包名的兼容类。已有通用精度发布保持原安排。
+
 ## 关联交付
 
-- core继承支持：[jetlinks-core #130](https://github.com/jetlinks/jetlinks-core/pull/130)，已合并至 `9bad5a4c6882d1029b759a8f51590f7f9a88292d`，运行构件须包含该变更。
-- 引擎实现 `22a5ff10e21089bcc02cda502c7ee6c1de8607de`：[rule-engine #17](https://github.com/jetlinks/rule-engine/pull/17)，基于原 QPS [#16](https://github.com/jetlinks/rule-engine/pull/16)，并依赖 core继承支持。
-- 管理入口 `b2f1874ea7a1e96f646faff8b88ef9f4eecccbe1`：[rule-engine-manager #294](https://github.com/jetlinks-v2/rule-engine-manager/pull/294)，Draft，等待完整依赖验证。
-- 页面实现 `91ba2aadf5a2bfc70b5ed66a96e806e66c76ed24`：[rule-engine-manager-ui #164](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/164)，Draft，等待完整构建与新宿主数值联调。
+- 原继承与规则列表观测已合并：[core #130](https://github.com/jetlinks/jetlinks-core/pull/130)、[引擎 #17](https://github.com/jetlinks/rule-engine/pull/17)、[管理入口 #294](https://github.com/jetlinks-v2/rule-engine-manager/pull/294)、[规则列表 #164](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/164)。
+
+当前节点语义监控分支均为 `codex/node-monitoring`：
+
+| 模块 | 实现提交 | PR | 状态 |
+| --- | --- | --- | --- |
+| core 共享采样 | `2a94ee9adb67` | [#136](https://github.com/jetlinks/jetlinks-core/pull/136) | 可评审 |
+| 独立规则引擎 | `608336300852` | [#18](https://github.com/jetlinks/rule-engine/pull/18) | Draft |
+| 平台组件迁移 | `e0afb4d77aa1` | [#1787](https://github.com/jetlinks-v2/jetlinks-components/pull/1787) | Draft |
+| 数采包引用迁移 | `141fad6f1809` | [#32](https://github.com/jetlinks-v2/collector-manager/pull/32) | Draft |
+| 节点监控与原生资源 | `54ce231b1248` | [#299](https://github.com/jetlinks-v2/rule-engine-manager/pull/299) | Draft |
+| 运行时前端接入 | `61e0d43ab542` | [#168](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/168) | Draft |
+
+先合并并发布 core，再发布引擎与组件；数采依赖组件迁移，节点管理依赖新引擎和组件，最后配套更新前端及各运行宿主。完整构建限制见上文，不以定向联编或真实页面验收代替全量 CI。
