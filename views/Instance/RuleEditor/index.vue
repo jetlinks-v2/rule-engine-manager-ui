@@ -71,6 +71,7 @@ import { useRuleEditorAgentBridge } from './useRuleEditorAgentBridge';
 import { useRuleEditorAgentComposerExtensions } from './useRuleEditorAgentComposerExtensions';
 import type { TemplateInitialization } from '../Templates/types';
 import { buildRuleEditorUrl } from './editorUrl';
+import { useRuleNodeObservation } from './useRuleNodeObservation';
 
 const RULE_EDITOR_CLIENT_ID = 'ruleEditorChat';
 const RULE_EDITOR_SUBJECT_TYPE = 'ruleInstance';
@@ -102,6 +103,7 @@ const ruleName = computed(() => String(props.rule?.name || props.rule?.id || '--
 const ruleDescription = computed(() => String(props.rule?.description || '').trim());
 const ruleIcon = computed(() => typeof props.rule?.metadata?.icon === 'string' && props.rule.metadata.icon.trim() || 'BranchesOutlined');
 const iframeRef = ref<HTMLIFrameElement>();
+const observation = useRuleNodeObservation({ ruleId, open: computed(() => props.open), iframe: iframeRef });
 const frameLoaded = ref(false);
 const bridge = useRuleEditorAgentBridge({ ruleId });
 let initialFocusApplied = false;
@@ -261,6 +263,7 @@ const handleClose = () => {
 const handleFrameLoaded = () => {
   frameLoaded.value = true;
   bridge.markFrameLoaded();
+  observation.connect();
 };
 
 watch(
