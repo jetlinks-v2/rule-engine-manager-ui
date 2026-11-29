@@ -114,7 +114,7 @@ JDK21/256MiB堆，每项单线程单fork，预热2轮/测量3轮、每轮1秒，
 
 ## 节点自定义指标与动态展示
 
-通用指标和节点专有指标使用同一套声明、采样与展示。节点通过 `TaskExecutor.metrics()` 提供稳定的 `ObjectMetrics<?>` 引用，由 `DefaultTask.runtime()` 读取为 `TaskRuntimeSnapshot.observations`；任务关闭时释放引用。管理层按原授权与范围读取，通过 `RuleNodeRuntimeFrame` 投影当前值和标准属性元数据。
+通用指标和节点专有指标使用同一套声明、采样与展示。节点通过 `context.monitor().metrics().observe(scope, contract, target)` 注册，任务上下文复用 core `ObjectMetrics` 管理生命周期，由 `DefaultTask.runtime()` 将各注册范围读取为 `TaskRuntimeSnapshot.observations`；热重载保留注册，任务关闭或启动失败时释放。管理层按原授权与范围读取，通过 `RuleNodeRuntimeFrame` 投影当前值和标准属性元数据，前端递归读取注册范围，不建立节点字段映射。
 
 数值显示最多一位小数，计数保持整数，不改变原始值或精度处理。重点指标可通过 `presentation.hideWhenZero=true` 隐藏摘要中的真实零值；共有待处理指标采用该声明，缺测仍显示“—”，完整监控详情保留零值。最终隔离候选 45 项定向测试通过；内置浏览器在真实双副本数据中确认一位小数及底部零待处理隐藏。
 

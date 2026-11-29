@@ -187,7 +187,7 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   custom.metadata.properties.find(p=>p.id==='peak').expands.metric={availableProperty:'ready'}
   const runtime = { timestamp: 1234, ruleIds: ['rule'], observationStatus: 'ready', metricMetadata:common.metadata, unitSymbols:{milliseconds:'ms',dimensionless:''},
     nodes: [{ ruleId: 'rule', nodeId: 'one', runtimeState: 'running',
-    metrics:{...common,metadata:undefined}, replicas:[{workerId:'host',metrics:{...common,metadata:undefined},observations:custom}], runningReplicas:1, totalReplicas:1 }] }
+    metrics:{...common,metadata:undefined}, replicas:[{workerId:'host',metrics:{...common,metadata:undefined},observations:{values:{},observations:{queue:custom}}}], runningReplicas:1, totalReplicas:1 }] }
   send('frame', runtime)
   assert.equal(node.status.fill, 'green')
   assert.match(node.status.text, /^executionRate 0\/s/)
@@ -239,10 +239,10 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   events['view:selection-changed']({nodes:[node]})
   assert.equal(sidebars[0].content.children.at(-1).disabled, false)
   const invalidSamples = {...custom,values:{...custom.values,samples:{available:true,value:true}}}
-  send('frame', {...runtime,nodes:[{...runtime.nodes[0],replicas:[{workerId:'host',metrics:common,observations:invalidSamples}]}]})
+  send('frame', {...runtime,nodes:[{...runtime.nodes[0],replicas:[{workerId:'host',metrics:common,observations:{values:{},observations:{queue:invalidSamples}}}]}]})
   assert.match(sidebars[0].content.textContent, /maximum—/)
   const other = {...custom,values:{...custom.values,lag:{available:true,value:37}}}
-  send('frame', {...runtime,nodes:[{...runtime.nodes[0],replicas:[runtime.nodes[0].replicas[0],{workerId:'other',metrics:common,observations:other}],runningReplicas:2,totalReplicas:2}]})
+  send('frame', {...runtime,nodes:[{...runtime.nodes[0],replicas:[runtime.nodes[0].replicas[0],{workerId:'other',metrics:common,observations:{values:{},observations:{queue:other}}}],runningReplicas:2,totalReplicas:2}]})
   assert.match(node.status.text, /replicas 1: lag 250 ms/)
   assert.match(node.status.text, /replicas 2: lag 37 ms/)
   assert.doesNotMatch(node.status.text, /lag 287/)
