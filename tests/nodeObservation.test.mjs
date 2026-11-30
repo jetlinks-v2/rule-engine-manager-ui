@@ -145,7 +145,7 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
     addEventListener: (name, fn) => { handlers[name] = fn } }
   let dirtyWrites = 0, debugShown = false
   const preferences = new Map()
-  const RED = { settings: { getLocal: key => preferences.get(key), setLocal:(key,value)=>preferences.set(key,value) },
+  const RED = { settings: { getLocal: key => preferences.get(key) ?? null, setLocal:(key,value)=>preferences.set(key,String(value)) },
     nodes: { node: id => canvas.find(node=>node.id===id), eachNode: fn => canvas.forEach(fn), dirty: (...args) => { if (args.length) dirtyWrites++; return false },
       fontAwesome:{getIconUnicode:name=>({'fa-play':'▶','fa-sign-out':'↗','fa-tasks':'≡','fa-hourglass':'⌛','fa-bar-chart':'▥','fa-pause':'Ⅱ','fa-refresh':'↻'}[name])} },
     utils: {separateIconPath:path=>({module:path.split('/')[0],file:path.split('/')[1]})},
@@ -290,13 +290,24 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   pin.checked=true;pin.onchange()
   events['view:selection-changed']({nodes:[]})
   assert.equal(helper.status.fill,'green')
-  assert.deepEqual(Array.from(preferences.get('node-observation:pins:rule')),['helper'])
+  assert.deepEqual(JSON.parse(preferences.get('node-observation:pins:rule')),['helper'])
   events['workspace:change']();send('frame',helperFrame)
   assert.equal(helper.status.fill,'green','a pin survives workspace refresh')
   events['view:selection-changed']({nodes:[helper]})
   const unpin = sidebars[0].content.children.at(-2).children[0].children.find(e=>e.tagName==='label').children[0]
   unpin.checked=false;unpin.onchange()
   events['view:selection-changed']({nodes:[]})
+  assert.equal(helper.status,undefined)
+  for (const saved of ['invalid JSON', '{}', 'null']) {
+    preferences.set('node-observation:pins:rule', saved)
+    events['workspace:change']();send('frame',helperFrame)
+    assert.equal(helper.status,undefined,'malformed local preferences do not break monitoring')
+  }
+  preferences.set('node-observation:pins:rule',JSON.stringify(['helper',123,null]))
+  events['workspace:change']();send('frame',helperFrame)
+  assert.equal(helper.status.fill,'green','persisted JSON restores only valid node identifiers')
+  preferences.set('node-observation:pins:rule','[]')
+  events['workspace:change']();send('frame',helperFrame)
   assert.equal(helper.status,undefined)
   const queue = snapshot({queued:2,failed:0,processingFailed:false,historicalErrors:99},['queued','failed','processingFailed'])
   queue.metadata.properties.forEach(p=>{p.expands.presentation={...p.expands.presentation,hideWhenZero:true,attention:p.id==='queued'?'info':p.id==='historicalErrors'?undefined:'error'}})
