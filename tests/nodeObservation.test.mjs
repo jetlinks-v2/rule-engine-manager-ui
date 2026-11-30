@@ -7,6 +7,14 @@ import { Subject, finalize } from 'rxjs'
 
 const root = new URL('../', import.meta.url)
 const staticRoot = new URL(process.env.RULE_EDITOR_STATIC_ROOT || '../../../modules/rule-engine-manager/src/main/resources/static/rule-editor/', root)
+test('native resource handshake and outer cache version describe the same assembled editor', async () => {
+  const index = await readFile(new URL('index.html', staticRoot), 'utf8')
+  const outer = await readFile(new URL('views/Instance/RuleEditor/resourceVersion.ts', root), 'utf8')
+  const version = outer.match(/RULE_EDITOR_RESOURCE_VERSION\s*=\s*'([^']+)'/)[1]
+  assert.equal(index.match(/__JETLINKS_RULE_EDITOR_RESOURCE_VERSION__\s*=\s*'([^']+)'/)[1], version)
+  assert.ok(index.includes(`node-observation.js?v=${version}`))
+})
+
 async function bundle(entry, plugin) {
   const file = new URL(`.node-observation-${process.pid}-${Math.random().toString(36).slice(2)}.mjs`, root)
   const result = await build({ entryPoints: [new URL(entry, root).pathname], bundle: true, write: false,
@@ -148,7 +156,8 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   const RED = { settings: { getLocal: key => preferences.get(key) ?? null, setLocal:(key,value)=>preferences.set(key,String(value)) },
     nodes: { node: id => canvas.find(node=>node.id===id), eachNode: fn => canvas.forEach(fn), dirty: (...args) => { if (args.length) dirtyWrites++; return false },
       fontAwesome:{getIconUnicode:name=>({'fa-bolt':'▶','fa-arrow-left':'↙','fa-arrow-right':'↗','fa-hourglass-half':'≡','fa-hourglass':'⌛','fa-clock-o':'◷',
-        'fa-tachometer':'◴','fa-repeat':'↺','fa-exclamation-circle':'!','fa-bar-chart':'▥','fa-pause':'Ⅱ','fa-refresh':'↻'}[name])} },
+        'fa-tachometer':'◴','fa-repeat':'↺','fa-exclamation-circle':'!','fa-check':'✓','fa-stop':'■','fa-ban':'⊘','fa-trash-o':'⌫',
+        'fa-filter':'▽','fa-circle-o':'○','fa-pie-chart':'◔','fa-database':'▤','fa-battery-half':'▰','fa-bar-chart':'▥','fa-pause':'Ⅱ','fa-refresh':'↻'}[name])} },
     utils: {separateIconPath:path=>({module:path.split('/')[0],file:path.split('/')[1]})},
     hooks: {add:(name,handler)=>{hooks[name]=handler}},
     workspaces: { active: () => 'rule' }, view: { selection: () => ({ nodes: [] }), redrawStatus: n => {statusLabel.textContent=n.status?.text||''},
@@ -176,11 +185,11 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
     metadata: { properties: Object.keys(values).map(id=>({id,name:id,valueType:{type:'double'},expands:{presentation:{primary:primary.includes(id)}}})) } })
   const common = snapshot({executionRate:0, outputRate:0, buffered:'0', executionCount:'9007199254740993', errorCount:'5'}, ['executionRate','outputRate','buffered'])
   common.metadata.properties.filter(p=>['executionRate','outputRate'].includes(p.id)).forEach(p=>{p.valueType.unit='/s'})
-  common.metadata.properties.slice(0,3).forEach((p,i)=>{p.expands.metric={role:['execution','output','pending'][i],kind:'gauge',...(i<2?{statistic:'rate'}:{})}})
+  common.metadata.properties.slice(0,3).forEach((p,i)=>{p.expands.metric={kind:'gauge',...([{activity:'execution',statistic:'rate'},{direction:'output',statistic:'rate'},{population:'waiting'}][i])}})
   const custom = snapshot({lag:250, hidden:42,maximum:0,samples:0,maximumAt:0,epochAt:0,peak:42,ready:false}, ['lag'])
   custom.metadata.properties[0].valueType.unit='milliseconds'
-  custom.metadata.properties[0].expands.metric={semantic:'duration',role:'execution'}
-  custom.metadata.properties.find(p=>p.id==='hidden').expands.metric={role:'unknown'}
+  custom.metadata.properties[0].expands.metric={semantic:'duration',activity:'execution'}
+  custom.metadata.properties.find(p=>p.id==='hidden').expands.metric={population:'unknown'}
   custom.metadata.properties.find(p=>p.id==='hidden').valueType.unit='dimensionless'
   custom.metadata.properties.find(p=>p.id==='samples').valueType.unit={id:'dimensionless',symbol:''}
   custom.metadata.properties.find(p=>p.id==='maximum').expands.metric={sampleCountProperty:'samples'}
@@ -209,26 +218,40 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   assert.match(compactText(), /↙250 ms/, 'a known explicit override takes precedence over metric semantics')
   delete custom.metadata.properties[0].expands.presentation.icon
   for (const [metric, glyph] of [
-    [{role:'input'},'↙'], [{role:'output'},'↗'], [{role:'execution'},'▶'], [{role:'pending'},'≡'], [{role:'failure'},'!'],
-    [{semantic:'timestamp',role:'failure'},'◷'], [{semantic:'duration',role:'execution'},'⌛'],
-    [{role:'constructor',statistic:'rate'},'◴'], [{kind:'counter'},'↺'], [{statistic:'count'},'↺'],
-    [{role:'duration',statistic:'output'},'▥'], [{role:'__proto__',statistic:'constructor'},'▥'],
+    [{direction:'input'},'↙'], [{direction:'output'},'↗'], [{activity:'execution'},'▶'], [{population:'waiting'},'≡'], [{outcome:'failure',direction:'output'},'!'],
+    [{semantic:'timestamp',outcome:'failure'},'◷'], [{semantic:'duration',activity:'execution'},'⌛'],
+    [{population:'constructor',statistic:'rate'},'◴'], [{kind:'counter'},'↺'], [{statistic:'count'},'↺'],
+    [{direction:'duration',statistic:'output'},'▥'], [{outcome:'__proto__',statistic:'constructor'},'▥'],
+    [{attempt:'retry'},'↻'], [{reason:'timeout'},'◷'], [{population:'outstanding'},'≡'],
+    [{population:'active'},'○'], [{population:'running'},'▶'], [{outcome:'success',attempt:'retry'},'✓'], [{outcome:'cancelled'},'■'],
+    [{disposition:'rejected'},'⊘'], [{disposition:'dropped'},'⌫'], [{disposition:'filtered'},'▽'],
+    [{resourceAspect:'usage'},'◔'], [{resourceAspect:'capacity'},'▤'], [{resourceAspect:'limit'},'◴'], [{resourceAspect:'remaining'},'▰'],
+    [{disposition:'constructor'},'▥'], [{resourceAspect:'time',direction:'__proto__'},'▥'],
   ]) {
     custom.metadata.properties[0].expands.metric=metric
     send('frame',runtime)
     assert.ok(compactText().startsWith(glyph), JSON.stringify(metric))
-    assert.equal(node.status.fill,'green','failure roles alone do not declare current faults')
+    assert.equal(node.status.fill,'green','qualifiers alone do not declare current faults')
   }
-  custom.metadata.properties[0].expands.metric={semantic:'duration',role:'execution'}
+  custom.metadata.properties[0].expands.metric={semantic:'duration',activity:'execution'}
   const renamed = {...common,metadata:{properties:common.metadata.properties.map((p,i)=>({...p,id:`opaque-${i}`})).reverse()},
     values:Object.fromEntries(common.metadata.properties.map((p,i)=>[`opaque-${i}`,common.values[p.id]]))}
   const renamedFrame = {...runtime,metricMetadata:renamed.metadata,nodes:[{...runtime.nodes[0],metrics:renamed}]}
   node.inputs=0
   send('frame',renamedFrame)
-  assert.match(compactText(), /⌛250 ms\|↗0\/s/, 'sources choose output rate by role after property IDs and order change')
+  assert.match(compactText(), /⌛250 ms\|↗0\/s/, 'sources choose output rate by direction after property IDs and order change')
+  for (const [key,value] of [['outcome','failure'],['disposition','filtered'],['attempt','retry'],['population','running'],['reason','timeout'],['outcome','vendor:unknown']]) {
+    const subset={...renamed.metadata.properties.find(p=>p.expands.metric?.direction==='output'),id:'subset',expands:{presentation:{primary:true},metric:{direction:'output',statistic:'rate',[key]:value}}}
+    const filtered={...renamed,metadata:{properties:[subset,...renamed.metadata.properties]},values:{...renamed.values,subset:{available:true,value:777}}}
+    send('frame',{...renamedFrame,metricMetadata:filtered.metadata,nodes:[{...renamedFrame.nodes[0],metrics:filtered}]})
+    assert.match(compactText(), /⌛250 ms\|↗0\/s/, `${key} subsets must not replace overall throughput`)
+    const subsetOnly={...filtered,metadata:{properties:[subset]}}
+    send('frame',{...renamedFrame,metricMetadata:subsetOnly.metadata,nodes:[{...renamedFrame.nodes[0],metrics:subsetOnly}]})
+    assert.doesNotMatch(compactText(), /777/, 'a filtered series is not used as the fallback overall series')
+  }
   node.inputs=1
   send('frame',renamedFrame)
-  assert.match(compactText(), /⌛250 ms\|▶0\/s/, 'processing nodes choose execution rate by role')
+  assert.match(compactText(), /⌛250 ms\|▶0\/s/, 'processing nodes choose execution rate by activity')
   delete node.inputs
   const legacy = {...common,metadata:{properties:common.metadata.properties.map((p,i)=>({...p,expands:{presentation:{...p.expands.presentation,icon:['execution','output','pending'][i]}}}))}}
   send('frame',{...runtime,metricMetadata:legacy.metadata,nodes:[{...runtime.nodes[0],metrics:legacy}]})
@@ -350,7 +373,7 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   send('frame',{...runtime,nodes:[{...helperInfo,replicas:[{observations:quietPrimary}]}]})
   assert.equal(helper.status,undefined,'hiding zero is independent from declaring an attention signal')
   const queue = snapshot({queued:2,failed:0,processingFailed:false,historicalErrors:99},['queued','failed','processingFailed'])
-  queue.metadata.properties.forEach(p=>{p.expands.metric={role:p.id==='queued'?'pending':'failure'}})
+  queue.metadata.properties.forEach(p=>{p.expands.metric=p.id==='queued'?{population:'waiting'}:p.id==='historicalErrors'?{outcome:'failure'}:{}})
   queue.metadata.properties.forEach(p=>{p.expands.presentation={...p.expands.presentation,hideWhenZero:true,attention:p.id==='queued'?'info':p.id==='historicalErrors'?undefined:'error'}})
   const queuedFrame = {...runtime,nodes:[{...helperInfo,replicas:[{observations:queue}]}]}
   send('frame',queuedFrame)
