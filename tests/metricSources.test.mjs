@@ -25,7 +25,7 @@ const bundled = await build({
       : 'export const query=(...args)=>globalThis.__metricSourceApi.query(...args);export const detail=(...args)=>globalThis.__metricSourceApi.detail(...args)' }))
   } }],
 })
-const { queryMetricDevices, queryMetricProducts, loadMetricDevice, loadMetricProduct, loadMetricProductSources, loadMetricOutputs, loadMetricOutput } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`)
+const { queryMetricDevices, queryMetricProducts, loadMetricDevice, loadMetricProduct, loadMetricProductSources, loadMetricOutputs, loadMetricOutput, loadMetricInheritedOutputs } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`)
 globalThis.__metricSourceApi={detail:async id=>({result:{id,name:'设备名称'}}),productDetail:async id=>({result:{id,name:'产品名称'}})}
 
 test('instance metadata errors stay visible and retry without a global platform directory cache', async () => {
@@ -78,6 +78,10 @@ test('metric sources expose active concrete public outputs and propagate access 
   assert.deepEqual((await loadMetricOutputs('device', 'meter')).map(item => [item.config.id, item.output.metricId]), [['active', 'usage'], ['active', 'threshold']])
   assert.deepEqual(calls, [['device', 'meter']])
   assert.deepEqual(await loadMetricOutput('active'), { config: active, template })
+  active.outputStorage={usage:{mode:'latest'}}
+  assert.equal((await loadMetricOutput('active')).template.outputs[0].latestOnly,true)
+  assert.equal((await loadMetricOutputs('device','meter'))[0].output.latestOnly,true)
+  assert.equal(template.outputs[0].persist,true,'source metadata must not mutate fixed template defaults')
   globalThis.__metricSourceApi.configTemplate = async () => { throw new Error('source denied') }
   await assert.rejects(loadMetricOutputs('device', 'meter'), /source denied/)
   await assert.rejects(loadMetricOutput('active'), /source denied/)
@@ -102,6 +106,25 @@ test('inherited outputs are selected for the concrete object and use its authori
   const values=await loadMetricOutputs('device','d')
   assert.equal(values[0].config.targetId,'d')
   assert.deepEqual(calls,[['inherited',{targetType:'device',targetId:'d'}]])
+})
+
+test('member statistics only offer full history after applying the configuration storage policy',async()=>{
+  const template={outputs:[
+    {metricId:'stopped',persist:true},
+    {metricId:'sampled',persist:true},
+    {metricId:'restored',persist:false,latestOnly:true},
+    {metricId:'default',persist:true},
+  ]}
+  const before=structuredClone(template)
+  const config={id:'inherited',state:'enabled',scope:'children',targetType:'device',outputStorage:{
+    stopped:{mode:'latest'},sampled:{mode:'interval',intervalMillis:60000},restored:{mode:'all'},
+  }}
+  globalThis.__metricSourceApi={byOwner:async()=>[config,{...config,id:'disabled',state:'disabled'},
+    {...config,id:'single',scope:'single'},{...config,id:'group',targetType:'deviceGroup'}],
+    configTemplate:async id=>{assert.equal(id,'inherited');return template},
+  }
+  assert.deepEqual((await loadMetricInheritedOutputs('product')).map(item=>item.output.metricId),['restored','default'])
+  assert.deepEqual(template,before)
 })
 
 test('产品属性与事件保留声明分组，未声明时不按名称推测分组',async()=>{

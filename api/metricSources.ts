@@ -2,6 +2,7 @@ import { queryMetricBusinessObjects } from './metricBusinessSources'
 import { metricSourceTerms, type MetricDeviceOption, type MetricPropertyOption } from '../components/Metric/source-picker/metricSources'
 import type { MetricContext } from '../components/Metric/types'
 import { metricApi } from '../components/Metric/api'
+import { metricOutputHasCompleteHistory, metricTemplateWithStorage } from '../components/Metric/outputStorage'
 import { request } from '@jetlinks-web/core'
 
 export const readMetricProvider = (source:Parameters<NonNullable<typeof metricApi.readSource>>[0]) => metricApi.readSource!(source)
@@ -99,15 +100,18 @@ export async function loadMetricOutputs(type:string, id:string) {
         template:await metricApi.configTemplate(config.id!,config.scope==='children' ? {targetType:type,targetId:id} : undefined)}
     }
   }))
-  return snapshots.flatMap(({config,template})=>template.outputs.map(output=>({config,template,output})))
+  return snapshots.flatMap(({config,template:raw})=>{
+    const template=metricTemplateWithStorage(raw,config.outputStorage || {})
+    return template.outputs.map(output=>({config,template,output}))
+  })
 }
 
 /** 成员统计只引用产品下逐设备执行的已启用配置及其持久化公开输出。 */
 export async function loadMetricInheritedOutputs(productId:string) {
   const configs = await metricApi.byOwner('product', productId)
   return (await Promise.all(configs.filter(config => config.id && config.state === 'enabled' && config.scope === 'children'
-    && config.targetType === 'device').map(async config => ({ config, template:await metricApi.configTemplate(config.id!) }))))
-    .flatMap(({ config, template }) => template.outputs.filter(output => output.persist && !output.latestOnly).map(output => ({ config, template, output })))
+    && config.targetType === 'device').map(async config => ({ config, template:metricTemplateWithStorage(await metricApi.configTemplate(config.id!),config.outputStorage || {}) }))))
+    .flatMap(({ config, template }) => template.outputs.filter(metricOutputHasCompleteHistory).map(output => ({ config, template, output })))
 }
 
 export async function queryMetricProducts(keyword:string, pageIndex:number) {
@@ -116,6 +120,6 @@ export async function queryMetricProducts(keyword:string, pageIndex:number) {
 
 export async function loadMetricOutput(configId:string) {
   const config = await metricApi.getConfig(configId)
-  return { config, template:await metricApi.configTemplate(configId) }
+  return { config, template:metricTemplateWithStorage(await metricApi.configTemplate(configId),config.outputStorage || {}) }
 }
 export type MetricOutputSource = Awaited<ReturnType<typeof loadMetricOutputs>>[number]

@@ -47,6 +47,19 @@ test('只加载可视卡片，历史逐条展示；最新变化不重读历史�
   } finally { f.close() }
 })
 
+test('停录后保留已读取的历史，实时读数继续到达且不再累积为历史点', async () => {
+  const f = fixture(['a'])
+  try {
+    f.targets.value[0].recordingOutputs=[]
+    f.visible(['a']); await flush()
+    const current=f.calls[0],old=value(1,Date.now()-1000)
+    current.frame({kind:'history',value:old});current.frame({kind:'ready'})
+    current.frame({kind:'latest',latest:{configId:'a',outputs:{value:value(2)}}})
+    assert.deepEqual(f.model.entries.value.a.values.map(item=>item.value),[1])
+    assert.equal(f.received.at(-1)[1].latest.outputs.value.value,2)
+  } finally { f.close() }
+})
+
 test('实时更新保留零合并间隔，切换时取消旧订阅并继续接收新结果', async () => {
   const f = fixture(['a'])
   try {

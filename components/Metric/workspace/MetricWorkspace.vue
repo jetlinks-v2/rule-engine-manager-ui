@@ -4,7 +4,7 @@
     <a-skeleton v-if="discoveryLoading" active :paragraph="{ rows:6 }" />
     <a-alert v-else-if="discoveryError" type="error" show-icon :message="t('objectTypesFailed')" :description="discoveryError"><template #action><a-button size="small" @click="reloadDimensions">{{ t('retry') }}</a-button></template></a-alert>
     <a-alert v-if="unavailable" type="warning" show-icon :message="t('dimensionUnavailable')" />
-    <ResponsiveSplitter v-if="!discoveryLoading && !discoveryError" ref="splitter" class="metric-workspace__columns" :default-size="240" :gutter="0" :min="200" :max="360" :end-min="420" collapse-on-drag :panel-title="t('selectObject')">
+    <ResponsiveSplitter v-if="!discoveryLoading && !discoveryError" ref="splitter" class="metric-workspace__columns" :default-size="280" :gutter="0" :min="200" :max="360" :end-min="420" collapse-on-drag :panel-title="t('selectObject')">
       <template #start="{ compact }"><MetricWorkspaceNavigation v-bind="navigationProps" @dimension="chooseDimension" @select="selectObject">
         <template v-if="!compact" #actions><PanelCollapseButton :collapsed="false" :aria-controls="splitter?.startId" @toggle="splitter?.toggle()" /></template>
       </MetricWorkspaceNavigation></template>
