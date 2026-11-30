@@ -7,6 +7,14 @@ import { Subject, finalize } from 'rxjs'
 
 const root = new URL('../', import.meta.url)
 const staticRoot = new URL(process.env.RULE_EDITOR_STATIC_ROOT || '../../../modules/rule-engine-manager/src/main/resources/static/rule-editor/', root)
+test('native resource handshake and outer cache version describe the same assembled editor', async () => {
+  const index = await readFile(new URL('index.html', staticRoot), 'utf8')
+  const outer = await readFile(new URL('views/Instance/RuleEditor/resourceVersion.ts', root), 'utf8')
+  const version = outer.match(/RULE_EDITOR_RESOURCE_VERSION\s*=\s*'([^']+)'/)[1]
+  assert.equal(index.match(/__JETLINKS_RULE_EDITOR_RESOURCE_VERSION__\s*=\s*'([^']+)'/)[1], version)
+  assert.ok(index.includes(`node-observation.js?v=${version}`))
+})
+
 async function bundle(entry, plugin) {
   const file = new URL(`.node-observation-${process.pid}-${Math.random().toString(36).slice(2)}.mjs`, root)
   const result = await build({ entryPoints: [new URL(entry, root).pathname], bundle: true, write: false,
@@ -127,8 +135,9 @@ test('monitoring opens on demand without clearing other sidebar preferences', as
 
 test('native adapter renders exact zero/counts, restores native status, rejects stale frames and leaves the flow clean', async () => {
   const handlers = {}, events = {}, hooks = {}, posts = [], sidebars = [], filtered = [], raf = [], shown = [], documentEvents = {}, selectedNodes = []
-  const original = { text: 'original' }, node = { id: 'one', z: 'rule', name: '<sensor>', status: original }
-  const canvas = [node, {id:'note',z:'rule',name:'Annotation'}, {id:'other',z:'another',name:'Other workspace'}]
+  const original = { text: 'original' }, node = { id: 'one', z: 'rule', name: '<sensor>', status: original, _def:{showRuntimeStatus:true} }
+  const helper = {id:'helper',z:'rule',name:'Helper',_def:{category:'function',inputs:1,outputs:1}}
+  const canvas = [node, {id:'note',z:'rule',name:'Annotation'}, {id:'other',z:'another',name:'Other workspace'}, helper]
   const statusElement = new Element('g')
   const statusLabel = new Element('text')
   statusElement.querySelector=selector=>selector==='.red-ui-flow-node-status-label'?statusLabel:null
@@ -143,9 +152,12 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   const window = { parent, location: { href: 'http://localhost/api/rule-editor/index.html?_parentOrigin=http%3A%2F%2Flocalhost', hash: '#flow/rule' },
     addEventListener: (name, fn) => { handlers[name] = fn } }
   let dirtyWrites = 0, debugShown = false
-  const RED = { settings: { getLocal: () => null },
+  const preferences = new Map()
+  const RED = { settings: { getLocal: key => preferences.get(key) ?? null, setLocal:(key,value)=>preferences.set(key,String(value)) },
     nodes: { node: id => canvas.find(node=>node.id===id), eachNode: fn => canvas.forEach(fn), dirty: (...args) => { if (args.length) dirtyWrites++; return false },
-      fontAwesome:{getIconUnicode:name=>({'fa-play':'▶','fa-sign-out':'↗','fa-tasks':'≡','fa-hourglass':'⌛','fa-bar-chart':'▥','fa-pause':'Ⅱ','fa-refresh':'↻'}[name])} },
+      fontAwesome:{getIconUnicode:name=>({'fa-bolt':'▶','fa-arrow-left':'↙','fa-arrow-right':'↗','fa-hourglass-half':'≡','fa-hourglass':'⌛','fa-clock-o':'◷',
+        'fa-tachometer':'◴','fa-repeat':'↺','fa-exclamation-circle':'!','fa-check':'✓','fa-stop':'■','fa-ban':'⊘','fa-trash-o':'⌫',
+        'fa-filter':'▽','fa-circle-o':'○','fa-pie-chart':'◔','fa-database':'▤','fa-battery-half':'▰','fa-bar-chart':'▥','fa-pause':'Ⅱ','fa-refresh':'↻'}[name])} },
     utils: {separateIconPath:path=>({module:path.split('/')[0],file:path.split('/')[1]})},
     hooks: {add:(name,handler)=>{hooks[name]=handler}},
     workspaces: { active: () => 'rule' }, view: { selection: () => ({ nodes: [] }), redrawStatus: n => {statusLabel.textContent=n.status?.text||''},
@@ -157,7 +169,7 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
       cancelAnimationFrame: () => {}, $: fn => fn() })
   const labels = Object.fromEntries(['title', 'nodeMetrics', 'loading', 'unavailable', 'inactive', 'running', 'partial', 'partialRunning', 'paused', 'unknown', 'stopped',
     'selectNode', 'emptyCanvas', 'observedOnly', 'refresh', 'resumeRefresh', 'pauseRefresh', 'showStatus', 'onlyDeployed', 'empty', 'viewLogs',
-    'replicas', 'sampledAt', 'worker', 'task'].map(key => [key, key]))
+    'replicas', 'sampledAt', 'worker', 'task', 'pinStatus', 'runtimeError', 'normal', 'abnormal', 'details'].map(key => [key, key]))
   const send = (type, payload, connectionId = 'new') => handlers.message({ origin: 'http://localhost', source: parent,
     data: { channel: 'jetlinks-rule-node-observation', type, payload, connectionId, ruleId: 'rule' } })
   send('connect', { labels, locale: 'en' })
@@ -173,11 +185,11 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
     metadata: { properties: Object.keys(values).map(id=>({id,name:id,valueType:{type:'double'},expands:{presentation:{primary:primary.includes(id)}}})) } })
   const common = snapshot({executionRate:0, outputRate:0, buffered:'0', executionCount:'9007199254740993', errorCount:'5'}, ['executionRate','outputRate','buffered'])
   common.metadata.properties.filter(p=>['executionRate','outputRate'].includes(p.id)).forEach(p=>{p.valueType.unit='/s'})
-  common.metadata.properties.slice(0,3).forEach((p,i)=>{p.expands.icon=['font-awesome/fa-play','font-awesome/fa-sign-out','font-awesome/fa-tasks'][i]})
+  common.metadata.properties.slice(0,3).forEach((p,i)=>{p.expands.metric={kind:'gauge',...([{activity:'execution',statistic:'rate'},{direction:'output',statistic:'rate'},{population:'waiting'}][i])}})
   const custom = snapshot({lag:250, hidden:42,maximum:0,samples:0,maximumAt:0,epochAt:0,peak:42,ready:false}, ['lag'])
   custom.metadata.properties[0].valueType.unit='milliseconds'
-  custom.metadata.properties[0].expands.icon='font-awesome/fa-hourglass'
-  custom.metadata.properties.find(p=>p.id==='hidden').expands.icon='font-awesome/fa-unknown'
+  custom.metadata.properties[0].expands.metric={semantic:'duration',activity:'execution'}
+  custom.metadata.properties.find(p=>p.id==='hidden').expands.metric={population:'unknown'}
   custom.metadata.properties.find(p=>p.id==='hidden').valueType.unit='dimensionless'
   custom.metadata.properties.find(p=>p.id==='samples').valueType.unit={id:'dimensionless',symbol:''}
   custom.metadata.properties.find(p=>p.id==='maximum').expands.metric={sampleCountProperty:'samples'}
@@ -190,24 +202,82 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
     metrics:{...common,metadata:undefined}, replicas:[{workerId:'host',metrics:{...common,metadata:undefined},observations:{values:{},observations:{queue:custom}}}], runningReplicas:1, totalReplicas:1 }] }
   send('frame', runtime)
   assert.equal(node.status.fill, 'green')
-  assert.match(node.status.text, /^executionRate 0\/s/)
-  assert.match(node.status.text, /buffered 0/)
+  assert.match(node.status.text, /executionRate 0\/s/)
   assert.match(node.status.text, /lag 250 ms/)
-  const compactText = () => statusLabel.children.map(part=>part.children.filter(child=>child.tagName!=='title').map(child=>child.textContent).join('')).join('|')
-  assert.match(compactText(), /▶0\/s\|↗0\/s\|≡0\|⌛250 ms/)
+  const compactText = () => statusLabel.children.map(part=>part.children.length
+    ? part.children.filter(child=>child.tagName!=='title').map(child=>child.textContent).join('') : part.textContent).join('|')
+  assert.match(compactText(), /⌛250 ms\|▶0\/s/)
+  assert.equal(statusLabel.children.length, 2, 'the canvas keeps at most two meaningful metrics')
+  for (const icon of ['unknown', 'font-awesome/fa-play', 'constructor']) {
+    custom.metadata.properties[0].expands.presentation.icon=icon
+    send('frame',runtime)
+    assert.match(compactText(), /⌛250 ms/, 'unrecognized overrides continue semantic inference without accepting vendor paths')
+  }
+  custom.metadata.properties[0].expands.presentation.icon='input'
+  send('frame',runtime)
+  assert.match(compactText(), /↙250 ms/, 'a known explicit override takes precedence over metric semantics')
+  delete custom.metadata.properties[0].expands.presentation.icon
+  for (const [metric, glyph] of [
+    [{direction:'input'},'↙'], [{direction:'output'},'↗'], [{activity:'execution'},'▶'], [{population:'waiting'},'≡'], [{outcome:'failure',direction:'output'},'!'],
+    [{semantic:'timestamp',outcome:'failure'},'◷'], [{semantic:'duration',activity:'execution'},'⌛'],
+    [{population:'constructor',statistic:'rate'},'◴'], [{kind:'counter'},'↺'], [{statistic:'count'},'↺'],
+    [{direction:'duration',statistic:'output'},'▥'], [{outcome:'__proto__',statistic:'constructor'},'▥'],
+    [{attempt:'retry'},'↻'], [{reason:'timeout'},'◷'], [{population:'outstanding'},'≡'],
+    [{population:'active'},'○'], [{population:'running'},'▶'], [{outcome:'success',attempt:'retry'},'✓'], [{outcome:'cancelled'},'■'],
+    [{disposition:'rejected'},'⊘'], [{disposition:'dropped'},'⌫'], [{disposition:'filtered'},'▽'],
+    [{resourceAspect:'usage'},'◔'], [{resourceAspect:'capacity'},'▤'], [{resourceAspect:'limit'},'◴'], [{resourceAspect:'remaining'},'▰'],
+    [{disposition:'constructor'},'▥'], [{resourceAspect:'time',direction:'__proto__'},'▥'],
+  ]) {
+    custom.metadata.properties[0].expands.metric=metric
+    send('frame',runtime)
+    assert.ok(compactText().startsWith(glyph), JSON.stringify(metric))
+    assert.equal(node.status.fill,'green','qualifiers alone do not declare current faults')
+  }
+  custom.metadata.properties[0].expands.metric={semantic:'duration',activity:'execution'}
+  const renamed = {...common,metadata:{properties:common.metadata.properties.map((p,i)=>({...p,id:`opaque-${i}`})).reverse()},
+    values:Object.fromEntries(common.metadata.properties.map((p,i)=>[`opaque-${i}`,common.values[p.id]]))}
+  const renamedFrame = {...runtime,metricMetadata:renamed.metadata,nodes:[{...runtime.nodes[0],metrics:renamed}]}
+  node.inputs=0
+  send('frame',renamedFrame)
+  assert.match(compactText(), /⌛250 ms\|↗0\/s/, 'sources choose output rate by direction after property IDs and order change')
+  for (const [key,value] of [['outcome','failure'],['disposition','filtered'],['attempt','retry'],['population','running'],['reason','timeout'],['outcome','vendor:unknown']]) {
+    const subset={...renamed.metadata.properties.find(p=>p.expands.metric?.direction==='output'),id:'subset',expands:{presentation:{primary:true},metric:{direction:'output',statistic:'rate',[key]:value}}}
+    const filtered={...renamed,metadata:{properties:[subset,...renamed.metadata.properties]},values:{...renamed.values,subset:{available:true,value:777}}}
+    send('frame',{...renamedFrame,metricMetadata:filtered.metadata,nodes:[{...renamedFrame.nodes[0],metrics:filtered}]})
+    assert.match(compactText(), /⌛250 ms\|↗0\/s/, `${key} subsets must not replace overall throughput`)
+    const subsetOnly={...filtered,metadata:{properties:[subset]}}
+    send('frame',{...renamedFrame,metricMetadata:subsetOnly.metadata,nodes:[{...renamedFrame.nodes[0],metrics:subsetOnly}]})
+    assert.doesNotMatch(compactText(), /777/, 'a filtered series is not used as the fallback overall series')
+  }
+  node.inputs=1
+  send('frame',renamedFrame)
+  assert.match(compactText(), /⌛250 ms\|▶0\/s/, 'processing nodes choose execution rate by activity')
+  delete node.inputs
+  const legacy = {...common,metadata:{properties:common.metadata.properties.map((p,i)=>({...p,expands:{presentation:{...p.expands.presentation,icon:['execution','output','pending'][i]}}}))}}
+  send('frame',{...runtime,metricMetadata:legacy.metadata,nodes:[{...runtime.nodes[0],metrics:legacy}]})
+  assert.match(compactText(), /⌛250 ms\|▶0\/s/, 'old metadata retains explicit icons and declaration-order fallback')
+  send('frame',runtime)
   assert.doesNotMatch(compactText(), /executionRate|outputRate|buffered|lag/)
-  const concise = {...common,metadata:{...common.metadata,properties:common.metadata.properties.map(p=>p.id==='buffered'?{...p,expands:{...p.expands,presentation:{primary:true,hideWhenZero:true}}}:p)},
+  const concise = {...common,metadata:{...common.metadata,properties:common.metadata.properties.map(p=>p.id==='buffered'?{...p,expands:{...p.expands,presentation:{...p.expands.presentation,primary:true,hideWhenZero:true,attention:'info'}}}:p)},
     values:{...common.values,executionRate:{available:true,value:5.888}}}
   send('frame', {...runtime,metricMetadata:concise.metadata,nodes:[{...runtime.nodes[0],metrics:concise}]})
   assert.match(compactText(), /▶5\.9\/s/)
   assert.doesNotMatch(compactText(), /≡/)
   assert.match(sidebars[0].content.textContent, /buffered0/)
   send('frame', {...runtime,metricMetadata:concise.metadata,nodes:[{...runtime.nodes[0],metrics:{...concise,values:{...concise.values,buffered:{available:true,value:'2'}}}}]})
-  assert.match(compactText(), /≡2/)
+  assert.match(compactText(), /≡buffered 2/)
   send('frame', {...runtime,metricMetadata:concise.metadata,nodes:[{...runtime.nodes[0],metrics:{...concise,values:{...concise.values,buffered:{available:false,value:null}}}}]})
-  assert.match(compactText(), /≡—/)
+  assert.doesNotMatch(compactText(), /≡/)
+  assert.match(sidebars[0].content.textContent, /buffered—/)
+  for (const buffered of [{available:true,value:0}, {available:true,value:'0'}, {available:true,value:null}, {available:true}, {available:false,value:99}]) {
+    send('frame', {...runtime,metricMetadata:concise.metadata,nodes:[{...runtime.nodes[0],metrics:{...concise,values:{...concise.values,buffered}}}]})
+    assert.doesNotMatch(compactText(), /≡/)
+    assert.match(compactText(), /▶5\.9\/s/)
+  }
+  send('frame', {...runtime,metricMetadata:concise.metadata,nodes:[{...runtime.nodes[0],metrics:{...concise,values:{...concise.values,buffered:{available:true,value:'3'}}}}]})
+  assert.match(compactText(), /≡buffered 3/)
   send('frame', runtime)
-  assert.equal(statusLabel.children[0].children.find(child=>child.tagName==='title').textContent, 'executionRate 0/s')
+  assert.equal(statusLabel.children.at(-1).children.find(child=>child.tagName==='title').textContent, 'executionRate 0/s')
   RED.view.redrawStatus(node)
   hooks['viewRedrawNode.nodeObservation']({node})
   assert.match(compactText(), /▶0\/s/)
@@ -216,7 +286,10 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   assert.doesNotMatch(sidebars[0].content.textContent, /dimensionless/)
   const section = sidebars[0].content.children.at(-2).children[0]
   assert.equal(section.children.find(child=>child.tagName==='dl').children[1].className, 'node-observation-primary')
-  const customList = section.children.filter(child=>child.tagName==='dl')[1]
+  const metricDetails = section.children.find(child=>child.tagName==='details')
+  assert.equal(metricDetails.open,false,'technical metrics stay collapsed by default')
+  assert.equal(section.children.find(child=>child.tagName==='dl').children.length,4,'the overview shows two key values')
+  const customList = metricDetails.children.filter(child=>child.tagName==='dl')[1]
   assert.equal(customList.children.find(child=>child.tagName==='dt' && child.textContent.endsWith('epochAt')).nextSibling.textContent, new Date(0).toLocaleString('en'))
   assert.ok(customList.children.find(child=>child.tagName==='dt' && child.textContent.endsWith('hidden')).textContent.startsWith('▥'), 'unknown icon uses the native generic metric icon')
   assert.match(sidebars[0].content.textContent, /maximum—/)
@@ -250,10 +323,89 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   assert.match(node.status.text, /^partialRunning/)
   const missing = {...common,values:{...common.values,buffered:{available:false,value:99}}}
   send('frame', { ...runtime, nodes: [{ ...runtime.nodes[0], metrics:missing }] })
-  assert.match(node.status.text, /buffered —/)
+  assert.match(sidebars[0].content.textContent, /buffered—/)
   assert.match(sidebars[0].content.textContent, /9007199254740993/)
   assert.match(sidebars[0].content.textContent, /<sensor>/)
   assert.deepEqual(shown, [])
+  const helperInfo = {...runtime.nodes[0],nodeId:'helper',replicas:[]}
+  const helperFrame = {...runtime,nodes:[runtime.nodes[0],helperInfo]}
+  send('frame',helperFrame)
+  assert.equal(helper.status,undefined,'healthy auxiliary nodes stay quiet')
+  helper._def.category='network';send('frame',helperFrame)
+  assert.equal(helper.status.fill,'green','network boundaries are visible by default')
+  helper._def.category='function';helper.inputs=0;send('frame',helperFrame)
+  assert.equal(helper.status.fill,'green','a source exposes its throughput')
+  helper.inputs=1;helper.outputs=0;send('frame',helperFrame)
+  assert.equal(helper.status.fill,'green','a sink is a visible boundary')
+  helper._def.showRuntimeStatus=false;send('frame',helperFrame)
+  assert.equal(helper.status,undefined,'the node definition can override a category or port default')
+  delete helper._def.showRuntimeStatus;delete helper.inputs;delete helper.outputs
+  send('frame',helperFrame)
+  events['view:selection-changed']({nodes:[helper]})
+  assert.equal(helper.status.fill,'green','selection reveals the auxiliary node without opening a sidebar')
+  assert.deepEqual(shown,[])
+  const helperSection = sidebars[0].content.children.at(-2).children[0]
+  const pin = helperSection.children.find(e=>e.tagName==='label').children[0]
+  pin.checked=true;pin.onchange()
+  events['view:selection-changed']({nodes:[]})
+  assert.equal(helper.status.fill,'green')
+  assert.deepEqual(JSON.parse(preferences.get('node-observation:pins:rule')),['helper'])
+  events['workspace:change']();send('frame',helperFrame)
+  assert.equal(helper.status.fill,'green','a pin survives workspace refresh')
+  events['view:selection-changed']({nodes:[helper]})
+  const unpin = sidebars[0].content.children.at(-2).children[0].children.find(e=>e.tagName==='label').children[0]
+  unpin.checked=false;unpin.onchange()
+  events['view:selection-changed']({nodes:[]})
+  assert.equal(helper.status,undefined)
+  for (const saved of ['invalid JSON', '{}', 'null']) {
+    preferences.set('node-observation:pins:rule', saved)
+    events['workspace:change']();send('frame',helperFrame)
+    assert.equal(helper.status,undefined,'malformed local preferences do not break monitoring')
+  }
+  preferences.set('node-observation:pins:rule',JSON.stringify(['helper',123,null]))
+  events['workspace:change']();send('frame',helperFrame)
+  assert.equal(helper.status.fill,'green','persisted JSON restores only valid node identifiers')
+  preferences.set('node-observation:pins:rule','[]')
+  events['workspace:change']();send('frame',helperFrame)
+  assert.equal(helper.status,undefined)
+  const quietPrimary = snapshot({resultCount:10},['resultCount'])
+  quietPrimary.metadata.properties[0].expands.presentation.hideWhenZero=true
+  send('frame',{...runtime,nodes:[{...helperInfo,replicas:[{observations:quietPrimary}]}]})
+  assert.equal(helper.status,undefined,'hiding zero is independent from declaring an attention signal')
+  const queue = snapshot({queued:2,failed:0,processingFailed:false,historicalErrors:99},['queued','failed','processingFailed'])
+  queue.metadata.properties.forEach(p=>{p.expands.metric=p.id==='queued'?{population:'waiting'}:p.id==='historicalErrors'?{outcome:'failure'}:{}})
+  queue.metadata.properties.forEach(p=>{p.expands.presentation={...p.expands.presentation,hideWhenZero:true,attention:p.id==='queued'?'info':p.id==='historicalErrors'?undefined:'error'}})
+  const queuedFrame = {...runtime,nodes:[{...helperInfo,replicas:[{observations:queue}]}]}
+  send('frame',queuedFrame)
+  assert.match(helper.status.text,/queued 2/)
+  assert.equal(helper.status.fill,'green','a non-empty queue is not itself a transport failure')
+  const failedQueue = {...queue,values:{...queue.values,failed:{available:true,value:3},processingFailed:{available:true,value:true}}}
+  send('frame',{...queuedFrame,nodes:[{...queuedFrame.nodes[0],replicas:[{observations:failedQueue}]}]})
+  assert.equal(helper.status.fill,'red')
+  assert.match(helper.status.text,/failed 3/)
+  const recoveredQueue = {...queue,values:{...queue.values,queued:{available:true,value:0}}}
+  send('frame',{...queuedFrame,nodes:[{...queuedFrame.nodes[0],replicas:[{observations:recoveredQueue}]}]})
+  assert.equal(helper.status,undefined,'recovery clears the badge; historical errors alone do not keep it red')
+  helper.status={fill:'red',text:'native failure'}
+  send('frame',helperFrame)
+  assert.equal(helper.status.fill,'red','monitoring never masks native error status')
+  assert.match(helper.status.text,/native failure/)
+  helper.status={fill:'yellow',text:'reconnecting'}
+  send('frame',helperFrame)
+  assert.equal(helper.status.fill,'yellow')
+  assert.match(helper.status.text,/reconnecting/,'the native warning explains the actual problem')
+  helper.status=undefined
+  events['view:selection-changed']({nodes:[node]})
+  send('frame',runtime)
+  node.status={fill:'red',text:'native failure'}
+  RED.view.redrawStatus(node);hooks['viewRedrawNode.nodeObservation']({node})
+  assert.equal(statusLabel.textContent,'native failure','a new native status is never overwritten by stale monitoring spans')
+  assert.equal(statusElement.role,undefined)
+  send('frame',runtime)
+  assert.match(compactText(),/^native failure/)
+  node.status=original
+  RED.view.redrawStatus(node);hooks['viewRedrawNode.nodeObservation']({node})
+  send('frame',runtime)
   assert.equal(statusElement.role, 'button')
   assert.equal(statusElement.tabindex, '0')
   assert.match(statusElement['aria-label'], /title.*<sensor>/)
@@ -280,6 +432,10 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   assert.equal(node.status.fill, 'yellow')
   assert.match(sidebars[0].content.textContent, /observedOnly/)
   send('state', 'unavailable')
+  assert.equal(node.status.fill,'grey')
+  assert.equal(node.status.text,'unavailable','missing telemetry is not painted healthy')
+  const statusToggle=sidebars[0].content.children[0].children[2].children[0]
+  statusToggle.checked=false;statusToggle.onchange()
   assert.equal(node.status, original)
   assert.equal(statusLabel.textContent, 'original')
   assert.equal(statusElement.role, undefined)

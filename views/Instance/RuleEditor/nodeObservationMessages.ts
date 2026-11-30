@@ -1,6 +1,7 @@
 const messages = {
   zh: {
     title: '监控', nodeMetrics: '节点指标', loading: '正在获取运行数据', unavailable: '运行数据不可用', inactive: '观测已暂停',
+    pinStatus: '在画布上固定显示', runtimeError: '执行异常', normal: '正常', abnormal: '异常', details: '指标详情',
     running: '运行中', paused: '已暂停', stopped: '未运行', partial: '数据不完整', partialRunning: '部分运行', unknown: '状态未知',
     replicas: '运行副本',
     sampledAt: '采样时间', worker: '运行宿主', task: '任务实例', viewLogs: '查看相关日志',
@@ -12,6 +13,7 @@ const messages = {
   },
   en: {
     title: 'Monitoring', nodeMetrics: 'Node metrics', loading: 'Loading runtime data', unavailable: 'Runtime data unavailable', inactive: 'Observation paused',
+    pinStatus: 'Keep visible on canvas', runtimeError: 'Execution error', normal: 'Normal', abnormal: 'Error', details: 'Metric details',
     running: 'Running', paused: 'Paused', stopped: 'Not running', partial: 'Incomplete data', partialRunning: 'Partially running', unknown: 'Unknown state',
     replicas: 'Task replicas',
     sampledAt: 'Sampled at', worker: 'Runtime host', task: 'Task instance', viewLogs: 'View related logs',
@@ -23,6 +25,7 @@ const messages = {
   },
   ja: {
     title: '監視', nodeMetrics: 'ノード指標', loading: '実行データを取得中', unavailable: '実行データを取得できません', inactive: '観測を停止中',
+    pinStatus: 'キャンバスに固定表示', runtimeError: '実行エラー', normal: '正常', abnormal: 'エラー', details: '指標の詳細',
     running: '実行中', paused: '一時停止', stopped: '未実行', partial: '一部のデータが不明', partialRunning: '一部実行中', unknown: '状態不明',
     replicas: 'タスク複製',
     sampledAt: '取得時刻', worker: '実行ホスト', task: 'タスク', viewLogs: '関連ログを表示',
