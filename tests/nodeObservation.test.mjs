@@ -147,7 +147,7 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   const preferences = new Map()
   const RED = { settings: { getLocal: key => preferences.get(key) ?? null, setLocal:(key,value)=>preferences.set(key,String(value)) },
     nodes: { node: id => canvas.find(node=>node.id===id), eachNode: fn => canvas.forEach(fn), dirty: (...args) => { if (args.length) dirtyWrites++; return false },
-      fontAwesome:{getIconUnicode:name=>({'fa-play':'▶','fa-sign-out':'↗','fa-tasks':'≡','fa-hourglass':'⌛','fa-bar-chart':'▥','fa-pause':'Ⅱ','fa-refresh':'↻'}[name])} },
+      fontAwesome:{getIconUnicode:name=>({'fa-bolt':'▶','fa-arrow-right':'↗','fa-hourglass-half':'≡','fa-hourglass':'⌛','fa-bar-chart':'▥','fa-pause':'Ⅱ','fa-refresh':'↻'}[name])} },
     utils: {separateIconPath:path=>({module:path.split('/')[0],file:path.split('/')[1]})},
     hooks: {add:(name,handler)=>{hooks[name]=handler}},
     workspaces: { active: () => 'rule' }, view: { selection: () => ({ nodes: [] }), redrawStatus: n => {statusLabel.textContent=n.status?.text||''},
@@ -175,11 +175,11 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
     metadata: { properties: Object.keys(values).map(id=>({id,name:id,valueType:{type:'double'},expands:{presentation:{primary:primary.includes(id)}}})) } })
   const common = snapshot({executionRate:0, outputRate:0, buffered:'0', executionCount:'9007199254740993', errorCount:'5'}, ['executionRate','outputRate','buffered'])
   common.metadata.properties.filter(p=>['executionRate','outputRate'].includes(p.id)).forEach(p=>{p.valueType.unit='/s'})
-  common.metadata.properties.slice(0,3).forEach((p,i)=>{p.expands.icon=['font-awesome/fa-play','font-awesome/fa-sign-out','font-awesome/fa-tasks'][i]})
+  common.metadata.properties.slice(0,3).forEach((p,i)=>{p.expands.presentation.icon=['execution','output','pending'][i]})
   const custom = snapshot({lag:250, hidden:42,maximum:0,samples:0,maximumAt:0,epochAt:0,peak:42,ready:false}, ['lag'])
   custom.metadata.properties[0].valueType.unit='milliseconds'
-  custom.metadata.properties[0].expands.icon='font-awesome/fa-hourglass'
-  custom.metadata.properties.find(p=>p.id==='hidden').expands.icon='font-awesome/fa-unknown'
+  custom.metadata.properties[0].expands.presentation.icon='duration'
+  custom.metadata.properties.find(p=>p.id==='hidden').expands.presentation.icon='unknown'
   custom.metadata.properties.find(p=>p.id==='hidden').valueType.unit='dimensionless'
   custom.metadata.properties.find(p=>p.id==='samples').valueType.unit={id:'dimensionless',symbol:''}
   custom.metadata.properties.find(p=>p.id==='maximum').expands.metric={sampleCountProperty:'samples'}
@@ -198,8 +198,15 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
     ? part.children.filter(child=>child.tagName!=='title').map(child=>child.textContent).join('') : part.textContent).join('|')
   assert.match(compactText(), /⌛250 ms\|▶0\/s/)
   assert.equal(statusLabel.children.length, 2, 'the canvas keeps at most two meaningful metrics')
+  for (const icon of ['unknown', 'font-awesome/fa-play', 'constructor']) {
+    custom.metadata.properties[0].expands.presentation.icon=icon
+    send('frame',runtime)
+    assert.match(compactText(), /▥250 ms/, 'unrecognized semantic icons fall back without accepting vendor paths')
+  }
+  custom.metadata.properties[0].expands.presentation.icon='duration'
+  send('frame',runtime)
   assert.doesNotMatch(compactText(), /executionRate|outputRate|buffered|lag/)
-  const concise = {...common,metadata:{...common.metadata,properties:common.metadata.properties.map(p=>p.id==='buffered'?{...p,expands:{...p.expands,presentation:{primary:true,hideWhenZero:true,attention:'info'}}}:p)},
+  const concise = {...common,metadata:{...common.metadata,properties:common.metadata.properties.map(p=>p.id==='buffered'?{...p,expands:{...p.expands,presentation:{...p.expands.presentation,primary:true,hideWhenZero:true,attention:'info'}}}:p)},
     values:{...common.values,executionRate:{available:true,value:5.888}}}
   send('frame', {...runtime,metricMetadata:concise.metadata,nodes:[{...runtime.nodes[0],metrics:concise}]})
   assert.match(compactText(), /▶5\.9\/s/)
@@ -309,6 +316,10 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   preferences.set('node-observation:pins:rule','[]')
   events['workspace:change']();send('frame',helperFrame)
   assert.equal(helper.status,undefined)
+  const quietPrimary = snapshot({resultCount:10},['resultCount'])
+  quietPrimary.metadata.properties[0].expands.presentation.hideWhenZero=true
+  send('frame',{...runtime,nodes:[{...helperInfo,replicas:[{observations:quietPrimary}]}]})
+  assert.equal(helper.status,undefined,'hiding zero is independent from declaring an attention signal')
   const queue = snapshot({queued:2,failed:0,processingFailed:false,historicalErrors:99},['queued','failed','processingFailed'])
   queue.metadata.properties.forEach(p=>{p.expands.presentation={...p.expands.presentation,hideWhenZero:true,attention:p.id==='queued'?'info':p.id==='historicalErrors'?undefined:'error'}})
   const queuedFrame = {...runtime,nodes:[{...helperInfo,replicas:[{observations:queue}]}]}
