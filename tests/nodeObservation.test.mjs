@@ -325,7 +325,11 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   helper.status={fill:'red',text:'native failure'}
   send('frame',helperFrame)
   assert.equal(helper.status.fill,'red','monitoring never masks native error status')
-  assert.match(helper.status.text,/runtimeError/)
+  assert.match(helper.status.text,/native failure/)
+  helper.status={fill:'yellow',text:'reconnecting'}
+  send('frame',helperFrame)
+  assert.equal(helper.status.fill,'yellow')
+  assert.match(helper.status.text,/reconnecting/,'the native warning explains the actual problem')
   helper.status=undefined
   events['view:selection-changed']({nodes:[node]})
   send('frame',runtime)
@@ -334,7 +338,7 @@ test('native adapter renders exact zero/counts, restores native status, rejects 
   assert.equal(statusLabel.textContent,'native failure','a new native status is never overwritten by stale monitoring spans')
   assert.equal(statusElement.role,undefined)
   send('frame',runtime)
-  assert.match(compactText(),/^runtimeError/)
+  assert.match(compactText(),/^native failure/)
   node.status=original
   RED.view.redrawStatus(node);hooks['viewRedrawNode.nodeObservation']({node})
   send('frame',runtime)
