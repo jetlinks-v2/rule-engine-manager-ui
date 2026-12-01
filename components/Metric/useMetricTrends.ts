@@ -1,4 +1,6 @@
 import { computed, onActivated, onDeactivated, onScopeDispose, ref, shallowRef, watch, type InjectionKey, type Ref } from 'vue'
+import { Observable } from 'rxjs'
+import { bufferOnFrame } from '@jetlinks-web-core/utils/streamFrame'
 import { metricApi } from './api'
 import { errorText, newerMetricValue } from './service'
 import type { MetricReadApi, MetricConfig, MetricHistoryRequest, MetricReference, MetricResultFrame, MetricValue } from './types'
@@ -89,42 +91,50 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     let historyStarted = false
     const job = { stop: () => {}, release: () => { if (!released) { released = true; running--; queueMicrotask(drain) } } }
     streams.set(id, job)
-    const patch = (value: Partial<MetricHistoryState>) => {
-      if (active && streams.get(id) === job) entries.value = { ...entries.value, [id]: { ...entries.value[id], ...value } }
-    }
     const scope = target.targetType && target.targetId ? { targetType: target.targetType, targetId: target.targetId } : {}
-    const stop = api.watchResults!(target.configId || id, { ...metricHistoryRequest(target.outputs, initial.bounds), ...scope,
+    const source = new Observable<MetricResultFrame>(subscriber => api.watchResults!(target.configId || id, { ...metricHistoryRequest(target.outputs, initial.bounds), ...scope,
       intervalOutputs: target.intervalOutputs, intervalQuery: metricHistoryRequest(target.intervalOutputs || [], initial.bounds, true).query,
-      interval: stream?.interval.value ?? 1000 }, frame => {
+      interval: stream?.interval.value ?? 1000 }, frame => subscriber.next(frame), cause => subscriber.error(cause)))
+    const subscription = source.pipe(bufferOnFrame()).subscribe({ next(frames) {
       if (!active || streams.get(id) !== job) return
-      if (frame.kind === 'reset') { historyStarted = false; patch({ values: [], loading: true, latestLoading: true, error: '' }) }
-      else if (frame.kind === 'inaccessible') { patch({ values: [], loading: false, latestLoading: false }); job.release() }
-      else if (frame.kind === 'history' && frame.value) { patch({ values: [...(historyStarted ? entries.value[id].values : []), frame.value].slice(-400) }); historyStarted = true }
-      else if (frame.kind === 'ready') { patch({ loading: false, ...(!historyStarted ? { values: [] } : {}) }); job.release() }
-      else if (frame.kind === 'latest' && frame.latest) {
-        const state = entries.value[id]
-        const end = customRange.value ? state.bounds[1] : Date.now()
-        const nextBounds: [number, number] = customRange.value ? state.bounds : [end - range.value, end]
-        const values = new Map((historyStarted ? state.values : []).map(value => [value.resultId || JSON.stringify([value.metricId, value.evaluationTime, value.eventTime]), value]))
-        for (const value of Object.values(frame.latest.outputs)) {
-          // 停录仍接收最新读数；不能把实时结果继续积累成页面内的历史记录。
-          if (target.recordingOutputs && !target.recordingOutputs.includes(value.metricId)) continue
-          const time = value.evaluationTime || value.eventTime || 0
-          if (time < nextBounds[0] || time > nextBounds[1]) continue
-          const key = value.resultId || JSON.stringify([value.metricId, value.evaluationTime, value.eventTime])
-          values.set(key, newerMetricValue(values.get(key), value))
+      let state = { ...entries.value[id], values: [...entries.value[id].values] }
+      const patch = (value: Partial<MetricHistoryState>) => { state = { ...state, ...value } }
+      for (const frame of frames) {
+        if (!active || streams.get(id) !== job) return
+        if (frame.kind === 'reset') { historyStarted = false; patch({ values: [], loading: true, latestLoading: true, error: '' }) }
+        else if (frame.kind === 'inaccessible') { patch({ values: [], loading: false, latestLoading: false }); job.release() }
+        else if (frame.kind === 'history' && frame.value) {
+          if (!historyStarted) state.values = []
+          state.values.push(frame.value)
+          if (state.values.length > 400) state.values.splice(0, state.values.length - 400)
+          historyStarted = true
         }
-        patch({ values: [...values.values()].sort((a,b) => (b.evaluationTime || b.eventTime || 0) - (a.evaluationTime || a.eventTime || 0)).slice(0,400), bounds: nextBounds, latestLoading: false })
-        historyStarted = true
+        else if (frame.kind === 'ready') { patch({ loading: false, ...(!historyStarted ? { values: [] } : {}) }); job.release() }
+        else if (frame.kind === 'latest' && frame.latest) {
+          const end = customRange.value ? state.bounds[1] : Date.now()
+          const nextBounds: [number, number] = customRange.value ? state.bounds : [end - range.value, end]
+          const values = new Map((historyStarted ? state.values : []).map(value => [value.resultId || JSON.stringify([value.metricId, value.evaluationTime, value.eventTime]), value]))
+          for (const value of Object.values(frame.latest.outputs)) {
+            // 停录仍接收最新读数；不能把实时结果继续积累成页面内的历史记录。
+            if (target.recordingOutputs && !target.recordingOutputs.includes(value.metricId)) continue
+            const time = value.evaluationTime || value.eventTime || 0
+            if (time < nextBounds[0] || time > nextBounds[1]) continue
+            const key = value.resultId || JSON.stringify([value.metricId, value.evaluationTime, value.eventTime])
+            values.set(key, newerMetricValue(values.get(key), value))
+          }
+          patch({ values: [...values.values()].sort((a,b) => (b.evaluationTime || b.eventTime || 0) - (a.evaluationTime || a.eventTime || 0)).slice(0,400), bounds: nextBounds, latestLoading: false })
+          historyStarted = true
+        }
+        stream?.onFrame(id, frame)
       }
-      stream?.onFrame(id, frame)
-    }, cause => {
+      if (active && streams.get(id) === job) entries.value = { ...entries.value, [id]: state }
+    }, error(cause) {
       if (streams.get(id) !== job) return
-      patch({ error: errorText(cause), loading: false, latestLoading: false })
+      entries.value = { ...entries.value, [id]: { ...entries.value[id], error: errorText(cause), loading: false, latestLoading: false } }
       stopStream(id)
-    })
-    if (streams.get(id) === job) job.stop = stop
-    else stop()
+    } })
+    if (streams.get(id) === job) job.stop = () => subscription.unsubscribe()
+    else subscription.unsubscribe()
   }
   async function readHistory(target: MetricTrendTarget, state: MetricHistoryState) {
     const intervalOutputs = target.intervalOutputs || []
