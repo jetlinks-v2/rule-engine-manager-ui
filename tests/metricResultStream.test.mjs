@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ref } from 'vue'
-import { createMetricLoader, createMetricRenderer, flush } from './helpers/metricRuntime.mjs'
+import { h, nextTick, ref } from 'vue'
+import { createMetricLoader, createMetricRenderer, flush as flushRuntime } from './helpers/metricRuntime.mjs'
+
+const flush = async () => { await new Promise(resolve => setTimeout(resolve, 0)); await flushRuntime() }
 
 const load = createMetricLoader({ './api': { metricApi: {} } })
 const { useMetricTrends } = load('components/Metric/useMetricTrends.ts')
@@ -10,7 +12,7 @@ const { useMetricResult } = load('components/Metric/useMetricResult.ts')
 const target = id => ({ id, key: id, outputs: ['value'], targetType: 'device', targetId: id })
 const value = (number, time = Date.now()) => ({ metricId: 'value', value: number, evaluationTime: time })
 
-function fixture(ids = ['a','b','c','d']) {
+function fixture(ids = ['a','b','c','d'], render = () => null) {
   const priorDocument = globalThis.document
   const priorObserver = globalThis.IntersectionObserver
   const listeners = {}, calls = [], received = []
@@ -20,7 +22,7 @@ function fixture(ids = ['a','b','c','d']) {
   const targets = ref(ids.map(target)), snapshot = ref({}), interval = ref(1000)
   const api = { watchResults(id, request, frame, error) { const call = { id, request, frame, error, stopped: false }; calls.push(call); return () => { call.stopped = true } } }
   const view = createMetricRenderer()
-  const app = view.renderer.createApp({ setup() { model = useMetricTrends(targets, ref(), api, undefined, { interval, onFrame: (id,frame) => received.push([id,frame]) }); return () => null } })
+  const app = view.renderer.createApp({ setup() { model = useMetricTrends(targets, ref(), api, undefined, { interval, onFrame: (id,frame) => received.push([id,frame]) }); return () => render(model) } })
   app.mount(view.root)
   const elements = Object.fromEntries(targets.value.map(item => [item.id, {}]))
   for (const [id, element] of Object.entries(elements)) model.observe(id, element)
@@ -36,9 +38,11 @@ test('只加载可视卡片，历史逐条展示；最新变化不重读历史�
     f.visible(['a','b']); await flush(); assert.deepEqual(f.calls.map(call => call.id), ['a','b'])
     const a = f.calls[0]
     a.frame({ kind: 'reset' }); a.frame({ kind: 'history', value: value(1) })
+    await flush()
     assert.equal(f.model.entries.value.a.values[0].value, 1)
     assert.equal(f.model.entries.value.a.loading, true)
     a.frame({ kind: 'ready' }); a.frame({ kind: 'latest', latest: { configId: 'a', outputs: { value: value(2) } } })
+    await flush()
     assert.equal(f.model.entries.value.a.latestLoading, false)
     f.snapshot.value = { next: true }; await flush(); assert.equal(f.calls.length, 2)
     f.visible(['b','c']); await flush(); assert.equal(a.stopped, true); assert.equal(f.calls.at(-1).id, 'c')
@@ -55,6 +59,7 @@ test('停录后保留已读取的历史，实时读数继续到达且不再累�
     const current=f.calls[0],old=value(1,Date.now()-1000)
     current.frame({kind:'history',value:old});current.frame({kind:'ready'})
     current.frame({kind:'latest',latest:{configId:'a',outputs:{value:value(2)}}})
+    await flush()
     assert.deepEqual(f.model.entries.value.a.values.map(item=>item.value),[1])
     assert.equal(f.received.at(-1)[1].latest.outputs.value.value,2)
   } finally { f.close() }
@@ -73,6 +78,7 @@ test('实时更新保留零合并间隔，切换时取消旧订阅并继续接�
     current.frame({ kind: 'ready' })
     const time = Date.now() - 10
     for (const number of [1, 2, 3]) current.frame({ kind: 'latest', latest: { configId: 'a', outputs: { value: value(number, time + number) } } })
+    await flush()
     assert.deepEqual(f.received.filter(([, frame]) => frame.kind === 'latest').map(([, frame]) => frame.latest.outputs.value.value), [1, 2, 3])
     assert.deepEqual(f.model.entries.value.a.values.map(item => item.value), [3, 2, 1])
     assert.equal(f.calls.length, 2)
@@ -122,6 +128,7 @@ test('500项指标只建立可视卡片的流，高频更新保持历史容器�
     const stream=f.calls[0],now=Date.now()
     stream.frame({kind:'ready'})
     for(let index=0;index<1000;index++)stream.frame({kind:'latest',latest:{configId:'0',outputs:{value:value(index,now-1000+index)}}})
+    await flush()
     assert.equal(f.model.entries.value['0'].values.length,400);assert.equal(f.calls.length,2)
     assert.equal(Object.keys(f.model.entries.value).length,2)
   }finally{f.close()}
@@ -138,8 +145,50 @@ test('独立详情走同一结果流，切换时段保留当前值，卸载释�
     app.mount(view.root);await flush();assert.equal(calls.length,1)
     const current={...value(3),thingType:'device',thingId:'one',dataVersion:'v1',tags:{configId:'one',enabledAt:1}}
     calls[0].frame({kind:'history',value:current});calls[0].frame({kind:'ready'});calls[0].frame({kind:'latest',latest:{configId:'one',outputs:{value:current}}})
+    await flush()
     assert.equal(model.current.value.value,3);assert.equal(model.values.value[0].value,3)
     model.customRange.value=[10,20];await flush();assert.equal(calls[0].stopped,true);assert.equal(calls.length,2)
     assert.equal(model.current.value.value,3);assert.deepEqual(calls[1].request.query.terms[0].value,[10,20])
   }finally{app.unmount();assert.ok(calls.every(call=>call.stopped))}
+})
+
+test('history frames publish once per animation frame, retain order and cancel obsolete queued results', async t => {
+  const previousFrame = globalThis.requestAnimationFrame, previousCancel = globalThis.cancelAnimationFrame
+  const frames = new Map()
+  let sequence = 0, renders = 0
+  globalThis.requestAnimationFrame = callback => { frames.set(++sequence, callback); return sequence }
+  globalThis.cancelAnimationFrame = id => frames.delete(id)
+  const f = fixture(['a'], state => { renders++; return h('span', state.entries.value.a?.values.length ?? 0) })
+  t.after(() => { f.close(); globalThis.requestAnimationFrame = previousFrame; globalThis.cancelAnimationFrame = previousCancel })
+  const frame = async () => {
+    const callbacks = [...frames.values()]; frames.clear()
+    callbacks.forEach(callback => callback()); await nextTick()
+  }
+  f.visible(['a']); await flush()
+  const before = renders
+  for (let index = 0; index < 200; index++) {
+    f.calls[0].frame({ kind: 'history', value: value(index) }); await nextTick()
+  }
+  assert.equal(renders, before)
+  assert.equal(frames.size, 1)
+  await frame()
+  assert.equal(renders, before + 1)
+  assert.deepEqual(f.model.entries.value.a.values.map(item => item.value), Array.from({ length: 200 }, (_, i) => i))
+  assert.equal(f.received.length, 200)
+  f.calls[0].frame({ kind: 'history', value: value(999) })
+  f.visible([]); await flush()
+  assert.equal(frames.size, 0)
+  await frame(); assert.equal(f.model.entries.value.a, undefined)
+})
+
+test('stream failure delivers queued history before failure and releases its source', async () => {
+  const f = fixture(['a'])
+  try {
+    f.visible(['a']); await flush()
+    f.calls[0].frame({ kind: 'history', value: value(7) })
+    f.calls[0].error(new Error('disconnected'))
+    assert.deepEqual(f.model.entries.value.a.values.map(item => item.value), [7])
+    assert.equal(f.model.entries.value.a.error, 'disconnected')
+    assert.equal(f.calls[0].stopped, true)
+  } finally { f.close() }
 })
