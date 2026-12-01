@@ -34,6 +34,27 @@ const {sourceItems,mappingSourceKind}=load(fileURLToPath(new URL('../components/
 const context={ownerType:'device',ownerId:'D1',targetType:'device',targetId:'D1',label:'当前设备'}
 function fixture(){const scope=effectScope();return {scope,state:scope.run(useMetricSourcePicker)}}
 
+test('数值输入选择对象叶子，物理来源不变且重开能恢复路径',async()=>{
+  const {scope,state}=fixture()
+  const property={id:'telemetry',name:'遥测',valueType:{type:'object',properties:[{id:'motor.rpm',name:'电机',valueType:{type:'object',properties:[{id:'a/b',name:'转速',valueType:{type:'double',unit:'rpm'}}]}}]}}
+  const request={context,input:{id:'rpm',valueType:{type:'double'}}}
+  try {
+    const pending=state.pickSource(request)
+    await flush();state.properties.value=[property];await flush()
+    const root=state.items.value.flatMap(item=>item.methods).find(item=>item.id === 'telemetry')
+    assert.ok(root);state.chooseMethod(root)
+    assert.equal(state.open.value,true);assert.equal(state.canConfirm.value,false);assert.equal(state.fieldKey.value,undefined)
+    state.fieldKey.value=JSON.stringify(['motor.rpm','a/b']);assert.equal(state.canConfirm.value,true)
+    state.confirm();const selection=await pending
+    assert.equal(selection.mapping.id,'telemetry');assert.deepEqual(selection.mapping.valuePath,['motor.rpm','a/b'])
+    assert.equal(selection.declaration.unit,'rpm');assert.match(selection.label,/电机 \/ 转速/)
+    const reopened=state.pickSource({...request,mapping:selection.mapping})
+    await flush();state.properties.value=[property];await flush()
+    assert.equal(state.canConfirm.value,true);assert.deepEqual(state.selectedField.value.path,['motor.rpm','a/b'])
+    state.cancel();await reopened
+  } finally {scope.stop()}
+})
+
 test('扩展来源通过管理目录反显，不按本体或其他提供者名称分支',()=>{
   for(const provider of ['ontology','objects','custom-domain']) {
     assert.equal(mappingSourceKind({kind:'provider',providerSource:{provider,sourceType:'domain-query',configuration:{}}}),'businessQuery')
@@ -135,7 +156,7 @@ test('声明目录排除动作；查询输出保留类型语义，参数只开�
     const pending=state.pickSource({context,input:{id:'value',valueType:{type:'double'},semantics:{semanticId:'urn:temperature'}}});await flush()
     assert.deepEqual(metadataReads,[['device','D1','summary']])
     assert.deepEqual(state.business.methods.value.find(item=>item.valuePath==='temperature').command.inputs.map(item=>item.id),['limit'])
-    assert.deepEqual(state.items.value.flatMap(item=>item.methods).filter(item=>item.kind==='businessQuery').map(item=>item.valuePath),['temperature'])
+    assert.deepEqual(state.items.value.flatMap(item=>item.methods).filter(item=>item.kind==='businessQuery').map(item=>item.valuePath),['temperature','count'])
     state.chooseMethod(method(state,'summary','temperature'));state.business.parameters.value={limit:0};state.confirm()
     const result=await pending
     assert.equal(result.mapping.providerSource.provider,'ontology');assert.equal(result.mapping.providerSource.sourceType,'summary')
@@ -239,27 +260,27 @@ test('权限撤销后目录及选择清空，重试不复用旧授权',async()=>
   }finally{denied=false;scope.stop()}
 })
 
-test('未声明输入不开放目录，导入声明仍开放且保留原语义',async()=>{
+test('未声明类型不额外过滤目录，导入声明保留原语义',async()=>{
   const {scope,state}=fixture()
   try{
     const pending=state.pickSource({context,input:{id:'value',valueType:{},semantics:{}}});await flush()
-    assert.equal(state.inputUndeclared.value,true);assert.equal(state.items.value.length,0)
-    state.showAllSources.value=true;await flush();assert.equal(state.groups.value.length,0)
+    assert.ok(method(state,'temperature'))
+    state.showAllSources.value=true;await flush();assert.ok(state.groups.value.length > 0)
     state.propertyId.value='temperature';state.confirm();assert.equal(state.canConfirm.value,false);assert.equal(state.open.value,true)
     state.cancel();await pending
     const reference=state.pickSource({context,input:{id:'value'},purpose:'declaration'});await state.selectObject('D1');await flush()
-    assert.equal(state.inputUndeclared.value,false);assert.ok(method(state,'temperature'))
+    assert.ok(method(state,'temperature'))
     state.chooseMethod(method(state,'temperature'))
     assert.deepEqual((await reference).declaration.semantics,{semanticId:'urn:temperature'})
   }finally{scope.stop()}
 })
 
-test('只有语义声明可选同语义数据，查看全部来源也不能绕过类型和语义',async()=>{
+test('语义不限制来源选择，查看全部来源仍保留类型约束',async()=>{
   const {scope,state}=fixture()
   try{
     const pending=state.pickSource({context,input:{id:'value',semantics:{semanticId:'urn:temperature'}}});await flush()
-    assert.ok(method(state,'temperature'));assert.ok(method(state,'summary','temperature'));assert.equal(method(state,'summary','count'),undefined)
-    state.showAllSources.value=true;await flush();assert.equal(method(state,'summary','count'),undefined)
+    assert.ok(method(state,'temperature'));assert.ok(method(state,'summary','temperature'));assert.ok(method(state,'summary','count'))
+    state.showAllSources.value=true;await flush();assert.ok(method(state,'summary','count'))
     state.chooseMethod(method(state,'summary','temperature'));state.confirm()
     assert.deepEqual((await pending).declaration.semantics,{semanticId:'urn:temperature'})
     const invalid=state.pickSource({context,input:{id:'value',valueType:{type:'boolean'}},mapping:{kind:'property',thingType:'device',thingId:'D1',id:'temperature'}});await flush()

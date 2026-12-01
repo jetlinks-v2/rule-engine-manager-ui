@@ -20,11 +20,13 @@
         @select="select" @check="check" @expand="expand">
         <template #leafIcon><AIcon class="ant-tree-switcher-line-icon" type="FileOutlined" /></template>
         <template #title="node">
-          <IotTreeNodeRow :count="showCounts ? countsLoading ? '…' : counts[node.key] ?? '—' : ''"
-            :count-tooltip="!showCounts || counts[node.key] === undefined ? '' : $t('IotSceneLinkage.scope.deviceCount', { count: counts[node.key] })">
-            <template #icon><AIcon :type="node.icon || icon" /></template>
-            <template #label><a-tooltip :title="node.title"><span class="device-scope-tree__label">{{ node.title }}</span></a-tooltip></template>
-          </IotTreeNodeRow>
+          <span class="device-scope-tree__row">
+            <AIcon :type="node.icon || icon" />
+            <a-tooltip :title="node.title"><span class="device-scope-tree__label">{{ node.title }}</span></a-tooltip>
+            <a-tooltip v-if="showCounts" :title="counts[node.key] === undefined ? undefined : $t('IotSceneLinkage.scope.deviceCount', { count: counts[node.key] })">
+              <span class="device-scope-tree__count">{{ countsLoading ? '…' : counts[node.key] ?? '—' }}</span>
+            </a-tooltip>
+          </span>
         </template>
       </a-tree>
       <CloudEmpty v-else-if="!loading" :description="$t('IotSceneLinkage.scope.noTreeMatches')" />
@@ -34,7 +36,6 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import IotTreeNodeRow from '@device-manager-ui/components/IotTreeNodeRow.vue'
 import { filterScopeTree, type SpaceNode } from '../deviceScopeTree'
 
 const props = withDefaults(defineProps<{
@@ -71,6 +72,8 @@ function check(_keys: unknown, info: { node: { key: string | number }; checked: 
 .device-scope-tree header strong { color: var(--jet-theme-text, #1d2129); font-size: 14px; font-weight: 600; line-height: 22px; }
 .device-scope-tree > :deep(.ant-input-affix-wrapper) { flex: none; min-height: 32px; }
 .device-scope-tree__hint { flex: none; margin: 0; color: var(--jet-theme-text-secondary, #595959); font-size: 12px; line-height: 1.5; }
+.device-scope-tree__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1, 4px); }
+.device-scope-tree__count { color: var(--ant-color-text-tertiary); }
 .device-scope-tree__body { flex: 1; min-height: 0; overflow: auto; }
 .device-scope-tree__label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .device-scope-tree :deep(.ant-tree-title) { display: block; flex: 1; min-width: 0; width: 100%; }

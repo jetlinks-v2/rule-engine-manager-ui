@@ -17,6 +17,7 @@ import {bindingMessages} from './messages'
 import {bindingHistoryKey,bindingSourceContext,useMetricBindingResults,type MetricBindingCard as BindingCard} from './useMetricBindingResults'
 import {metricHistoryKey,useMetricTrends,type MetricHistoryScope,type MetricTrendTarget} from '../useMetricTrends'
 import { metricResultKey } from '../service'
+import {metricRecordingOutputIds} from '../outputStorage'
 import {tracksStateIntervals} from '../stateIntervals'
 import type {useMetricBindings} from './useMetricBindings'
 import type {MetricContext,MetricLatest,MetricObjectBinding,MetricReference,MetricWorkspaceSelection} from '../types'
@@ -26,8 +27,8 @@ const {t,locale}=useI18n({useScope:'local',messages:bindingMessages})
 const results=useMetricBindingResults(computed(()=>props.state.page.data.value?.items || []),computed(()=>String(locale.value)))
 const parentHistory=inject(metricHistoryKey,undefined)
 // 外部来源不能借用宿主对象按configId索引的快照；详情按原对象授权读取。
-// 查看结果时去重；管理时仍须能移除重复添加的关系，不能把隐藏卡片当作事实不存在。
-const visibleCards=computed(()=>{const excluded=new Set(props.exclude?.map(ref=>JSON.stringify([ref.configId,ref.outputId,ref.targetType,ref.targetId])));return results.cards.value.filter(card=>props.managing || !excluded.has(card.key))})
+// 重复关联由原卡片的关联来源菜单维护，结果始终只呈现一次。
+const visibleCards=computed(()=>{const excluded=new Set(props.exclude?.map(ref=>JSON.stringify([ref.configId,ref.outputId,ref.targetType,ref.targetId])));return results.cards.value.filter(card=>!excluded.has(card.key))})
 const selected=ref<MetricObjectBinding>()
 const selectedCard=computed(()=>selected.value && visibleCards.value.find(card=>card.key===JSON.stringify([selected.value!.configId,selected.value!.outputId,selected.value!.targetType,selected.value!.targetId])))
 const selectedLatest=computed<MetricLatest | undefined>(()=>selected.value && selectedCard.value && !selectedCard.value.unavailable ? {
@@ -39,11 +40,12 @@ const trendTargets=computed(()=>{
     if(!card.config || !card.template || !card.output || card.failed)continue
     const reference=card.links[0].reference!,id=bindingHistoryKey(card.links[0])
     let target=targets.get(id)
-    if(!target){target={id,configId:reference.configId,key:metricResultKey(card.config,''),outputs:[],intervalOutputs:[],targetType:reference.targetType,targetId:reference.targetId};targets.set(id,target)}
+    if(!target){target={id,configId:reference.configId,key:metricResultKey(card.config,''),outputs:[],recordingOutputs:[],intervalOutputs:[],targetType:reference.targetType,targetId:reference.targetId};targets.set(id,target)}
     target.outputs.push(reference.outputId)
+    target.recordingOutputs!.push(...metricRecordingOutputIds([card.output],card.config.outputStorage || {}))
     if(tracksStateIntervals(card.template,reference.outputId))target.intervalOutputs!.push(reference.outputId)
   }
-  return [...targets.values()].map(target=>({...target,key:JSON.stringify([target.key,target.outputs,target.intervalOutputs])}))
+  return [...targets.values()].map(target=>({...target,key:JSON.stringify([target.key,target.outputs,target.recordingOutputs,target.intervalOutputs])}))
 })
 const selectedHistoryId=computed(()=>selected.value && JSON.stringify([selected.value.configId,selected.value.targetType,selected.value.targetId]))
 const selectedTrend=computed(()=>selected.value && selectedHistoryId.value ? {configId:selectedHistoryId.value,outputId:selected.value.outputId} : undefined)
