@@ -4,10 +4,10 @@
     <a-result v-else-if="errors.length" status="error" :title="t('alarmDashboard.catalogError')">
       <template #extra><a-button @click="reload">{{ t('alarmDashboard.retry') }}</a-button></template>
     </a-result>
-    <PersonalDashboardCanvas
+    <DashBoardCanvas
       v-else :key="storageKey" :model-value="dashboard" :catalog="catalog"
-      page-code="rule-engine/DashBoard" :storage-key="storageKey"
-      :legacy-storage-keys="legacyStorageKeys"
+      :editable="false" :layout-editable="true" :storage-key="storageKey"
+      :legacy-storage-keys="legacyStorageKeys" :preview-mode="false"
     />
   </main>
 </template>
@@ -15,7 +15,7 @@
 import { ref } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
-import { PersonalDashboardCanvas } from '@jetlinks-web-core/components/DashBoardCanvas'
+import { DashBoardCanvas } from '@jetlinks-web-core/components/DashBoardCanvas'
 import { useHomeAgentCapabilityProvider } from '@jetlinks-web-core/layout/components/AiChat/useHomeAgentCapabilityProvider'
 import { alarmDashboardHomeAgentProvider } from './homeAgentProvider'
 import { useAlarmDashboard } from './useAlarmDashboard'

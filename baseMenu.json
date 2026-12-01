@@ -714,20 +714,7 @@
           }
         },
         "permissions": [],
-        "buttons": [
-          {
-            "id": "dashboardEdit",
-            "name": "仪表盘编辑",
-            "i18nMessages": {
-              "zh_CN": "仪表盘编辑",
-              "en_US": "Edit dashboard",
-              "en": "Edit dashboard",
-              "ja": "ダッシュボード編集",
-              "ja_JP": "ダッシュボード編集"
-            },
-            "permissions": []
-          }
-        ],
+        "buttons": [],
         "showPage": [
           "menu"
         ]
