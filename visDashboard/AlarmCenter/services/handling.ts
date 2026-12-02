@@ -3,7 +3,7 @@ import type { AlarmDashboardApi } from '../../../api/alarmDashboard'
 import type { AlarmHandlingData, AlarmHandlingPoint, AlarmHandlingSource, AlarmHandlingStats, AlarmTarget, AlarmTimeRange, AlarmWidgetData } from '../dashboard.types'
 import { invalidResponse, resolveRange, rowsOf, timeTerms, toTrendPoints } from './query'
 
-/** 按告警发生时间分桶，展示这些告警当前的处理状态；不是按处理时间统计操作次数。 */
+/** 物联已处理按处理历史的完成时间分桶；未处理和视觉统计沿用告警记录。 */
 export async function loadHandlingStatistics(api: AlarmDashboardApi, timeRange: AlarmTimeRange, signal: AbortSignal, source?: AlarmHandlingSource, visionEnabled = true): Promise<AlarmWidgetData> {
   const range = resolveRange(timeRange)
   const unit = range.interval === '1h' ? 'hour' : 'day'
@@ -11,17 +11,22 @@ export async function loadHandlingStatistics(api: AlarmDashboardApi, timeRange: 
     try {
       // 沿用既有处理趋势的单状态时间聚合契约，两种状态均成功后才发布该来源。
       const queryState = async (state: 'warning' | 'normal') => {
-        const rows = rowsOf(await api.aggregateAlarms(target, {
+        const history = target === 'device' && state === 'normal'
+        const column = history ? 'handleTime' : 'alarmTime'
+        const query = {
           columns: [{ column: 'id', alias: 'count', aggregation: 'COUNT' }],
           groupByTime: {
-            column: 'alarmTime', alias: 'time', interval: range.interval,
+            column, alias: 'time', interval: range.interval,
             format: range.interval === '1h' ? 'yyyy-MM-dd HH:mm' : 'yyyy-MM-dd',
             from: dayjs(range.startTime).format('YYYY-MM-DD HH:mm:ss'),
             to: dayjs(range.endTime).format('YYYY-MM-DD HH:mm:ss'),
           },
-          filter: { terms: [...timeTerms(range), { column: 'state', termType: 'eq', value: state }] },
+          filter: { terms: [...timeTerms(range, column), { column: 'state', termType: 'eq', value: history ? 'processed' : state }] },
           limit: 1000,
-        }, signal))
+        }
+        const rows = rowsOf(history
+          ? await api.aggregateDeviceHandleHistory(query, signal)
+          : await api.aggregateAlarms(target, query, signal))
         if (rows.length >= 1000) throw invalidResponse()
         return new Map(toTrendPoints(rows, range).map(point => [point.timestamp, point.count]))
       }
