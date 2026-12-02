@@ -2521,7 +2521,7 @@
   "IotSceneLinkage.node.scopedProductTarget": "All {product} in {scope}",
   "IotSceneLinkage.timer.calendarCondition": "Calendar condition",
   "IotSceneLinkage.timer.calendarLoadFailed": "Failed to load calendar tags",
-  "metric.ruleAndCalculation": "Rules and calculations",
+  "IotSceneLinkage.metric.ruleAndCalculation": "Rules and calculations",
   "IotSceneLinkage.alarmTriggerText.in": "{propertyName} is one of [{values}]",
   "IotSceneLinkage.alarmTriggerText.nin": "{propertyName} is not one of [{values}]",
   "IotSceneLinkage.alarmCondition.selectedTask.unavailable": "The selected alarm rule was deleted or is no longer accessible. Select another rule.",
