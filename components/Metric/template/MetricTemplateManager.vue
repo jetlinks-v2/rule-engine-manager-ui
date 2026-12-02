@@ -113,13 +113,19 @@ import { metricAggregationsKey } from '../calculatorContext'
 import { useTemplateLeaveGuard } from './useTemplateLeaveGuard'
 import type { ConfigurationFormat } from './configurationText'
 import type { MetricContext, MetricSourcePicker, MetricTemplateEntity, MetricTemplateStarter, MetricTemplateReference } from '../types'
-const props = withDefaults(defineProps<{ editable?: boolean; starters?: MetricTemplateStarter[]; pickSource?:MetricSourcePicker; sourceContext?:MetricContext; applyTemplate?:(template:MetricTemplateReference)=>void }>(), { editable: false, starters: () => [] })
+const props = withDefaults(defineProps<{ editable?: boolean; starters?: MetricTemplateStarter[]; pickSource?:MetricSourcePicker; sourceContext?:MetricContext; applyTemplate?:(template:MetricTemplateReference)=>void; initialTemplateId?:string }>(), { editable: false, starters: () => [] })
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
 const { discoveredStarters, startersLoading, starterError, loadStarters, categories, categoriesLoading, categoryError, loadCategories, calculators, calculatorError, loadCalculators, aggregations, aggregationError, loadAggregations, entities, selected, draft, mode, format, fullText, simulationText, keepExample,
   simulationResults, simulationResponse, error, simulationError, loading, saving, simulating, readOnly, hasChanges, load, open, close,
   switchMode, switchFormat, save, release, newVersion, setAvailable, removeDraft, discardDraft, simulate, invalidateSimulation } = useMetricTemplates(toRef(props, 'editable'), undefined, t)
 provide(metricAggregationsKey,aggregations)
 const tab = ref('design')
+watch([()=>props.initialTemplateId,entities,loading],([id,items,busy])=>{
+  if(!id || busy || selected.value?.id===id)return
+  const entity=items.find(item=>item.id===id)
+  if(entity)requestOpen(entity)
+  else error.value=t('overviewTemplateMissing')
+})
 const editing = ref(false)
 const updates = useTemplateUpdates(selected, toRef(props, 'editable'))
 const trial = useTemplateSimulation({ template:draft, text:simulationText, format, results:simulationResults, response:simulationResponse, loading:simulating, invalidate:invalidateSimulation,

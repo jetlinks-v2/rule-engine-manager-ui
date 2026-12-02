@@ -24,10 +24,16 @@ const splitBoundary = defineComponent({
 })
 let discoverObjectTypes=async()=>[...moduleRegistry.getAllModules().values()].flatMap(module=>Object.keys(module.metricDimensions || {}).map(id=>({id})))
 const componentStubs = {
+  [resolve(sourceRoot,'components/Metric/overview/api.ts')]: {
+    RUNTIME_RESOLUTION:60000,RUNTIME_WINDOWS:{'1h':3600000,'24h':86400000,'7d':604800000,'31d':2678400000},
+    queryOverview:async()=>({readTime:1,data:[]}),searchOverviewObjects:async()=>[],searchOverviewTemplates:async()=>[],
+  },
   [resolve(sourceRoot, 'components/Metric/source-picker/useMetricSourceAdapter.ts')]: {
     useMetricSourceAdapter: () => ({ pickSource: async () => undefined })
   },
   '@jetlinks-web-core/components': {
+    PageChrome:defineComponent({setup:(_props,{slots})=>()=>h('page-chrome',slots.default?.())}),
+    SlantedTabs:defineComponent({props:['activeKey','options'],inheritAttrs:false,setup:(props,{attrs})=>()=>h('slanted-tabs',{...attrs,activeKey:props.activeKey,options:props.options},(props.options || []).map(option=>h('span',option.label)))}),
     ResponsiveSplitter: splitBoundary,
     PanelCollapseButton: defineComponent({
       props: { collapsed: Boolean, label: String }, emits: ['toggle'],
@@ -483,7 +489,9 @@ test('真实工作区在目录待定或缺少路由类型时不装配该对象�
   try{
     await flush();assert.equal(navigationMounts,0);assert.equal(pickerMounts,0);assert.equal(queries,0)
     release([{id:'device'}]);await flush()
-    assert.deepEqual(nodes(view.root,'a-select-option').map(item=>item.props.value),['device'])
+    const typeSelect=nodes(view.root,'slanted-tabs')[0]
+    assert.deepEqual(typeSelect.props.options.map(item=>item.key),['','device'])
+    assert.equal(nodes(view.root,'splitter-layout').length,0,'overview uses the full content width')
     assert.equal(navigationMounts,0);assert.equal(pickerMounts,0);assert.equal(queries,0)
     assert.ok(nodes(view.root,'a-alert').some(node=>node.props.message==='dimensionUnavailable'))
   }finally{view.close();moduleRegistry.clear();discoverObjectTypes=previous}
@@ -495,16 +503,15 @@ test('维度入口显示业务注册图标，旧扩展回退通用图标并保�
   const chosen = []
   const props = reactive({ scopeKey:'icons', dimensions, dimension:dimensions[0], selection:{ ownerType:'line', ownerId:'a' }, onDimension:value=>chosen.push(value) })
   const view = mount(WorkspaceNavigation, props)
-  const icon = () => walk(view.root, node => node.props.class === 'metric-navigation__icon')[0]
+  const tabs = () => nodes(view.root,'slanted-tabs')[0]
   try {
-    assert.equal(icon().props.type, 'PartitionOutlined')
-    const select = nodes(view.root, 'a-select')[0]
-    assert.equal(select.props['option-label-prop'], 'label')
-    select.props['onUpdate:value']('area')
+    assert.equal(tabs().props.options.find(item=>item.key==='line').icon,'PartitionOutlined')
+    tabs().props.onChange('area')
     assert.deepEqual(chosen, ['area'])
     props.dimension = dimensions[1]; props.selection = { ownerType:'area', ownerId:'b' }; await flush()
-    assert.equal(icon().props.type, 'AppstoreOutlined')
-    assert.equal(nodes(view.root, 'a-select-option')[1].props.label, 'Area')
+    assert.equal(tabs().props.options.find(item=>item.key==='area').icon,'AppstoreOutlined')
+    assert.equal(tabs().props.options.find(item=>item.key==='area').label,'Area')
+    assert.equal(tabs().props.activeKey,'area')
   } finally { view.close() }
 })
 
@@ -841,6 +848,30 @@ test('过程公式复用编辑引用目录，计算时间和来源日期使用�
     assert.doesNotMatch(text,/1,794,102|179410252/)
     assert.match(text,/计算时间/)
   } finally {view.close()}
+})
+
+test('计算过程复用输出量纲；输入保留原单位，采样计数无单位，实际结果单位优先', () => {
+  for (const [unitRule,unit,expected] of [['perTime',undefined,'0.5 statisticPp / secondsSingular'],['count',undefined,'0.5'],['perTime','custom/s','0.5 custom/s']]) {
+    const spec={...template,inputDefinitions:[{id:'sensor',name:'Sensor',unit:'%',valueType:{type:'double'}}],
+      definitions:[{id:'stat',sourceMetric:'sensor'}],outputs:[{metricId:'stat',unit:'%'}]}
+    const output={...spec.outputs[0],resultSemantics:{statistic:{procedure:'timeSlope',characteristic:'rate',unitRule},unit:'pp',timeUnit:'PT1S'}}
+    const value={metricId:'stat',value:0.5,unit,resultId:'unit-round',evaluationTime:2000,evidence:{
+      inputs:[{inputId:'source',metricId:'sensor',count:1,inputTimeEnd:1000}],
+      execution:{values:[{kind:'input',id:'source',path:'/value',type:'number',value:'80',state:'available'}],truncated:false}}}
+    const observation={loading:false,snapshot:{resultId:'unit-round',evaluationTime:2000,truncated:false,
+      steps:[{id:0,definitionId:'stat',state:'produced',value,outputs:[value]}]},refresh(){}}
+    const before=JSON.stringify({spec,output,value})
+    const view=mount(ExecutionProcess,{template:spec,output,value,observation})
+    try {
+      const reading=key=>textContent(walk(view.root,node=>node.props['data-node'] === key)[0])
+      assert.match(reading('input-0'),/80 %/)
+      for (const key of ['rule-0','output-0']) {
+        assert.ok(reading(key).includes(expected))
+        assert.ok(!reading(key).includes('0.5 %'))
+      }
+      assert.equal(JSON.stringify({spec,output,value}),before)
+    } finally {view.close()}
+  }
 })
 
 test('真实计算图直接展示数据，默认折叠未参与节点，可展开置灰且只读，截断记录保留未知节点', async () => {
@@ -1278,8 +1309,8 @@ test('真实Workspace等待授权对象、导航失败清理、同ID重试重建
     navigators.get('line')({ ownerId: 'a', label: 'Line A' }); await flush()
     assert.equal(queries, 1); assert.equal(sourceMounts, 1)
     assert.equal(findText(view.root, 'a-button', 'openBusiness'), undefined)
-    const select = nodes(view.root, 'a-select')[0]
-    select.props['onUpdate:value']('area'); await flush()
+    const select = nodes(view.root, 'slanted-tabs')[0]
+    select.props.onChange('area'); await flush()
     assert.equal(sourceCloses, 1)
     navigators.get('area')(undefined); await flush(); assert.equal(queries, 1)
     navigators.get('area')({ ownerId: 'a', label: 'Area A' }); await flush()
@@ -1366,7 +1397,7 @@ test('聚合、成员和本级视图共享一个公共导航入口并保留对�
     assert.equal(nodes(view.root,'navigator')[0].props.selectedId,'a')
     const beforeSelection=navigationCloses.length
     await click(nodes(view.root,'a-button').find(node=>node.props['aria-label']==='selectObject'))
-    nodes(view.root,'a-select').find(node=>node.props['aria-label']==='chooseDimension').props['onUpdate:value']('area');await flush()
+    nodes(view.root,'slanted-tabs')[0].props.onChange('area');await flush()
     assert.equal(navigationCloses.length,beforeSelection)
     navigators.get('area')({ownerId:'b',label:'Area B'});await flush()
     assert.equal(navigationCloses.length,beforeSelection+1)
