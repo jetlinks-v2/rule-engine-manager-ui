@@ -31,15 +31,18 @@ new Function('require', 'module', 'exports', result.outputFiles[0].text)(require
 const api = loaded.exports
 const ok = result => ({ success: true, result })
 const signal = () => new AbortController().signal
-const aggregateApi = aggregateAlarms => ({ aggregateAlarms })
+const aggregateApi = aggregateAlarms => ({
+  aggregateAlarms,
+  aggregateDeviceHandleHistory: (query, signal) => aggregateAlarms('device', query, signal),
+})
 const flush = async () => { await Promise.resolve(); await nextTick(); await Promise.resolve(); await nextTick() }
 
-test('handling aggregates current states by occurrence time and aligns daily buckets for each source', async t => {
+test('handling groups completed IoT history by processing time and current records by occurrence time', async t => {
   t.mock.method(Date, 'now', () => new Date(2026, 9, 28, 17, 42).getTime())
   const calls = []
   const value = await api.loadHandlingStatistics(aggregateApi(async (target, query) => {
     calls.push({ target, query })
-    const [start, end] = query.filter.terms.find(term => term.column === 'alarmTime').value
+    const [start, end] = query.filter.terms.find(term => term.termType === 'btw').value
     const active = query.filter.terms.find(term => term.column === 'state').value === 'warning'
     const counts = target === 'device' ? active ? [18, 9] : [100, 59] : active ? [204, 100] : [524, 300]
     return ok({ data: [
@@ -50,16 +53,17 @@ test('handling aggregates current states by occurrence time and aligns daily buc
   assert.equal(calls.length, 4)
   assert.deepEqual(calls.map(c => c.target), ['device', 'device', 'aiTaskMediaTarget', 'aiTaskMediaTarget'])
   for (const { query } of calls) {
+    const column = query.filter.terms[1].value === 'processed' ? 'handleTime' : 'alarmTime'
     assert.equal(query.groupBy, undefined)
     assert.deepEqual(query.columns, [{ column: 'id', alias: 'count', aggregation: 'COUNT' }])
-    assert.deepEqual(query.filter.terms[0], { column: 'alarmTime', termType: 'btw', value: [value.window.startTime, value.window.endTime] })
+    assert.deepEqual(query.filter.terms[0], { column, termType: 'btw', value: [value.window.startTime, value.window.endTime] })
     assert.equal(query.filter.terms[1].termType, 'eq')
     assert.deepEqual(query.groupByTime, {
-      column: 'alarmTime', alias: 'time', interval: '1d', format: 'yyyy-MM-dd',
+      column, alias: 'time', interval: '1d', format: 'yyyy-MM-dd',
       from: '2026-10-22 00:00:00', to: '2026-10-28 17:42:00',
     })
   }
-  assert.deepEqual(calls.map(c => c.query.filter.terms[1].value), ['warning', 'normal', 'warning', 'normal'])
+  assert.deepEqual(calls.map(c => c.query.filter.terms[1].value), ['warning', 'processed', 'warning', 'normal'])
   assert.equal(value.handling.iot.total, 186)
   assert.equal(value.handling.iot.rate, 85.5)
   assert.equal(value.handling.vision.total, 1128)
@@ -71,6 +75,30 @@ test('handling aggregates current states by occurrence time and aligns daily buc
   for (const stats of Object.values(value.handling)) {
     assert.equal(stats.points.reduce((sum, point) => sum + point.active + point.handled, 0), stats.total)
   }
+})
+
+test('a device alarm handled on the 25th remains counted after it triggers again on the 27th', async t => {
+  const day = n => new Date(2026, 10, n).getTime()
+  t.mock.method(Date, 'now', () => day(27) + 12 * 3600_000)
+  const io = api.createAlarmDashboardApi({ post: async (path, query) => {
+    if (path === '/alarm/record/handle-history/device/_aggregation') {
+      assert.equal(query.groupByTime.column, 'handleTime')
+      assert.deepEqual(query.filter.terms, [
+        { column: 'handleTime', termType: 'btw', value: [day(25), Date.now()] },
+        { column: 'state', termType: 'eq', value: 'processed' },
+      ])
+      return ok([{ time: day(25), count: 1 }])
+    }
+    assert.equal(path, '/alarm/record/device/_aggregation')
+    assert.equal(query.filter.terms.at(-1).value, 'warning')
+    return ok([{ time: day(27), count: 1 }])
+  } })
+  const { handling } = await api.loadHandlingStatistics(io, '3d', signal(), 'iot')
+  assert.deepEqual(handling.iot.points, [
+    { timestamp: day(25), active: 0, handled: 1 },
+    { timestamp: day(26), active: 0, handled: 0 },
+    { timestamp: day(27), active: 1, handled: 0 },
+  ])
 })
 
 test('successful empty and zero aggregations retain the full zero-valued time axis', async () => {
@@ -99,7 +127,7 @@ test('one failed state or malformed time bucket cannot become zero or hide the o
     const { handling } = await api.loadHandlingStatistics(aggregateApi(async (target, query) => {
       const state = query.filter.terms[1].value
       if (target === 'aiTaskMediaTarget' && state === 'normal') return invalid
-      return ok([{ time: query.filter.terms[0].value[0], count: state === 'normal' ? 4 : 0 }])
+      return ok([{ time: query.filter.terms[0].value[0], count: state === 'warning' ? 0 : 4 }])
     }), 'today', signal())
     assert.equal(handling.iot.handled, 4)
     assert.equal(handling.iot.rate, 100)
@@ -166,9 +194,9 @@ test('aggregate API retains type scope and cancellation for handling statistics'
   const io = api.createAlarmDashboardApi({ post: async (...args) => { calls.push(args); return ok([]) } })
   const abort = signal()
   await api.loadHandlingStatistics(io, 'today', abort)
-  assert.deepEqual(calls.map(c => c[0]), ['/alarm/record/device/_aggregation', '/alarm/record/device/_aggregation', '/alarm/record/aiTaskMediaTarget/_aggregation', '/alarm/record/aiTaskMediaTarget/_aggregation'])
-  assert(calls.every(c => c[2].signal === abort && c[1].filter.terms[0].column === 'targetType'))
-  assert.deepEqual(calls.map(c => c[1].filter.terms[0].value), ['device', 'device', 'aiTaskMediaTarget', 'aiTaskMediaTarget'])
+  assert.deepEqual(calls.map(c => c[0]), ['/alarm/record/device/_aggregation', '/alarm/record/handle-history/device/_aggregation', '/alarm/record/aiTaskMediaTarget/_aggregation', '/alarm/record/aiTaskMediaTarget/_aggregation'])
+  assert(calls.every(c => c[2].signal === abort))
+  assert.deepEqual(calls.filter(c => !c[0].includes('handle-history')).map(c => c[1].filter.terms[0].value), ['device', 'aiTaskMediaTarget', 'aiTaskMediaTarget'])
 })
 
 test('old default layouts upgrade to the nine-card layout in all width modes without mutation', () => {
@@ -318,7 +346,7 @@ for (const source of ['iot', 'vision']) {
     assert.deepEqual(points[0], { timestamp: value.window.startTime, active: 2, handled: 8 })
     assert(points.slice(1).every(point => point.active === 0 && point.handled === 0))
     assert(calls.every(call => call.target === calls[0].target))
-    assert.deepEqual(calls.map(call => call.query.filter.terms[1].value), ['warning', 'normal'])
+    assert.deepEqual(calls.map(call => call.query.filter.terms[1].value), ['warning', source === 'iot' ? 'processed' : 'normal'])
     assert.deepEqual(calls[0].query.filter.terms[0].value, [value.window.startTime, value.window.endTime])
     assert.equal(new Date(value.window.endTime).getHours(), 23)
   })
