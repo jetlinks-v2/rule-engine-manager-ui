@@ -2250,7 +2250,7 @@
   "IotSceneLinkage.node.scopedProductTarget": "{scope} のすべての {product}",
   "IotSceneLinkage.timer.calendarCondition": "カレンダー条件",
   "IotSceneLinkage.timer.calendarLoadFailed": "カレンダータグの読み込みに失敗しました",
-  "metric.ruleAndCalculation": "ルールと計算",
+  "IotSceneLinkage.metric.ruleAndCalculation": "ルールと計算",
   "IotSceneLinkage.alarmTriggerText.in": "{propertyName}は [{values}] のいずれか",
   "IotSceneLinkage.alarmTriggerText.nin": "{propertyName}は [{values}] のいずれでもない",
   "IotSceneLinkage.alarmCondition.selectedTask.unavailable": "選択済みのアラームルールは削除されたか、アクセスできません。別のルールを選択してください。",

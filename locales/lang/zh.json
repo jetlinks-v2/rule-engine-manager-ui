@@ -2522,7 +2522,7 @@
   "IotSceneLinkage.node.scopedProductTarget": "{scope} 所有的 {product}",
   "IotSceneLinkage.timer.calendarCondition": "日历条件",
   "IotSceneLinkage.timer.calendarLoadFailed": "日历标签加载失败",
-  "metric.ruleAndCalculation": "规则与计算",
+  "IotSceneLinkage.metric.ruleAndCalculation": "规则与计算",
   "IotSceneLinkage.alarmTriggerText.in": "{propertyName}属于 [{values}]",
   "IotSceneLinkage.alarmTriggerText.nin": "{propertyName}不属于 [{values}]",
   "IotSceneLinkage.alarmCondition.selectedTask.unavailable": "原选告警规则已删除或无权访问，请重新选择。",
