@@ -8,7 +8,7 @@
     </div>
     <template v-if="!hideFeedback">
     <a-tooltip v-if="iconFeedback" :title="feedbackHint"><span class="metric-value__inline-issue" :class="{ 'is-error':state.tone==='error' }" role="img" :aria-label="feedbackHint" :title="feedbackHint"><AIcon :type="state.tone==='error' ? 'ExclamationCircleOutlined' : 'InfoCircleOutlined'" aria-hidden="true" /></span></a-tooltip>
-    <p v-else-if="summary && !disabled && issueCaption" class="metric-value__issue" :title="issueCaption"><AIcon type="ExclamationCircleOutlined" />{{ issueCaption }}</p>
+    <p v-else-if="!disabled && (summary && issueCaption || explainErrors && state.tone==='error')" class="metric-value__issue" :title="issueCaption"><AIcon type="ExclamationCircleOutlined" />{{ explainErrors ? feedbackHint : issueCaption }}</p>
     <a-tag v-else-if="!inline && (!hideQuality || !['valid', 'unknownQuality'].includes(state.key))" :color="state.tone === 'default' ? undefined : state.tone" :title="!issueCaption && partialCoverage !== undefined ? t('coveragePartialHint') : undefined">{{ !disabled && issueCaption || feedback }}</a-tag>
     </template>
     <MetricValueFields v-if="schema && renderable && value?.value && typeof value.value === 'object' && !Array.isArray(value.value)" :value="value.value" :schema="schema" />
@@ -40,11 +40,11 @@ import { metricDateText as time } from './time'
 import MetricValueFields from './MetricValueFields.vue'
 import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
 import { stateAppearance, stateLabel } from './stateIntervals'
-const props = defineProps<{ value?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; hideQuality?: boolean; hideFeedback?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
+const props = defineProps<{ value?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; hideQuality?: boolean; hideFeedback?:boolean; explainErrors?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const state = computed(() => props.disabled ? { key: 'disabled', tone: 'default' } : metricState(props.value))
 const issueCaption = computed(()=>metricIssueCaption(props.value,props.template,t))
-const iconFeedback = computed(() => !props.disabled && (props.inline
+const iconFeedback = computed(() => !props.disabled && !(props.explainErrors && state.value.tone==='error') && (props.inline
   ? !['valid', 'unknownQuality', 'waiting', 'noValue'].includes(state.value.key)
   : (props.compact || props.summary) && state.value.tone === 'warning'))
 const schema = computed(()=>props.meaning?.schema || (props.template && props.output ? metricValueSchema(props.template,props.output.metricId) : undefined) || (props.output?.valueType ? {type:props.output.valueType} : undefined))
@@ -56,7 +56,7 @@ const appearance = computed(() => stateAppearance(props.value?.value,labels.valu
 const renderable = computed(() => !props.disabled && props.value?.status !== 'invalid' && props.value?.quality?.valid !== false)
 const displayUnit=computed(()=>metricStatisticUnit(props.output,t,props.value,props.unit))
 const duration = computed(() => renderable.value ? metricDurationText(props.value?.value, displayUnit.value, t) : undefined)
-const text = computed(() => !renderable.value ? props.summary && !props.disabled && state.value.tone === 'error' ? t('issueNoResult') : '—' : props.meaning || ['date','enum','object','array'].includes(String(schema.value?.type)) ? semanticValueText(props.value?.value,{ schema:schema.value,labels:labels.value,locale:String(locale.value), unit:displayUnit.value },t)
+const text = computed(() => !renderable.value ? (props.summary || props.explainErrors) && !props.disabled && state.value.tone === 'error' ? t('issueNoResult') : '—' : props.meaning || ['date','enum','object','array'].includes(String(schema.value?.type)) ? semanticValueText(props.value?.value,{ schema:schema.value,labels:labels.value,locale:String(locale.value), unit:displayUnit.value },t)
   : labels.value.some(item=>item.value===props.value?.value) ? stateLabel(props.value?.value,labels.value,String(locale.value))
     : duration.value ?? (typeof props.value?.value === 'boolean' ? t(props.value.value ? 'conditionTrue' : 'conditionFalse') : metricStatisticSigned(formatMetricValue(props.value?.value, props.settings, props.output),props.value?.value,props.output)))
 const evaluated = computed(() => props.value && resultTime(props.value))
@@ -66,7 +66,7 @@ const percentage = (value: number) => new Intl.NumberFormat(undefined, { style: 
 // 只展示服务端已有覆盖率，不把未知时段补为正常，也不覆盖具体来源诊断。
 const partialCoverage = computed(()=>{ const coverage=props.value?.quality?.coverage;return state.value.key === 'optionalInputMissing' && typeof coverage === 'number' && Number.isFinite(coverage) && coverage >= 0 && coverage < 1 ? coverage : undefined })
 const feedback = computed(()=>partialCoverage.value !== undefined ? `${t('coverage')} ${percentage(partialCoverage.value)}` : t(state.value.key))
-const feedbackHint = computed(() => issueCaption.value || (partialCoverage.value !== undefined ? `${feedback.value} · ${t('coveragePartialHint')}` : feedback.value))
+const feedbackHint = computed(() => issueCaption.value || (props.explainErrors && state.value.tone==='error' ? feedback.value+' · '+t('issueHistoricalCauseMissing') : partialCoverage.value !== undefined ? `${feedback.value} · ${t('coveragePartialHint')}` : feedback.value))
 </script>
 <style scoped>
 .metric-value__main { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--space-2, 8px) }

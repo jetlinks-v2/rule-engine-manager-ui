@@ -25,7 +25,7 @@ const splitBoundary = defineComponent({
 let discoverObjectTypes=async()=>[...moduleRegistry.getAllModules().values()].flatMap(module=>Object.keys(module.metricDimensions || {}).map(id=>({id})))
 const componentStubs = {
   [resolve(sourceRoot,'components/Metric/overview/api.ts')]: {
-    RUNTIME_RESOLUTION:60000,RUNTIME_WINDOWS:{'1h':3600000,'24h':86400000,'7d':604800000,'31d':2678400000},
+    RECORD_RESOLUTION:60000,RECORD_WINDOWS:{'1h':3600000,'24h':86400000,'7d':604800000,'31d':2678400000},
     queryOverview:async()=>({readTime:1,data:[]}),searchOverviewObjects:async()=>[],searchOverviewTemplates:async()=>[],
   },
   [resolve(sourceRoot, 'components/Metric/source-picker/useMetricSourceAdapter.ts')]: {
@@ -1480,6 +1480,38 @@ test('真实Editor专用表单只改绑定和可编辑参数；显示覆盖单�
     assert.deepEqual(stored.parameters, { factor: 0 }); assert.equal(stored.revision, 2)
     assert.deepEqual(stored.presentation, config.presentation); assert.equal(savedEvents, 1)
   } finally { view.close(); moduleRegistry.clear() }
+})
+
+test('失败历史明细传递模板名称并保留按记录下钻',async()=>{
+  const selected=[]
+  const failed={metricId:'score',eventTime:1000,evaluationTime:1000,status:'invalid',reason:'inputInvalid',quality:{valid:false,attributes:{inputIssues:[{inputId:'online',reason:'inputInvalid',required:true,expectedMembers:1,validMembers:0,memberIssueCounts:{missingResult:1}}],inputIssueCount:1}}}
+  const view=mount(load('components/Metric/MetricTrend.vue').default,{values:[failed],template:{inputDefinitions:[{id:'online',name:'在线设备数'}],definitions:[],outputs:[]},onSelect:entry=>selected.push(entry)})
+  try{
+    await flush()
+    assert.match(textContent(view.root),/在线设备数/)
+    assert.match(textContent(view.root),/memberIssue_missingResult/)
+    await click(nodes(view.root,'article')[0])
+    assert.equal(selected.length,1)
+    assert.equal(selected[0].kind,'record')
+    assert.equal(selected[0].value,failed)
+  }finally{view.close()}
+})
+
+test('已有配置读取失败保留编辑身份和重试，不能落入新建模板选择',async()=>{
+  defaults();moduleRegistry.clear();let denied=true
+  api.getConfig=async()=>{if(denied)throw new Error('denied');return config}
+  const view=mount(Editor,{context:{ownerType:'line',ownerId:'a',editable:true},configuration:config})
+  try{
+    await flush()
+    assert.ok(nodes(view.root,'a-alert').some(node=>node.props.message==='readFailed' && node.props.description==='denied'))
+    assert.equal(nodes(view.root,'b')[0].text,'Room')
+    assert.equal(textContent(view.root).includes('selectTemplate'),false)
+    assert.equal(walk(view.root,node=>node.props.class==='metric-config-catalog').length,0)
+    assert.equal(walk(view.root,node=>String(node.props.class).split(' ').includes('config-workspace')).length,0)
+    denied=false;await click(findText(view.root,'a-button','retry'))
+    assert.equal(nodes(view.root,'a-alert').some(node=>node.props.message==='readFailed'),false)
+    assert.equal(walk(view.root,node=>String(node.props.class).split(' ').includes('config-workspace')).length,1)
+  }finally{view.close();moduleRegistry.clear()}
 })
 
 test('配置空白区返回指标设置并取消来源选择，试算及定位都打开计算关系',async()=>{
