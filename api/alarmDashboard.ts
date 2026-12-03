@@ -32,6 +32,8 @@ export function createAlarmDashboardApi(client: DataCapabilityRequest = request)
       post(`/alarm/record/${target}/_aggregation`, {
         ...data, filter: scoped(target, (data as { filter?: object }).filter || {}),
       }, signal),
+    aggregateDeviceHandleHistory: (data: object, signal?: AbortSignal) =>
+      post('/alarm/record/handle-history/device/_aggregation', data, signal),
     countEvents: (data: object, signal?: AbortSignal) =>
       post('/ai/task/history/_count', data, signal, true),
     aggregateEvents: (data: object, signal?: AbortSignal) =>

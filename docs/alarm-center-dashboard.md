@@ -160,7 +160,7 @@
 ### 处理情况按时间展示堆叠柱
 
 - 目标与范围：按本轮用户要求，在现有两张只读处理情况卡中将横轴改为时间；每个时间桶一根竖向堆叠柱，下段已处理、上段未处理。保留现有默认高度、独立筛选、刷新与失败重试，不新增指标、处理入口或后端接口。
-- 实施方案：沿用现有 `dataCapabilities/visionAlarm.service.ts` 的处理趋势请求模式，在 `services/handling.ts` 对 warning / normal 分别调用现有分类聚合，并附带相同 alarmTime 窗口和时间分桶。今天 / 昨天按小时，近3 / 7 / 30天按天；统计的是各时段发生的告警当前的处理状态，不是该时段执行处理的次数。物联 / 视觉继续显式 targetType 隔离。
+- 实施方案：沿用现有 `dataCapabilities/visionAlarm.service.ts` 的处理趋势请求模式，在 `services/handling.ts` 对 warning / normal 分别调用现有分类聚合，并附带相同 alarmTime 窗口和时间分桶。今天 / 昨天按小时，近3 / 7 / 30天按天；视觉告警按各时段发生的告警统计当前状态。物联告警的未处理按 alarmTime 统计当前仍未处理的记录，已处理改用 /alarm/record/handle-history/device/_aggregation，按 handleTime 统计 processed 历史。区间合计为已完成的处理次数与当前未处理记录数之和。物联 / 视觉继续显式 targetType 隔离。
 - 数据与展示：仅两种状态均成功时合并时间桶，成功聚合省略的桶补 0；任一状态失败或响应非法则该来源失败，不显示残缺总数。区间总量和状态合计由相同桶求和，取消信号继续抛出。图表使用真实时间标签、窄堆叠柱和轴悬停提示，去掉逐柱总数与柱内大字；编辑预览使用一致的确定性时序样例。
 - 实现入口：`dashboard.types.ts` 增加处理时间点，`services/handling.ts / preview.ts` 提供时序数据，`AlarmWidget.vue / AlarmHandlingPanel.vue / AlarmHandlingCard.vue` 传递实际查询窗口并绘制小时 / 日刻度。
 - 验证结果：`TZ=Asia/Shanghai node --test tests/alarmHandling.test.mjs tests/alarmDashboard.test.mjs tests/alarmDashboardStorage.test.mjs tests/alarmConfiguration.test.mjs` 57/57 通过，覆盖同窗状态与时间条件、稀疏 / 重复桶合并、小时 / 日刻度、跨年窗口、预览合计、目标类型 / 失败隔离、取消、独立筛选及既有布局 / 缓存 / 配置引导回归。3 个实际 SFC 脚本 / 模板 / scoped CSS 与 3 个 TS 文件的轻量编译通过，差异检查通过。
