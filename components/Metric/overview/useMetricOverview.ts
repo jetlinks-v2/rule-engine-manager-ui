@@ -2,7 +2,7 @@ import {computed,onScopeDispose,ref,shallowRef,watch,type Ref,type ShallowRef} f
 import type {RegisteredMetricDimension} from '../extensions/registry'
 import type {MetricTemplateEntity} from '../types'
 import {errorText} from '../service'
-import {queryRuntime,queryCurrent,queryRecords,queryOverview,searchOverviewObjects,searchOverviewTemplates,RUNTIME_RESOLUTION,RUNTIME_WINDOWS,
+import {queryRuntime,queryCurrent,queryRecords,queryOverview,searchOverviewObjects,searchOverviewTemplates,RECORD_RESOLUTION,RECORD_WINDOWS,
   type OverviewQuery,type OverviewItem,type OverviewObject,type RuntimeQuery,type RuntimeResult,type CurrentResult,type RecordResult,type Ranking,type RecordGroup} from './api'
 import {objectKey} from './presentation'
 
@@ -10,13 +10,13 @@ export interface LoadState<T> {loading:boolean;error:string;data?:T}
 const block=<T>()=>shallowRef<LoadState<T>>({loading:false,error:''})
 
 export function useMetricOverview(dimensions:Ref<RegisteredMetricDimension[]>,scopeKey:Ref<string>,query:Ref<OverviewQuery>) {
-  const summary=block<RuntimeResult>(),trend=block<RuntimeResult>(),ranking=block<RuntimeResult>()
+  const ranking=block<RuntimeResult>()
   const current=block<CurrentResult>(),issues=block<CurrentResult>(),records=block<RecordResult>()
   const search=block<{objects:OverviewObject[];templates:MetricTemplateEntity[];configurations:OverviewItem[]}>()
   const rankBy=ref<Ranking>('latency'),recordGroup=ref<RecordGroup>('objectType'),retained=ref(false)
   const names=shallowRef<Record<string,string>>({})
   const available=computed(()=>dimensions.value.filter(item=>!query.value.ownerType || item.provider.ownerType===query.value.ownerType))
-  let generation=0,controller:AbortController|undefined,currentController:AbortController|undefined,rankController:AbortController|undefined,recordController:AbortController|undefined,searchController:AbortController|undefined
+  let generation=0,currentController:AbortController|undefined,rankController:AbortController|undefined,recordController:AbortController|undefined,searchController:AbortController|undefined
   let request:RuntimeQuery|undefined
 
   async function load<T>(state:ShallowRef<LoadState<T>>,fetcher:()=>Promise<T>,signal:AbortSignal) {
@@ -44,7 +44,8 @@ export function useMetricOverview(dimensions:Ref<RegisteredMetricDimension[]>,sc
     recordController?.abort();recordController=new AbortController();retained.value=allRetained
     if(!request)return
     const signal=recordController.signal
-    const snapshot={...request,from:allRetained?0:request.from,retained:allRetained,group:recordGroup.value}
+    const to=Math.floor(Date.now()/RECORD_RESOLUTION)*RECORD_RESOLUTION
+    const snapshot={types:request.types,from:allRetained?0:to-RECORD_WINDOWS[query.value.window],to,retained:allRetained,group:recordGroup.value}
     void load(records,()=>queryRecords(snapshot,signal),signal)
   }
   function cancelRecords(){recordController?.abort();records.value={loading:false,error:''}}
@@ -61,12 +62,7 @@ export function useMetricOverview(dimensions:Ref<RegisteredMetricDimension[]>,sc
       void resolveNames(token)
     })
   }
-  function retryBlock(name:'summary'|'trend'|'current'|'issues') {
-    if(!request || !controller)return
-    if(name==='current' || name==='issues'){loadCurrent();return}
-    const snapshot=request,signal=controller.signal
-    void load(name==='summary'?summary:trend,()=>queryRuntime(name,snapshot,signal),signal)
-  }
+  function retryBlock(_name:'current'|'issues') { loadCurrent() }
   async function loadSearch() {
     searchController?.abort();searchController=new AbortController()
     const signal=searchController.signal,keyword=query.value.keyword.trim()
@@ -84,23 +80,21 @@ export function useMetricOverview(dimensions:Ref<RegisteredMetricDimension[]>,sc
       configurations:configurations?.status==='fulfilled'?(configurations.value as {data:OverviewItem[]}).data:[]}}
   }
   function refresh() {
-    controller?.abort();currentController?.abort();rankController?.abort();recordController?.abort();searchController?.abort();generation++
-    controller=new AbortController();request=undefined;names.value={};retained.value=false
-    for(const state of [summary,trend,ranking,current,issues,records,search])state.value={loading:false,error:''}
+    currentController?.abort();rankController?.abort();recordController?.abort();searchController?.abort();generation++
+    request=undefined;names.value={};retained.value=false
+    for(const state of [ranking,current,issues,records,search])state.value={loading:false,error:''}
     if(!scopeKey.value || !available.value.length)return
-    const to=Math.floor(Date.now()/RUNTIME_RESOLUTION)*RUNTIME_RESOLUTION
-    request={types:available.value.map(item=>item.provider.ownerType),from:to-RUNTIME_WINDOWS[query.value.window],to,phase:query.value.phase}
-    const snapshot=request,signal=controller.signal,token=generation
-    void load(summary,()=>queryRuntime('summary',snapshot,signal),signal)
-    void load(trend,()=>queryRuntime('trend',snapshot,signal),signal)
+    request={types:available.value.map(item=>item.provider.ownerType),phase:query.value.phase}
     loadCurrent()
     loadRanking();loadRecords(false);void loadSearch()
   }
-  watch([scopeKey,()=>query.value.window,()=>query.value.phase,()=>query.value.ownerType,()=>dimensions.value.map(item=>item.provider.ownerType).join(',')],refresh,{immediate:true})
+  watch([scopeKey,()=>query.value.ownerType,()=>dimensions.value.map(item=>item.provider.ownerType).join(',')],refresh,{immediate:true})
   watch(()=>query.value.keyword,loadSearch)
+  watch(()=>query.value.window,()=>loadRecords(false))
+  watch(()=>query.value.phase,()=>{if(request)request={...request,phase:query.value.phase};loadRanking()})
   watch(rankBy,loadRanking);watch(recordGroup,()=>loadRecords())
-  onScopeDispose(()=>{generation++;controller?.abort();currentController?.abort();rankController?.abort();recordController?.abort();searchController?.abort()})
-  return {summary,trend,current,issues,ranking,records,search,rankBy,recordGroup,retained,names,refresh,loadRanking,loadRecords,cancelRecords,retryBlock,
-    loading:computed(()=>[summary,trend,current,issues,ranking,records].some(state=>state.value.loading)),
+  onScopeDispose(()=>{generation++;currentController?.abort();rankController?.abort();recordController?.abort();searchController?.abort()})
+  return {current,issues,ranking,records,search,rankBy,recordGroup,retained,names,refresh,loadRanking,loadRecords,cancelRecords,retryBlock,
+    loading:computed(()=>[current,issues,ranking,records].some(state=>state.value.loading)),
     unavailable:computed(()=>!!query.value.ownerType && !!dimensions.value.length && !available.value.length)}
 }

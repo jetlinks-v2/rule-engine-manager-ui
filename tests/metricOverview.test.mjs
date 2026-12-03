@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {resolve} from 'node:path'
-import {effectScope,reactive,ref} from 'vue'
+import {effectScope,ref} from 'vue'
 import {createMetricLoader,flush,sourceRoot} from './helpers/metricRuntime.mjs'
 
 const pending=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});return{promise,resolve,reject}}
-const runtimeResult=(success='0')=>({readTime:1,from:0,to:60000,resolution:60000,phase:'evaluation',complete:true,rows:[{success,failed:'0',cancelled:'0',waiting:'0',measured:success,p95Nanos:null}]})
+const runtimeResult=(measured='0')=>({readTime:1,phase:'evaluation',complete:true,rows:[{objectType:'device',objectId:'visible',ruleId:'rule',failed:'0',measured,meanNanos:100}]})
 let runtime=async()=>runtimeResult(),current=async()=>({readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]}),records=async()=>({readTime:1,complete:true,total:'0',groups:[]})
 let objects=async()=>[],templates=async()=>[],configurations=async()=>({data:[]})
 const load=createMetricLoader({[resolve(sourceRoot,'components/Metric/overview/api.ts')]:{
-  RUNTIME_RESOLUTION:60000,RUNTIME_WINDOWS:{'1h':3600000,'24h':86400000,'7d':604800000,'31d':2678400000},
-  queryRuntime:(...args)=>runtime(...args),queryCurrent:(...args)=>current(...args),queryRecords:(...args)=>records(...args),
+  RECORD_RESOLUTION:60000,RECORD_WINDOWS:{'1h':3600000,'24h':86400000,'7d':604800000,'31d':2678400000},
+  queryRuntime:(block,...args)=>{assert.match(block,/^ranking\//);return runtime(block,...args)},queryCurrent:(...args)=>current(...args),queryRecords:(...args)=>records(...args),
   queryOverview:(...args)=>configurations(...args),searchOverviewObjects:(...args)=>objects(...args),searchOverviewTemplates:(...args)=>templates(...args),
 }})
 const {useMetricOverview}=load('components/Metric/overview/useMetricOverview.ts')
@@ -32,9 +32,8 @@ test('运行时间与阶段在下钻返回后恢复，旧配置清单参数安�
   assert.equal(location.metricOverviewFromQuery({metricWindow:'invalid'}).window,'24h')
 })
 test('大整数计数保持精度，未知耗时不呈现为零',()=>{
-  assert.equal(presentation.addCounts('9007199254740993','3'),'9007199254740996')
-  assert.equal(presentation.percentage('9007199254740993','18014398509481986'),'50.00%')
-  assert.equal(presentation.percentage('0','0'),undefined)
+  assert.equal(presentation.formatCount('9007199254740993','en'),'9,007,199,254,740,993')
+  assert.equal(presentation.formatCount(null,'zh'),'—','a truncated record total is unknown, not zero')
   assert.equal(presentation.latencyMs(null,'zh'),'—')
 })
 test('不完整观测不能显示健康零值，已发现的异常只作为下界',()=>{
@@ -58,39 +57,14 @@ test('历史分组优先显示模板与输出译文，缺少定义时保留身�
   assert.equal(presentation.recordLabel(row,{device:'设备'},'zh'),'设备 · 通信健康 · 成功率')
   assert.equal(presentation.recordLabel({objectType:'device',templateId:'removed',records:'1'},{device:'设备'},'zh'),'设备 · removed')
 })
-test('运行图表共用时间桶和刻度，缺失测量保持断点且孤立读数可见',()=>{
-  const {useRuntimeTrend}=createMetricLoader({
-    'vue-i18n':{useI18n:()=>({t:key=>key,locale:ref('zh')})},
-    'ant-design-vue':{theme:{useToken:()=>({token:ref({})})}},
-  })('components/Metric/overview/useRuntimeTrend.ts')
-  const row=(time,p95Nanos)=>({time,success:'7',failed:'0',p95Nanos})
-  const props=reactive({data:{...runtimeResult(),to:360000,rows:[row(0,1000000),row(120000,2000000),row(180000,3000000),row(300000,4000000)]}})
-  const counts=useRuntimeTrend(props)
-  const latency=useRuntimeTrend({get data(){return props.data},latency:true})
-  assert.deepEqual(counts.value.xAxis.data,[0,60000,120000,180000,240000,300000])
-  assert.deepEqual(counts.value.xAxis.data,latency.value.xAxis.data)
-  assert.deepEqual(counts.value.series[0].data,[7,null,7,7,null,7])
-  assert.deepEqual(latency.value.series[0].data.map(point=>point.value),[1,null,2,3,null,4])
-  assert.deepEqual(latency.value.series[0].data.map(point=>point.symbolSize),[4,0,0,0,0,4])
-  assert.equal(latency.value.series[0].connectNulls,false)
-  assert.equal(latency.value.tooltip.valueFormatter(.8085626292314785),'0.809')
-  props.data.rows[0].success='9007199254740993'
-  assert.equal(counts.value.series[0].tooltip.valueFormatter(9007199254740992,0),'9,007,199,254,740,993')
-  for(let index=0;index<6;index++)assert.equal(counts.value.xAxis.axisLabel.interval(index),latency.value.xAxis.axisLabel.interval(index))
-  props.data.rows[0].failed='2'
-  assert.equal(counts.value.series.length,2)
-  assert.equal(counts.value.series[1].data[0],2)
-  props.data.rows[0].failed='0'
-  assert.equal(counts.value.series.length,1)
-})
 test('各区块独立失败，默认只查近期且时间按统计精度对齐',async()=>{
   const calls=[]
   runtime=async(block,request)=>{calls.push({block,request});return runtimeResult('9007199254740993')}
   records=async request=>{calls.push({block:'records',request});throw Error('records unavailable')}
   const {scope,view}=fixture()
   try{
-    await flush();assert.equal(view.summary.value.data.rows[0].success,'9007199254740993')
-    assert.match(view.records.value.error,/records unavailable/);assert.equal(view.summary.value.error,'')
+    await flush();assert.equal(view.ranking.value.data.rows[0].measured,'9007199254740993')
+    assert.match(view.records.value.error,/records unavailable/);assert.equal(view.ranking.value.error,'')
     const request=calls.find(call=>call.block==='records').request
     assert.equal(request.retained,false);assert.ok(request.from>0);assert.equal(request.to%60000,0)
     assert.deepEqual(request.types,['device','product'])
@@ -98,14 +72,14 @@ test('各区块独立失败，默认只查近期且时间按统计精度对齐',
 })
 test('范围和身份切换取消旧统计，迟到数据不能覆盖新范围',async()=>{
   const old=pending(),calls=[]
-  runtime=(block,request,signal)=>{calls.push({block,request,signal});return block==='summary' && calls.length===1?old.promise:Promise.resolve(runtimeResult('2'))}
+  runtime=(block,request,signal)=>{calls.push({block,request,signal});return calls.length===1?old.promise:Promise.resolve(runtimeResult('2'))}
   const {scope,view,input,identity}=fixture()
   try{
     input.value={...initial(),ownerType:'product'};await flush()
     assert.equal(calls[0].signal.aborted,true)
-    assert.equal(view.summary.value.data.rows[0].success,'2')
-    old.resolve(runtimeResult('999'));await flush();assert.equal(view.summary.value.data.rows[0].success,'2')
-    identity.value='';await flush();assert.equal(view.summary.value.data,undefined)
+    assert.equal(view.ranking.value.data.rows[0].measured,'2')
+    old.resolve(runtimeResult('999'));await flush();assert.equal(view.ranking.value.data.rows[0].measured,'2')
+    identity.value='';await flush();assert.equal(view.ranking.value.data,undefined)
     assert.equal(calls.at(-1).signal.aborted,true)
   }finally{scope.stop()}
 })
@@ -122,7 +96,7 @@ test('全部留存只由明确动作触发，取消终止请求，范围切换�
 })
 test('全局搜索独立取消，部分来源失败仍保留其余结果，不中断运行区块',async()=>{
   const slow=pending(),calls=[]
-  runtime=(block,request,signal)=>{calls.push({block,signal});return block==='summary'?slow.promise:Promise.resolve(runtimeResult())}
+  runtime=(block,request,signal)=>{calls.push({block,signal});return slow.promise}
   objects=async type=>{if(type==='product')throw Error('product unavailable');return[{ownerType:type,ownerId:'visible',label:'Visible'}]}
   templates=async()=>[{id:'template',name:'TCP'}]
   const {scope,view,input}=fixture()
@@ -130,7 +104,7 @@ test('全局搜索独立取消，部分来源失败仍保留其余结果，不�
     input.value={...initial(),keyword:'TCP'};await flush()
     assert.equal(calls[0].signal.aborted,false);assert.equal(view.search.value.data.objects.length,1)
     assert.equal(view.search.value.data.templates.length,1);assert.match(view.search.value.error,/product unavailable/)
-    slow.resolve(runtimeResult('3'));await flush();assert.equal(view.summary.value.data.rows[0].success,'3')
+    slow.resolve(runtimeResult('3'));await flush();assert.equal(view.ranking.value.data.rows[0].measured,'3')
   }finally{scope.stop();objects=async()=>[]}
 })
 test('重试异常同时更新当前摘要与列表，取消旧状态且不重新读取历史量',async()=>{
@@ -147,4 +121,25 @@ test('重试异常同时更新当前摘要与列表，取消旧状态且不重�
     old.resolve({readTime:1,complete:false,rows:[]});await flush()
     assert.equal(view.current.value.data.readTime,2);assert.equal(view.issues.value.data.readTime,2)
   }finally{scope.stop();current=async()=>({readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]})}
+})
+
+test('历史时间只影响结果记录聚合，内存诊断没有时间窗或历史统计请求',async()=>{
+  const calls=[]
+  runtime=async(block,request)=>{calls.push({block,request});return runtimeResult()}
+  current=async request=>{calls.push({block:'current',request});return {readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]}}
+  records=async request=>{calls.push({block:'records',request});return {complete:true,total:'0',groups:[]}}
+  const {scope,view,input}=fixture()
+  try{
+    await flush()
+    assert.deepEqual(calls.map(call=>call.block).sort(),['current','ranking/latency','records'])
+    assert.equal('from' in calls.find(call=>call.block==='current').request,false)
+    assert.equal('to' in calls.find(call=>call.block==='ranking/latency').request,false)
+    calls.length=0
+    input.value={...input.value,window:'7d'};await flush()
+    assert.deepEqual(calls.map(call=>call.block),['records'])
+    calls.length=0
+    input.value={...input.value,phase:'computation'};await flush()
+    assert.deepEqual(calls.map(call=>call.block),['ranking/latency'])
+    assert.equal(calls[0].request.phase,'computation')
+  }finally{scope.stop();runtime=async()=>runtimeResult();current=async()=>({readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]})}
 })
