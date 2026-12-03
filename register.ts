@@ -48,7 +48,7 @@ const homeAgentProviders = Object.fromEntries(
 export default {
     moduleId: 'rule-engine-manager-ui',
     catalogFieldHelp: {
-        'metric-outputs': defineAsyncComponent(() => import('./components/Metric/MetricCatalogSourceHelp.vue')),
+        'metric-template': defineAsyncComponent(() => import('./components/Metric/MetricCatalogSourceHelp.vue')),
     },
     objectPresentations,
     components: {

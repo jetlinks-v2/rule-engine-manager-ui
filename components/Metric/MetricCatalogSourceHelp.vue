@@ -10,11 +10,8 @@ import { useCatalogReferences, type MetricCatalogSource } from './useCatalogRefe
 
 const props = defineProps<{ entry: ObjectCatalogEntry }>()
 const source = computed<MetricCatalogSource>(() => {
-  const binding = props.entry.queryBinding
-  const reference = binding?.source as { templateKey?: string; metadataId?: string } | undefined
-  return { templateKey: reference?.templateKey || props.entry.thingId,
-    outputId: reference?.metadataId || '', name: (binding?.definition as { name?: string } | undefined)?.name
-      || binding?.origin || props.entry.i18nName || props.entry.name || '' }
+  return { templateKey: props.entry.thingId,
+    outputId: props.entry.memberId, name: props.entry.objectName || props.entry.i18nName || props.entry.name || '' }
 })
 const { t } = useI18n({ useScope: 'local', messages: catalogHelpMessages })
 const auth = useAuthStore()
