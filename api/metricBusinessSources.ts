@@ -7,9 +7,9 @@ export interface BusinessEvent { id:string; name:string; description?:string; gr
 export interface BusinessCommand { id:string; name:string; description?:string; inputs?:{id:string;name?:string;valueType?:Record<string,unknown>}[]; output?:Record<string,unknown>; expands?:Record<string,unknown> }
 /** 指标桥接声明的候选来源；前端不推断业务来源或执行路由。 */
 export interface ObjectSourceCapability {
-  id:string; name:string; kind:'query'|'event'|'action'
+  id:string; name:string; kind:'query'|'event'|'action'|'property'
   reference:import('../components/Metric/types').MetricSourceReference
-  metadata:BusinessCommand
+  metadata:BusinessCommand & {valueType?:Record<string,unknown>}
   capabilities?:('current'|'history'|'subscribe'|'maintainedHistory')[]
   event?:{transport?:'thingMessage'|'structuredEvent';definitionId:string}
   configurableParameters?:string[]

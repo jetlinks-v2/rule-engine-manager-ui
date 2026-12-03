@@ -23,7 +23,7 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
   }
   function reference(capability:ObjectSourceCapability, path:string, values:Record<string,unknown> = {}) {
     return {...capability.reference,configuration:{...capability.reference.configuration,valuePath:path,parameters:values,
-      ...(history(capability) ? {historyCapability:capability.id} : {})}}
+      ...(history(capability) && capability.kind !== 'property' ? {historyCapability:capability.id} : {})}}
   }
   /** 保留原字段语义、类型和层级；一个查询可以提供多个可选输出，不按名称猜来源。 */
   function outputs(schema:Record<string,unknown>, name:string, path='$', expands?:Record<string,unknown>):{path:string;name:string;schema:Record<string,unknown>;expands?:Record<string,unknown>}[] {
@@ -37,8 +37,11 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
     // 原生物消息已按实例物模型投影为属性/事件，不重复展示同一个订阅入口。
     if (capability.kind === 'action' || capability.event?.transport === 'thingMessage' || request.value?.context.scope === 'children') return []
     const event = capability.kind === 'event'
+    const property = capability.kind === 'property'
     let command:BusinessCommand | undefined, schema:Record<string,unknown>
-    if (event) {
+    if (property) {
+      schema = metricSourceSchema(capability.metadata.valueType || {})
+    } else if (event) {
       const source = reference(capability,'$')
       const description = await describeMetricProvider({id:capability.id,thingType:target.type,...source,configuration:{...source.configuration,thingId:target.id}})
       schema = metricSourceSchema(description.schema)
@@ -48,10 +51,14 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
       command = {...command,inputs:(command.inputs || []).filter(input=>!capability.configurableParameters || capability.configurableParameters.includes(input.id))}
     }
     const kind = event ? 'businessEvent' as const : 'businessQuery' as const
-    return outputs(schema,capability.name,'$',command?.expands).map(field=>({
+    const fields = property ? [{path:'$',name:capability.name,schema,expands:capability.metadata.expands}]
+      : outputs(schema,capability.name,'$',command?.expands)
+    return fields.map(field=>({
       key:`${kind}:${capability.id}:${field.path}`,kind,id:capability.id,name:field.name,group:capability.name,
       description:command?.description,capability,command,valuePath:field.path,valueType:field.schema,expands:field.expands,
-      capabilities:event ? ['subscribe'] : history(capability) ? ['history'] : hasTimeWindow(capability) ? [] : ['current'],
+      unit:typeof field.schema.unit === 'string' ? field.schema.unit : undefined,
+      capabilities:capability.capabilities?.filter(item=>item !== 'maintainedHistory')
+        || (event ? ['subscribe'] : history(capability) ? ['history'] : hasTimeWindow(capability) ? [] : ['current']),
     }))
   }
   /** 换对象/关闭立即清空并使旧请求失效；最多四路元数据发现，不跨用户缓存。 */

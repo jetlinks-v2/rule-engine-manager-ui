@@ -47,6 +47,13 @@ test('对象目录读取原relation声明，空目录不补造类型且业务失
   status=200
 })
 
+test('对象类型读取保留原expands内声明的指标根来源，不修改响应对象',async()=>{
+  payload=[{id:'collector',name:'Collector',expands:{metricSource:{root:true,icon:'DatabaseOutlined'}}}];status=200
+  const types=await loadMetricObjectTypes()
+  assert.deepEqual(types[0].metricSource,{root:true,icon:'DatabaseOutlined'})
+  assert.equal(payload[0].metricSource,undefined)
+})
+
 test('default template references do not depend on a backend discovery request',async()=>{
   const { useMetricTemplates } = createMetricLoader({ [resolve(sourceRoot,'components/Metric/api.ts')]:{ metricApi } })('components/Metric/template/useMetricTemplates.ts')
   const scope=effectScope(),model=scope.run(()=>useMetricTemplates(ref(true))),before=calls.length

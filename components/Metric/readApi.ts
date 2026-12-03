@@ -27,8 +27,12 @@ function result<T>(response: { result: T; status?: number; message?: string }): 
 export interface MetricObjectType {
   id:string; name:string; description?:string; icon?:string; i18nName?:string
   metricSource?:{root:boolean;icon?:string}
+  expands?:{metricSource?:MetricObjectType['metricSource'];[key:string]:unknown}
 }
-export const loadMetricObjectTypes = async ():Promise<MetricObjectType[]> => result(await http.get<MetricObjectType[]>('/metric/configs/sources/types', undefined, options))
+export const loadMetricObjectTypes = async ():Promise<MetricObjectType[]> => {
+  const types = result(await http.get<MetricObjectType[]>('/metric/configs/sources/types', undefined, options))
+  return types.map(type => type.metricSource || !type.expands?.metricSource ? type : {...type,metricSource:type.expands.metricSource})
+}
 
 export const metricApi: MetricReadApi = {
   objectBindings: async (type, objectId, cursor, includeDescendants) => result(await http.get<import('./types').MetricObjectBindingPage>(`/metric/bindings/${id(type)}/${id(objectId)}`, {cursor,includeDescendants}, options)),
