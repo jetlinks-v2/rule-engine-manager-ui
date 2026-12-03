@@ -25,26 +25,27 @@ async function read<T>(url:string):Promise<T> {
 }
 const objectPath=(type:string,id:string)=>`/metric/configs/sources/objects/${encodeURIComponent(type)}/${encodeURIComponent(id)}`
 export const loadObjectSourceCapabilities=(type:string,id:string)=>read<ObjectSourceCapability[]>(`${objectPath(type,id)}/capabilities`)
-/** 后端实际类型与业务维度取交集；额外根来源由后端显式声明，绑定仍按原权限执行。 */
+/** 原对象目录提供默认入口，业务注册增强展示；明确不可用的注册不回退为默认入口。 */
 export async function loadMetricObjectTypes():Promise<SourceObjectType[]> {
   const types = await loadDeclaredObjectTypes()
-  const installed = new Map<string,SourceObjectType>(collectMetricResources().dimensions.map(({provider})=>[provider.ownerType,
+  const resources = collectMetricResources()
+  const installed = new Map<string,SourceObjectType>(resources.dimensions.map(({provider})=>[provider.ownerType,
     {id:provider.ownerType,name:typeof provider.label === 'function' ? provider.label() : provider.label,icon:provider.icon}]))
   const declared = new Set(types.map(type=>type.id))
   const roots = new Map<string,SourceObjectType>([...installed].filter(([key])=>declared.has(key)))
-  for (const type of types) {
-    if (!installed.has(type.id) && !type.metricSource?.root) continue
+  for (const type of [...types].sort((a,b)=>a.id.localeCompare(b.id))) {
+    if (!installed.has(type.id) && (resources.declaredDimensions.includes(type.id) || type.expands?.catalogVisible === false)) continue
     const registered = installed.get(type.id)
     roots.set(type.id,{...type,...registered,name:registered?.name || type.i18nName || type.name,icon:type.metricSource?.icon || registered?.icon})
   }
   return [...roots.values()]
 }
 export async function queryMetricBusinessObjects(type:string,keyword:string,pageIndex=0,
-  scopeTerms:{column:string;termType:string;value:unknown}[] = []) {
+  scopeTerms:{column:string;termType:string;value:unknown}[] = [], signal?:AbortSignal) {
   const response:{status?:number;message?:string;result?:{data:{id:string;name?:string;productId?:string}[];total:number}} = await request.post(`/metric/configs/sources/objects/${encodeURIComponent(type)}/_query`,{
     pageIndex,pageSize:20,sorts:[{name:'name',order:'asc'}],terms:[...scopeTerms,
       ...(keyword.trim() ? [{column:'name',termType:'like',value:`%${keyword.trim()}%`}] : [])],
-  },options)
+  },signal ? {...options,signal} : options)
   if (response.status && response.status >= 400) throw new Error(response.message || String(response.status))
   return {data:(response.result?.data || []).map(item=>({...item,name:item.name || item.id})),total:response.result?.total || 0}
 }
