@@ -5,7 +5,7 @@ import {effectScope,ref} from 'vue'
 import {createMetricLoader,flush,sourceRoot} from './helpers/metricRuntime.mjs'
 
 const pending=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});return{promise,resolve,reject}}
-const runtimeResult=(measured='0')=>({readTime:1,phase:'evaluation',complete:true,rows:[{objectType:'device',objectId:'visible',ruleId:'rule',failed:'0',measured,meanNanos:100}]})
+const runtimeResult=(measured='0')=>({readTime:1,phase:'evaluation',complete:true,rows:[{objectType:'device',objectId:'visible',ruleId:'rule',failed:'0',measured,meanNanos:null,ratePerSecond:null}]})
 let runtime=async()=>runtimeResult(),current=async()=>({readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]}),records=async()=>({readTime:1,complete:true,total:'0',groups:[]})
 let objects=async()=>[],templates=async()=>[],configurations=async()=>({data:[]})
 const load=createMetricLoader({[resolve(sourceRoot,'components/Metric/overview/api.ts')]:{

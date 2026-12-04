@@ -54,6 +54,11 @@
             <a-button v-if="configTrial.active.value && selectedInput && pickSource?.readCurrent && sourceDescriptions[selectedInput.id]?.capabilities?.includes('current')" size="small" :loading="configTrial.readingSample.value" :disabled="saving || !context.editable" @click="readCurrentSample"><AIcon type="DownloadOutlined" />{{ t('readCurrentSample') }}</a-button>
             <a-alert v-if="configTrial.sampleReadError.value" type="warning" show-icon :message="t(configTrial.sampleReadError.value)" />
             <TemplateSimulation v-if="configTrial.active.value" ref="simulationPanel" :template="selectedTemplate" :selected="selected" :trial="trial" :error="configTrial.error.value" :disabled="saving || !context.editable" :allow-advanced="false" />
+            <details v-else-if="referenceFacts?.samples.length" :key="selectedTemplate.id" class="config-reference">
+              <summary>{{ t('templateReferenceSamples') }} · {{ referenceFacts.samples.length }}</summary>
+              <p>{{ t('templateReferenceSamplesHint') }}</p>
+              <TemplateSampleEditor :template="selectedTemplate" :facts="referenceFacts" disabled />
+            </details>
             <a-alert v-if="presentationMissing" type="warning" show-icon :message="t('presentationMissing')" />
           </template>
         </aside>
@@ -96,6 +101,8 @@ import MetricDisplayFields from './extensions/MetricDisplayFields.vue'
 import TemplateGraph from './template/TemplateGraph.vue'
 import TemplateFormulaDisplay from './template/formula/TemplateFormulaDisplay.vue'
 import TemplateSimulation from './template/TemplateSimulation.vue'
+import TemplateSampleEditor from './template/TemplateSampleEditor.vue'
+import { exampleFacts, templateAuthoring } from './template/templateAuthoring'
 import TemplateSimulationInput from './template/TemplateSimulationInput.vue'
 import TemplateSimulationClock from './template/TemplateSimulationClock.vue'
 import { nodeKey, nodeList, type TemplateNode, type TemplateRule } from './template/designer'
@@ -135,6 +142,7 @@ const visibleParameters = computed(() => !selected.value ? parameters.value : se
 const configTrial = useMetricConfigTrial(rawTemplate, draft, computed(() => !!props.context.editable), undefined,
   () => !saving.value && !selecting.value && !sourcesLoading.value && unresolvedInputs.value.length === 0)
 const { trial } = configTrial
+const referenceFacts = computed(() => selectedTemplate.value && exampleFacts(selectedTemplate.value, templateAuthoring(selectedTemplate.value).example))
 let initialTemplateApplied = false
 watch([() => props.initialTemplate,rawTemplates],([reference,available])=>{
   if (initialTemplateApplied || props.configuration || !reference || !props.context.editable) return
@@ -178,7 +186,7 @@ function bindInput(input:MetricTemplateInput,index:number) { selectNode({kind:'i
 function changeConfigFields(patch:MetricConfigFieldsPatch) { if (props.context.editable && selectedTemplate.value) draft.value = applyMetricConfigFields(draft.value, selectedTemplate.value, patch) }
 function changeParameter(id:string,value:unknown) { if (!saving.value && props.context.editable) draft.value.parameters[id] = value }
 function resetParameter(id:string) { if (!saving.value && props.context.editable) delete draft.value.parameters[id] }
-function confirmDiscard() { return !dirty.value ? Promise.resolve(true) : new Promise<boolean>(resolve => Modal.confirm({ title:t('discardEdits'), okText:t('continue'), cancelText:t('cancel'), onOk:() => resolve(true), onCancel:() => resolve(false) })) }
+function confirmDiscard() { return !dirty.value ? Promise.resolve(true) : new Promise<boolean>(resolve => Modal.confirm({ title:t('discardEdits'), okText:t('discardChanges'), cancelText:t('keepEditing'), onOk:() => resolve(true), onCancel:() => resolve(false) })) }
 async function canLeave() { if (saving.value) return false; return confirmDiscard() }
 async function cancel() { if (await canLeave()) emit('cancel') }
 async function selectTemplate(key:string) { if (key !== editor.templateSelection.value && await confirmDiscard()) { editor.templateSelection.value = key; selected.value = undefined } selecting.value = false }
@@ -242,6 +250,9 @@ defineExpose({ canLeave, locate })
 .config-properties__display { border-top:1px solid var(--line); border-bottom:1px solid var(--line); padding-top:12px; min-width:0 }
 .config-properties__display h4 { display:flex; align-items:center; gap:6px; margin:0; font-size:12px; font-weight:500 }
 .config-properties__parameters { border-top:1px solid var(--line); margin-top:16px; padding-top:12px }
+.config-reference { margin-top:12px; font-size:12px; color:var(--ink-3) }
+.config-reference summary { cursor:pointer; color:var(--ink-2) }
+.config-reference p { margin:8px 0 }
 .config-properties__parameters h4 { display:flex; align-items:center; gap:6px; margin:0 0 12px; font-size:12px; font-weight:500 }
 .config-footer { flex:none; margin-top:auto }
 .config-footer :deep(.sab-actions) { flex-wrap:wrap; justify-content:flex-end; max-width:100% }

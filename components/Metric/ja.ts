@@ -1,5 +1,8 @@
 import { overviewMessages } from './overview/messages'
 export const metricJapaneseMessages = {
+  templateSearchText:'名前または用途', discardChanges:'変更を破棄', keepEditing:'編集を続ける',
+  templateReferenceSamples:'参考サンプル', templateReferenceSamplesHint:'テンプレートを理解するためのサンプルです。現在のデータソースを使った試算には使用しません。',
+
   ...overviewMessages.ja,
   storageInheritTemplate:'テンプレートの既定値 · {policy}', storageOverride:'この設定で上書き', storageCount:'{total} 個の出力のうち {stored} 個が履歴を記録', storageIntervalSummary:'{seconds} 秒ごとに記録', storageChangeSummary:'{value}{unit} を超える変化を記録', storageHistoryRequired:'他の指標が履歴を参照しているため、完全な履歴が必要です', storageStopped:'現在は履歴を記録していません。保存済みの記録は引き続き参照できます', storageLoadFailed:'履歴の依存関係を取得できません。再試行してください。',
   actionFailed:'操作を完了できませんでした',

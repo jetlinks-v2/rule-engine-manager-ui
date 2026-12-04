@@ -4,7 +4,8 @@ import { defineComponent, h, reactive } from 'vue'
 import { resolve } from 'node:path'
 import { createMetricLoader, createMetricRenderer, flush, walk, textContent, sourceRoot } from './helpers/metricRuntime.mjs'
 
-const load = createMetricLoader({ 'vue-i18n': { useI18n: () => ({ t: key => key }) } })
+const i18n = { useI18n: () => ({ t: key => key }) }
+const load = createMetricLoader({ 'vue-i18n': i18n })
 const Editable = load('components/Editable/InputEditable.vue').default
 const focusOutEvent = () => ({ relatedTarget: null, currentTarget: { contains: () => false, ownerDocument: { activeElement: null } } })
 const editableShell = root => walk(root, node => node.props.class?.split(' ').includes('input-editable'))[0]
@@ -28,6 +29,7 @@ test('图文选项只用于显式元数据，选中态保留图标和简短名�
   const control = defineComponent({ inheritAttrs:false, setup:(_, { attrs, slots }) => () => h('select-control', attrs,
     attrs.options?.flatMap(option => slots.option?.(option) || []) || []) })
   const Inline = createMetricLoader({
+    'vue-i18n': i18n,
     'ant-design-vue':{ Input:control, InputNumber:control, Select:control, DatePicker:control, TimePicker:control },
     [resolve(sourceRoot,'components/SelectOption/index.vue')]:{ default:Choice, __esModule:true },
   })('components/Editable/index.vue').default
@@ -63,7 +65,7 @@ test('共享句内编辑默认展示文本，键盘进入、提交、取消和�
   const control = defineComponent({ inheritAttrs: false, setup: (_props, { attrs, expose }) => {
     expose({ focus() {} }); return () => h('inline-control', attrs)
   } })
-  const Inline = createMetricLoader({ 'ant-design-vue': {
+  const Inline = createMetricLoader({ 'vue-i18n': i18n, 'ant-design-vue': {
     Input: control, InputNumber: control, Select: control,
     DatePicker: Object.assign(control, { RangePicker: control }),
     TimePicker: Object.assign(control, { RangePicker: control }),
@@ -102,7 +104,7 @@ test('共享句内编辑默认展示文本，键盘进入、提交、取消和�
 
 test('句内编辑可直接进入并聚焦输入，保持滚动位置且遵守禁用状态', async () => {
   const input = defineComponent({ inheritAttrs:false, setup:(_, { attrs }) => () => h('input', attrs) })
-  const Inline = createMetricLoader({ 'ant-design-vue':{ Input:input, InputNumber:input, Select:input, DatePicker:input, TimePicker:input } })('components/Editable/index.vue').default
+  const Inline = createMetricLoader({ 'vue-i18n': i18n, 'ant-design-vue':{ Input:input, InputNumber:input, Select:input, DatePicker:input, TimePicker:input } })('components/Editable/index.vue').default
   const { renderer, root } = createMetricRenderer()
   const props = reactive({ value:0, type:'number', componentProps:{ disabled:false } })
   const app = renderer.createApp(Inline, props)

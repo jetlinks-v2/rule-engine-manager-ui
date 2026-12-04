@@ -26,6 +26,9 @@ let discoverObjectTypes=async()=>[...moduleRegistry.getAllModules().values()].fl
 const componentStubs = {
   [resolve(sourceRoot,'components/Metric/overview/api.ts')]: {
     RECORD_RESOLUTION:60000,RECORD_WINDOWS:{'1h':3600000,'24h':86400000,'7d':604800000,'31d':2678400000},
+    queryRuntime:async()=>({readTime:1,complete:true,rows:[]}),
+    queryCurrent:async()=>({readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]}),
+    queryRecords:async()=>({readTime:1,complete:true,total:'0',groups:[]}),
     queryOverview:async()=>({readTime:1,data:[]}),searchOverviewObjects:async()=>[],searchOverviewTemplates:async()=>[],
   },
   [resolve(sourceRoot, 'components/Metric/source-picker/useMetricSourceAdapter.ts')]: {
