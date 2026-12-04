@@ -58,7 +58,7 @@
             <strong>—</strong><a-tag>{{ t(error || latestErrors[card.reference.configId] ? 'readFailed' : 'noAccess') }}</a-tag>
             <small v-if="latestErrors[card.reference.configId]">{{ latestErrors[card.reference.configId] }}</small>
           </div>
-          <MetricCardContent v-else :context="context" :configuration="card.config" :template="templates[card.reference.configId]" :output="card.output" :value="outputs[card.reference.configId]?.[card.reference.outputId]" :runtime="runtimes[card.reference.configId]" />
+          <MetricCardContent v-else :context="context" :configuration="card.config" :template="templates[card.reference.configId]" :output="card.output" :value="outputs[card.reference.configId]?.[card.reference.outputId]" :runtime="runtimes[card.reference.configId]" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])" />
         </button>
         <div v-if="templates[card.reference.configId] && !scopeDefinition(card.config)" class="metric-panel__secondary-outputs" :class="{ 'is-link': card.config.state === 'disabled' || !card.secondary.length }">
           <button v-for="secondary in card.config.state === 'disabled' ? [] : card.secondary" :key="secondary.reference.outputId" type="button" class="metric-panel__secondary" :class="{ 'is-score':secondary.output.metricKind === 'score' || secondary.output.options?.readAggregation?.semantic === 'score' }"
@@ -68,7 +68,7 @@
             aria-haspopup="dialog" @click="select(secondary.reference.configId, secondary.reference.outputId)">
             <span :title="metricOutputName(secondary.output, templates[card.reference.configId]) || t('unnamedOutput')">{{ metricOutputName(secondary.output, templates[card.reference.configId]) || t('unnamedOutput') }}</span>
             <span v-if="inaccessibleIds.includes(card.reference.configId) || error || latestErrors[card.reference.configId]">— <a-tag>{{ t(error || latestErrors[card.reference.configId] ? 'readFailed' : 'noAccess') }}</a-tag></span>
-            <MetricValueView v-else :value="outputs[card.reference.configId]?.[secondary.reference.outputId]" :template="templates[card.reference.configId]" :output="secondary.output" :unit="secondary.output.unit" :settings="card.settings" :disabled="card.config.state === 'disabled'" hide-quality inline />
+            <MetricValueView v-else :value="outputs[card.reference.configId]?.[secondary.reference.outputId]" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])" :template="templates[card.reference.configId]" :output="secondary.output" :unit="secondary.output.unit" :settings="card.settings" :disabled="card.config.state === 'disabled'" hide-quality inline />
           </button>
           <button v-if="card.config.state === 'disabled' || !card.secondary.length" type="button" class="metric-panel__details" :disabled="inaccessibleIds.includes(card.reference.configId) || !!error || !!latestErrors[card.reference.configId]" @click="select(card.reference.configId, card.reference.outputId)">{{ t(tracksStateIntervals(templates[card.reference.configId], card.reference.outputId) ? 'viewRecords' : 'viewTrend') }}<AIcon type="RightOutlined" /></button>
         </div>
@@ -119,6 +119,7 @@ import { ruleExpression, type TemplateRule } from './template/designer'
 import MetricScopeSummary from './collection/MetricScopeSummary.vue'
 import { useMetricScopeOverview } from './collection/useMetricScopeOverview'
 import MetricValueView from './MetricValue.vue'
+import { metricResultFacts } from './resultSummary'
 import { useMetricPanel } from './useMetricPanel'
 import { metricHistoryKey, useMetricTrends } from './useMetricTrends'
 import { metricRecordingOutputIds } from './outputStorage'

@@ -1,6 +1,6 @@
 <template>
   <section class="metric-storage-fields" :aria-label="t('historyRecording')">
-    <header v-if="!outputId"><b>{{ t('historyRecording') }}</b><small>{{ t('storageCount',{ stored:metricStoredOutputCount(template,modelValue || {}), total:template.outputs.length }) }}</small></header>
+    <header v-if="!outputId"><b>{{ t('historyRecording') }}</b><small>{{ t('storageCount',{ stored:metricStoredOutputCount(template,modelValue || {}), total:visibleOutputs.length }) }}</small></header>
     <a-alert v-if="error" type="warning" show-icon :message="t('storageLoadFailed')"><template #action><a-button type="link" size="small" @click="emit('retry')">{{ t('retry') }}</a-button></template></a-alert>
     <div class="metric-storage-fields__list" :aria-busy="loading">
       <section v-for="output in outputs" :key="output.metricId" class="metric-storage-fields__row">
@@ -18,11 +18,13 @@ import HistoryRecordingEditor from './template/HistoryRecordingEditor.vue'
 import { metricOutputName } from './presentation'
 import { metricOutputWithStorage, metricStorageOverride, metricStoredOutputCount } from './outputStorage'
 import { metricMessages } from './messages'
+import { metricVisibleOutputs } from './resultSummary'
 import type { MetricOutputStorage, MetricTemplate, MetricTemplateOutput } from './types'
 const props = defineProps<{ template:MetricTemplate; modelValue?:Record<string,MetricOutputStorage>|null; outputId?:string; constraints?:string[]; disabled?:boolean; loading?:boolean; error?:string }>()
 const emit = defineEmits<{ (event:'update:modelValue',value:Record<string,MetricOutputStorage>):void; (event:'retry'):void }>()
 const { t } = useI18n({ useScope:'local',messages:metricMessages })
-const outputs = computed(()=>props.outputId ? props.template.outputs.filter(output=>output.metricId === props.outputId) : props.template.outputs)
+const visibleOutputs = computed(() => metricVisibleOutputs(props.template))
+const outputs = computed(() => props.outputId ? visibleOutputs.value.filter(output => output.metricId === props.outputId) : visibleOutputs.value)
 function change(output:MetricTemplateOutput, patch:Partial<MetricTemplateOutput>) {
   if (props.disabled || props.loading || props.error) return
   emit('update:modelValue',{ ...props.modelValue,[output.metricId]:metricStorageOverride({ ...metricOutputWithStorage(output,props.modelValue?.[output.metricId]), ...patch }) })

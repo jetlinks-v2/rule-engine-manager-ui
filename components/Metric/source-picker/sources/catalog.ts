@@ -15,6 +15,7 @@ export interface SourceMethod {
   unit?:string
   preview?:{template:MetricTemplate;output:MetricTemplateOutput;value?:MetricValue}
   icon?:string
+  modelProperty?:boolean
   valueType?:Record<string,unknown>
   expands?:Record<string,unknown>
   capabilities:('current'|'history'|'subscribe')[]
@@ -42,7 +43,7 @@ export function mappingSourceKind(mapping?:MetricInputMapping):SourceKind|'unsup
 export function propertyMethod(item:MetricPropertyOption, event=false):SourceMethod {
   const kind = event ? 'event' : item.platform ? 'builtin' : 'property'
   const declaration = item.expands?.metricSource as {capabilities?:SourceMethod['capabilities']} | undefined
-  return {...item,key:`${kind}:${item.id}`,kind,capabilities:declaration?.capabilities || (event ? ['subscribe','history'] : item.platform ? ['current',...(item.history ? ['history' as const] : [])] : ['current','subscribe','history'])}
+  return {...item,key:`${kind}:${item.id}`,kind,modelProperty:!event,capabilities:declaration?.capabilities || (event ? ['subscribe','history'] : item.platform ? ['current',...(item.history ? ['history' as const] : [])] : ['current','subscribe','history'])}
 }
 
 /** 查询须显式声明对应事件且取值路径相同才合并；不同字段不能成为同一数据的读取方式。 */

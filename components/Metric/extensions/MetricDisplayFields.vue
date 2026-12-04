@@ -32,6 +32,7 @@ import { metricMessages } from '../messages'
 import { metricOutputName } from '../presentation'
 import { outputId } from '../service'
 import { summaryMetricOutputs } from './presentationSettings'
+import { metricVisibleOutputs } from '../resultSummary'
 import type { MetricPresentationProvider, MetricTemplate } from '../types'
 const props = withDefaults(defineProps<{ modelValue: Readonly<Record<string, unknown>>; defaults?: Readonly<Record<string, unknown>>; disabled?: boolean; provider?: MetricPresentationProvider; template?: MetricTemplate }>(), { defaults: () => ({}) })
 const emit = defineEmits<{ (event: 'update:modelValue', value: Record<string, unknown>): void; (event: 'failed'): void }>()
@@ -43,7 +44,7 @@ const showDecimals = computed(() => !props.template || props.template.outputs.so
 }))
 const decimals = computed(() => typeof props.modelValue.decimals === 'number' ? props.modelValue.decimals : undefined)
 const inherited = computed(() => typeof props.defaults.decimals === 'number' ? String(props.defaults.decimals) : t('automaticDisplay'))
-const outputOptions = computed(() => props.template?.outputs.map(output => ({ value:outputId(output), label:metricOutputName(output, props.template) || t('unnamedOutput'), icon:'ExportOutlined', description:[outputId(output), output.unit].filter(Boolean).join(' · ') })) || [])
+const outputOptions = computed(() => metricVisibleOutputs(props.template).map(output => ({ value:outputId(output), label:metricOutputName(output, props.template) || t('unnamedOutput'), icon:'ExportOutlined', description:[outputId(output), output.unit].filter(Boolean).join(' · ') })))
 const primaryOutput = computed(() => {
   const id = props.modelValue.primaryOutput ?? props.defaults.primaryOutput
   return outputOptions.value.find(output => output.value === id)?.value || outputOptions.value[0]?.value

@@ -55,7 +55,16 @@
           <a-tab-pane key="design" :tab="t('design')" :disabled="editing || simulating || updates.applying.value" />
           <a-tab-pane key="publication" :tab="t('release')" :disabled="editing || saving || simulating">
             <TemplatePublication :template="displayTemplate!" :entity="selected" :editable="editable" :pending="hasChanges || !!selected?.draft" :saving="saving" :updates="updates" @release="publish">
-            <a-dropdown v-if="editable && selected?.released" :trigger="['click']" :disabled="saving || updates.applying.value"><a-button type="text" size="small"><AIcon type="MoreOutlined" />{{ t('publicationMore') }}</a-button><template #overlay><a-menu><a-menu-item key="version" @click="newVersion"><AIcon type="BranchesOutlined" />{{ t('newVersion') }}</a-menu-item><a-menu-item key="availability" @click="setAvailable(!selected.available)"><AIcon :type="selected.available ? 'StopOutlined' : 'CheckCircleOutlined'" />{{ t(selected.available ? 'unavailableAction' : 'available') }}</a-menu-item></a-menu></template></a-dropdown>
+            <a-dropdown v-if="editable && selected?.released" :trigger="['click']" :disabled="saving || updates.applying.value">
+              <a-button type="text" size="small"><AIcon type="MoreOutlined" />{{ t('publicationMore') }}</a-button>
+              <template #overlay>
+                <a-menu>
+                  <a-menu-item key="version" @click="newVersion"><AIcon type="BranchesOutlined" />{{ t('newVersion') }}</a-menu-item>
+                  <a-menu-item key="availability" @click="setAvailable(!selected.available)"><AIcon :type="selected.available ? 'StopOutlined' : 'CheckCircleOutlined'" />{{ t(selected.available ? 'unavailableAction' : 'available') }}</a-menu-item>
+                  <a-menu-item key="deleteVersion" @click="requestDeleteVersion"><AIcon type="DeleteOutlined" />{{ t('deleteTemplateVersion') }}</a-menu-item>
+                </a-menu>
+              </template>
+            </a-dropdown>
             </TemplatePublication>
           </a-tab-pane>
         </a-tabs>
@@ -89,7 +98,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onMounted, provide, ref, toRef, watch } from 'vue'
-import { Modal } from 'ant-design-vue'
+import { Modal, notification } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import TemplateIdentity from './TemplateIdentity.vue'
 import TemplatePublication from './TemplatePublication.vue'
@@ -117,7 +126,9 @@ const props = withDefaults(defineProps<{ editable?: boolean; starters?: MetricTe
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
 const { discoveredStarters, startersLoading, starterError, loadStarters, categories, categoriesLoading, categoryError, loadCategories, calculators, calculatorError, loadCalculators, aggregations, aggregationError, loadAggregations, entities, selected, draft, mode, format, fullText, simulationText, keepExample,
   simulationResults, simulationResponse, error, simulationError, loading, saving, simulating, readOnly, hasChanges, load, open, close,
-  switchMode, switchFormat, save, release, newVersion, setAvailable, removeDraft, discardDraft, simulate, invalidateSimulation } = useMetricTemplates(toRef(props, 'editable'), undefined, t)
+  switchMode, switchFormat, save, release, newVersion, setAvailable, removeDraft, removePublishedVersion, discardDraft, simulate, invalidateSimulation } = useMetricTemplates(toRef(props, 'editable'), undefined, t, description => {
+    notification.error({ placement: 'topRight', style: { zIndex: 1040 }, message: '', description })
+  })
 provide(metricAggregationsKey,aggregations)
 const tab = ref('design')
 watch([()=>props.initialTemplateId,entities,loading],([id,items,busy])=>{
@@ -152,6 +163,20 @@ const locked = computed(() => readOnly.value || saving.value || updates.applying
 const canEditIdentity = computed(() => !locked.value && !editing.value && mode.value === 'form')
 const displayTemplate = computed(() => draft.value ? localizedTemplate(draft.value, String(locale.value)) : undefined)
 watch(tab, value => { if (value === 'publication') updates.load() })
+function requestDeleteVersion() {
+  const entity = selected.value
+  if (!entity?.released || !entity.id || locked.value || editing.value || simulating.value) return
+  const template = localizedTemplate(entity.template, String(locale.value))
+  Modal.confirm({
+    title: t('deleteTemplateVersion'),
+    content: t('confirmDeleteTemplateVersion', { name: template.name, version: template.version }),
+    okText: t('deleteTemplateVersion'), cancelText: t('cancel'), okButtonProps: { danger: true },
+    async onOk() {
+      if (locked.value || editing.value || simulating.value) return
+      if (await removePublishedVersion(entity.id)) tab.value = 'design'
+    },
+  })
+}
 async function publish() { if (updates.applying.value) return; await release(); if (selected.value?.released) await updates.load() }
 const formats = computed(() => [{ value:'yaml', label:'YAML', icon:'CodeOutlined', description:t('yamlFormatHint') }, { value:'json', label:'JSON', icon:'CodeOutlined', description:t('jsonFormatHint') }])
 const editorOptions = { minimap: { enabled: false }, wordWrap: 'on', automaticLayout: true }
