@@ -1,7 +1,7 @@
 <template>
   <div class="metric-template-manager">
     <header class="metric-template-manager__head">
-      <ConditionFilter v-if="entities.length" v-model="directory.terms.value" :fields="directory.fields.value" :common-fields="['name']" :placeholder="t('searchTemplates')" class="metric-template-manager__search" />
+      <ConditionFilter v-if="entities.length" v-model="directory.terms.value" :fields="directory.fields.value" :common-fields="['keyword']" :placeholder="t('searchTemplates')" class="metric-template-manager__search" />
       <a-space :size="8" class="metric-template-manager__main-actions">
         <a-button type="text" size="small" :aria-label="t('refresh')" :title="t('refresh')" :loading="loading || categoriesLoading || startersLoading" @click="refresh"><AIcon type="ReloadOutlined" /></a-button>
         <a-button v-if="editable" type="primary" @click="startCreating"><AIcon type="PlusOutlined" />{{ t('newTemplate') }}</a-button>
@@ -37,8 +37,9 @@
           <TemplateIdentity v-model:template="draft" :disabled="!canEditIdentity || updates.applying.value" :published="selected?.released" :revision="selected?.revision" :pending="!!selected?.draft" />
           <span v-if="reference" class="metric-template-manager__reference" :title="t('independentReference')"><AIcon :type="reference.builtin ? 'ExperimentOutlined' : 'CopyOutlined'" /><span>{{ t('referencedFrom', {name:referenceName,version:reference.version}) }}<template v-if="reference.revision"> · {{ t('referenceRevision', {revision:reference.revision}) }}</template></span></span>
           <span v-if="hasChanges" class="metric-template-manager__dirty" role="status">{{ t('unsavedChanges') }}</span>
+          <a-button v-if="applyTemplate && selected?.released && selected.available" type="primary" :disabled="hasChanges || editing || saving || simulating || updates.applying.value" @click="applyTemplate(selected.template)"><AIcon type="LinkOutlined" />{{ t('applyToObject') }}</a-button>
           <a-button v-if="editable && tab === 'design'" class="metric-template-manager__simulate" :loading="simulating" :disabled="editing || trial.invalid || saving || updates.applying.value" @click="runSimulation"><AIcon type="PlayCircleOutlined" />{{ t('simulate') }}</a-button>
-          <a-button v-if="!readOnly && (tab === 'design' || hasChanges)" :type="tab === 'design' ? 'primary' : 'default'" :loading="saving" :disabled="editing || simulating || updates.applying.value" @click="save">{{ t('save') }}</a-button>
+          <a-button v-if="!readOnly && (tab === 'design' || hasChanges)" :type="tab === 'design' && !(applyTemplate && selected?.released && selected.available) ? 'primary' : 'default'" :loading="saving" :disabled="editing || simulating || updates.applying.value" @click="save">{{ t('save') }}</a-button>
           <a-button type="text" class="metric-template-manager__close" :aria-label="t('close')" :title="t('close')" :disabled="saving || updates.applying.value" @click="requestClose"><AIcon type="CloseOutlined" /></a-button>
         </header>
         <a-alert v-if="error" type="error" show-icon :message="t('templateOperationFailed')" :description="error" />
@@ -54,7 +55,6 @@
           <a-tab-pane key="design" :tab="t('design')" :disabled="editing || simulating || updates.applying.value" />
           <a-tab-pane key="publication" :tab="t('release')" :disabled="editing || saving || simulating">
             <TemplatePublication :template="displayTemplate!" :entity="selected" :editable="editable" :pending="hasChanges || !!selected?.draft" :saving="saving" :updates="updates" @release="publish">
-            <a-button v-if="applyTemplate && selected?.released && selected.available" :disabled="saving || updates.applying.value" @click="applyTemplate(selected.template)"><AIcon type="LinkOutlined" />{{ t('applyToObject') }}</a-button>
             <a-dropdown v-if="editable && selected?.released" :trigger="['click']" :disabled="saving || updates.applying.value"><a-button type="text" size="small"><AIcon type="MoreOutlined" />{{ t('publicationMore') }}</a-button><template #overlay><a-menu><a-menu-item key="version" @click="newVersion"><AIcon type="BranchesOutlined" />{{ t('newVersion') }}</a-menu-item><a-menu-item key="availability" @click="setAvailable(!selected.available)"><AIcon :type="selected.available ? 'StopOutlined' : 'CheckCircleOutlined'" />{{ t(selected.available ? 'unavailableAction' : 'available') }}</a-menu-item></a-menu></template></a-dropdown>
             </TemplatePublication>
           </a-tab-pane>
@@ -113,13 +113,19 @@ import { metricAggregationsKey } from '../calculatorContext'
 import { useTemplateLeaveGuard } from './useTemplateLeaveGuard'
 import type { ConfigurationFormat } from './configurationText'
 import type { MetricContext, MetricSourcePicker, MetricTemplateEntity, MetricTemplateStarter, MetricTemplateReference } from '../types'
-const props = withDefaults(defineProps<{ editable?: boolean; starters?: MetricTemplateStarter[]; pickSource?:MetricSourcePicker; sourceContext?:MetricContext; applyTemplate?:(template:MetricTemplateReference)=>void }>(), { editable: false, starters: () => [] })
+const props = withDefaults(defineProps<{ editable?: boolean; starters?: MetricTemplateStarter[]; pickSource?:MetricSourcePicker; sourceContext?:MetricContext; applyTemplate?:(template:MetricTemplateReference)=>void; initialTemplateId?:string }>(), { editable: false, starters: () => [] })
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
 const { discoveredStarters, startersLoading, starterError, loadStarters, categories, categoriesLoading, categoryError, loadCategories, calculators, calculatorError, loadCalculators, aggregations, aggregationError, loadAggregations, entities, selected, draft, mode, format, fullText, simulationText, keepExample,
   simulationResults, simulationResponse, error, simulationError, loading, saving, simulating, readOnly, hasChanges, load, open, close,
   switchMode, switchFormat, save, release, newVersion, setAvailable, removeDraft, discardDraft, simulate, invalidateSimulation } = useMetricTemplates(toRef(props, 'editable'), undefined, t)
 provide(metricAggregationsKey,aggregations)
 const tab = ref('design')
+watch([()=>props.initialTemplateId,entities,loading],([id,items,busy])=>{
+  if(!id || busy || selected.value?.id===id)return
+  const entity=items.find(item=>item.id===id)
+  if(entity)requestOpen(entity)
+  else error.value=t('overviewTemplateMissing')
+})
 const editing = ref(false)
 const updates = useTemplateUpdates(selected, toRef(props, 'editable'))
 const trial = useTemplateSimulation({ template:draft, text:simulationText, format, results:simulationResults, response:simulationResponse, loading:simulating, invalidate:invalidateSimulation,
@@ -150,7 +156,7 @@ async function publish() { if (updates.applying.value) return; await release(); 
 const formats = computed(() => [{ value:'yaml', label:'YAML', icon:'CodeOutlined', description:t('yamlFormatHint') }, { value:'json', label:'JSON', icon:'CodeOutlined', description:t('jsonFormatHint') }])
 const editorOptions = { minimap: { enabled: false }, wordWrap: 'on', automaticLayout: true }
 const canLeave = useTemplateLeaveGuard(computed(() => hasChanges.value || editing.value), computed(() => saving.value || updates.applying.value), () => new Promise(resolve => {
-  Modal.confirm({ title: t('discardEdits'), okText: t('continue'), cancelText: t('cancel'),
+  Modal.confirm({ title: t('discardEdits'), okText: t('discardChanges'), cancelText: t('keepEditing'),
     onOk: () => resolve(true), onCancel: () => resolve(false), afterClose: () => resolve(false) })
 }))
 function startCreating() {

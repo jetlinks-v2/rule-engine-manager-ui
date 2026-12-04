@@ -44,7 +44,7 @@ export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWor
   function remembered(ownerType = readMemory().ownerType): MetricWorkspaceSelection | undefined {
     return ownerType ? { ownerType, ownerId: readMemory().ownerIds[ownerType] || '' } : undefined
   }
-  const selection = shallowRef<MetricWorkspaceSelection | undefined>(initial.value || remembered())
+  const selection = shallowRef<MetricWorkspaceSelection | undefined>(initial.value ? {...initial.value} : remembered())
   const dimension = computed(() => resources.value.dimensions.find(item => item.provider.ownerType === selection.value?.ownerType))
   const context = computed<MetricContext | undefined>(() => {
     const object = confirmed.value
@@ -73,6 +73,15 @@ export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWor
     persist(selection.value)
     changed(selection.value)
   }
+  function chooseOverview() {
+    confirmed.value = undefined; unavailable.value = false; selection.value = undefined
+    persist(undefined); changed(undefined)
+  }
+  function restoreSelection() {
+    if(initial.value || selection.value)return
+    const value=remembered()
+    if(value){selection.value=value;confirmed.value=undefined;changed(value)}
+  }
   function confirmObject(object?: MetricObjectSelection) {
     const provider = dimension.value?.provider
     if (!provider) return
@@ -91,7 +100,7 @@ export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWor
     if (value?.ownerType === selection.value?.ownerType && value?.ownerId === selection.value?.ownerId) return
     confirmed.value = undefined; unavailable.value = false; selection.value = value && { ...value }
   }, { flush: 'sync' })
-  watch(scopeKey, () => { discoveryLoading.value = true; confirmed.value = undefined; unavailable.value = false; selection.value = remembered(); changed(selection.value) }, { flush: 'sync' })
+  watch(scopeKey, () => { discoveryLoading.value = true; confirmed.value = undefined; unavailable.value = false; selection.value = initial.value ? {...initial.value} : remembered(); changed(selection.value) }, { flush: 'sync' })
   watch(() => JSON.stringify(selection.value), () => { confirmed.value = undefined }, { flush: 'sync' })
   watch(() => [selection.value?.ownerType, dimension.value?.provider, discoveryLoading.value] as const, ([type, next], previousValue) => {
     if (discoveryLoading.value || discoveryError.value) return
@@ -104,7 +113,6 @@ export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWor
       changed(undefined)
     }
   }, { flush: 'sync', immediate: true })
-  let firstLoad = true
   // 每个身份独立发现；目录未确认或已失效时卸载对象面板，不发送无来源的指标请求。
   watch([scopeKey, discoveryVersion], async (_value, _previous, onCleanup) => {
     let current = true
@@ -117,11 +125,6 @@ export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWor
       const types = await loadMetricObjectTypes()
       if (!current) return
       objectTypes.value = types
-      if (firstLoad && !selection.value) {
-        const first = resources.value.dimensions[0]?.provider.ownerType
-        if (first) selection.value = {ownerType:first,ownerId:''}
-      }
-      firstLoad = false
     } catch (cause) {
       if (current) discoveryError.value = errorText(cause)
     } finally {
@@ -130,5 +133,5 @@ export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWor
   }, {immediate:true,flush:'sync'})
   return { resources, selection, dimension, confirmed, context, discoveryLoading, discoveryError,
     reloadDimensions:() => { discoveryVersion.value++ },
-    unavailable: computed(() => !discoveryLoading.value && !discoveryError.value && (unavailable.value || !!selection.value && !dimension.value)), chooseDimension, confirmObject }
+    unavailable: computed(() => !discoveryLoading.value && !discoveryError.value && (unavailable.value || !!selection.value && !dimension.value)), chooseOverview, chooseDimension, confirmObject, restoreSelection }
 }

@@ -587,6 +587,7 @@ export interface MetricDimensionProvider {
   readScopes?: () => NonNullable<MetricContext['readScopes']>
   order?: number
   available?: () => boolean
+  /** actions 插槽放置工作区的收起入口，由 navigator 与自己的搜索行组合。 */
   navigator: Component<MetricNavigatorProps>
   /** 通过所属业务的授权批量查询补充可见引用名称；未返回的对象保留标识，不授予导航或读取权限。 */
   resolveObjects?: (ownerIds: string[]) => Promise<MetricObjectSelection[]>

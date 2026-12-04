@@ -42,6 +42,15 @@ test('快捷分类和搜索共享条件，保留其他字段；空分类与全�
   directory.clear(); assert.equal(directory.category.value,undefined)
 })
 
+test('用途搜索覆盖说明和输出名称，精确名称条件保持原有含义',()=>{
+  const template={name:'发生频率',inputDefinitions:[],parameterDefinitions:[],definitions:[],
+    outputs:[{metricId:'rate',label:'每小时告警次数'}],options:{description:'统计新的告警周期'}}
+  const groups=templateCatalog([{id:'frequency',released:true,template}],[],'zh','未分类')
+  assert.equal(filterTemplateCatalog(groups,[{column:'keyword',termType:'like',value:'%告警%'}])[0].items.length,1)
+  assert.equal(filterTemplateCatalog(groups,[{column:'keyword',termType:'like',value:'每小时'}])[0].items.length,1)
+  assert.deepEqual(filterTemplateCatalog(groups,[{column:'name',termType:'eq',value:'告警'}]),[])
+})
+
 test('字典改名、排序和删除后重新分组，保留模板编码与当前草稿', async () => {
   const scope = effectScope()
   let items = [{value:'energy',label:'Energy'},{value:'maintenance',label:'Maintenance'}]

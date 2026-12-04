@@ -1,8 +1,12 @@
 import { metricJapaneseMessages } from './ja'
+import { overviewMessages } from './overview/messages'
 
 export const metricMessages = {
   ja: metricJapaneseMessages,
   zh: {
+    templateSearchText:'名称或用途', discardChanges:'放弃修改', keepEditing:'继续编辑',
+    templateReferenceSamples:'参考样本', templateReferenceSamplesHint:'这些样本用于理解模板，不会用于当前绑定的业务试算。',
+    ...overviewMessages.zh,
     storageInheritTemplate:'继承模板 · {policy}', storageOverride:'当前配置覆盖', storageCount:'{stored} / {total} 个输出记录历史', storageIntervalSummary:'每 {seconds} 秒记录', storageChangeSummary:'变化超过 {value}{unit} 时记录', storageHistoryRequired:'已被其他指标用作历史来源，需要保留完整历史', storageStopped:'当前未记录历史；已有记录仍可查看', storageLoadFailed:'无法读取历史依赖，请重试',
     actionFailed:'操作未完成',
     featureMetric:'设为共享重点',unfeatureMetric:'取消共享重点',featuredMetric:'共享重点指标',dragMetric:'拖动调整同组指标顺序',adjustOrder:'调整顺序',moveUp:'上移',moveDown:'下移',
@@ -24,6 +28,15 @@ export const metricMessages = {
     structuredExpression:'结构化编辑',functionCatalogRetry:'函数目录读取失败，重试',
     executionRoundMissing:'该次结果未保留计算过程。', executionProcess:'计算过程', executionSelectRecord:'请选择一条计算记录', executionFollowLatest:'最新结果',
     issueReferenceNotice:'参考项', issueContinued:'已继续计算',
+    issueMemberCompleteness:"成员结果不完整：{valid}/{total} 个可用",
+    memberIssue_missingResult:"{count} 个成员没有所选指标的结果",
+    memberIssue_invalidResult:"{count} 个成员的计算结果无效",
+    memberIssue_expiredResult:"{count} 个成员的结果已过期",
+    memberIssue_futureResult:"{count} 个成员的结果晚于本次计算时间",
+    memberIssue_periodMismatch:"{count} 个成员的周期结果不完整或未对齐",
+    memberIssue_unsupportedValue:"{count} 个成员的值不支持所选比较或求和",
+    issueCheckMemberResults:"请检查成员是否启用了所选指标、是否被单独配置覆盖，以及结果是否保留。",
+    issueHistoricalCauseMissing:"当时未保留具体原因，可查看当前来源和服务日志",
     issueWaitForData:'请确认来源已开始提供数据，并检查是否绑定了正确的对象。', issueCheckFreshness:'请核对数据更新周期与本项计算要求的有效期、最大间隔。', issueNeedMoreSamples:'请继续接收记录，或核对计算窗口与最少记录数量。', issueCheckCalculation:'请查看上游计算及其输入，解决问题后会重新计算。', issueCheckUnits:'请核对来源单位与本项计算要求的单位。', issueCheckSourceValue:'请查看来源的值、类型和数据质量是否符合本项计算要求。',
     issueDetails:'输入数据问题', issueSource:'计算所需数据', issueMissing:'尚未收到数据', issueExpired:'数据未及时更新', issueUnavailable:'数据不符合计算要求', issueUnknown:'未取得可用值', issueNoResult:'未能计算', issuePartial:'数据不全', issueUnitMissing:'来源未声明单位', issueUnitConflict:'来源单位与计算要求不一致', issueCalculationFailed:'上游计算失败', issueEstimated:'使用了替代值', issueTimeMismatch:'来源时间不一致',
     issueRequired:'计算必需', issueOptional:'参考项，允许缺少', issueKind_property:'属性数据', issueKind_builtin:'平台内置数据', issueKind_metric:'已有指标', issueCheckBinding:'检查来源', issueNoDetails:'请在“来源与计算”中查看各步骤的输入取值。', issueTruncated:'另有 {count} 项问题，优先展示必需来源。', issueRepairHint:'请核对来源绑定、单位和有效期，再检查来源是否有新数据。',
@@ -245,6 +258,9 @@ export const metricMessages = {
     discardEdits: '离开后将放弃未保存的修改，是否继续？', continue: '继续', rangeStart: '开始时间', rangeEnd: '结束时间'
   },
   en: {
+    templateSearchText:'Name or purpose', discardChanges:'Discard changes', keepEditing:'Keep editing',
+    templateReferenceSamples:'Reference samples', templateReferenceSamplesHint:'These samples explain the template and are separate from the trial of your current bindings.',
+    ...overviewMessages.en,
     storageInheritTemplate:'Template default · {policy}', storageOverride:'Overridden in this configuration', storageCount:'{stored} / {total} outputs record history', storageIntervalSummary:'Record every {seconds} seconds', storageChangeSummary:'Record changes above {value}{unit}', storageHistoryRequired:'Another metric uses this history; complete history is required', storageStopped:'History recording is off; existing records remain available', storageLoadFailed:'Unable to read history dependencies. Try again.',
     actionFailed:'Could not complete the action',
     featureMetric:'Mark as a shared priority',unfeatureMetric:'Remove shared priority',featuredMetric:'Shared priority metric',dragMetric:'Drag to reorder metrics in this group',adjustOrder:'Reorder',moveUp:'Move up',moveDown:'Move down',
@@ -266,6 +282,15 @@ export const metricMessages = {
     structuredExpression:'Structured editor',functionCatalogRetry:'Function catalog unavailable. Retry',
     executionRoundMissing:'The calculation process was not retained for this result.', executionProcess:'Calculation', executionSelectRecord:'Select a calculation record', executionFollowLatest:'Latest result',
     issueReferenceNotice:'Reference', issueContinued:'Calculation continued',
+    issueMemberCompleteness:"Incomplete member results: {valid}/{total} usable",
+    memberIssue_missingResult:"{count} members have no result for the selected metric",
+    memberIssue_invalidResult:"{count} members have invalid calculation results",
+    memberIssue_expiredResult:"{count} member results have expired",
+    memberIssue_futureResult:"{count} member results are later than this calculation",
+    memberIssue_periodMismatch:"{count} members have incomplete or misaligned period results",
+    memberIssue_unsupportedValue:"{count} member values do not support the selected comparison or sum",
+    issueCheckMemberResults:"Check whether the selected metric is enabled for these members, overridden by an individual configuration, and retained.",
+    issueHistoricalCauseMissing:"The detailed cause was not retained. Check the current source and service logs",
     issueWaitForData:'Check that the source is providing data and is bound to the correct object.', issueCheckFreshness:'Check the update interval against the required freshness and maximum gap.', issueNeedMoreSamples:'Collect more records or check the window and minimum sample count.', issueCheckCalculation:'Check the upstream calculation and its inputs. Calculation resumes after the issue is resolved.', issueCheckUnits:'Check the source unit against the unit required by this calculation.', issueCheckSourceValue:'Check the source value, type and quality against this calculation requirements.',
     issueDetails:'Input data issues', issueSource:'Data required for calculation', issueMissing:'No data received yet', issueExpired:'Data not updated in time', issueUnavailable:'Data does not meet calculation requirements', issueUnknown:'No usable value returned', issueNoResult:'Not calculated', issuePartial:'Incomplete data', issueUnitMissing:'Source unit not declared', issueUnitConflict:'Source unit differs from the required unit', issueCalculationFailed:'Upstream calculation failed', issueEstimated:'Using a substitute value', issueTimeMismatch:'Source times differ',
     issueRequired:'Required for calculation', issueOptional:'Optional reference', issueKind_property:'Property', issueKind_builtin:'Built-in data', issueKind_metric:'Existing metric', issueCheckBinding:'Check binding', issueNoDetails:'View the input values for each step under Sources and calculation.', issueTruncated:'{count} more issues. Required sources are shown first.', issueRepairHint:'Check source bindings, units and freshness, then check for new source data.',

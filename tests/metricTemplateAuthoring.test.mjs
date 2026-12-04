@@ -105,3 +105,46 @@ test('多语言投影按编码与字段定位，保留类型、颜色与原始�
   spec.inputDefinitions[0].valueType.elements.reverse()
   assert.deepEqual(spec,original)
 })
+
+test('完整配置更新输入及参考样本后，图形和保存使用新样本，不套用旧来源身份',async()=>{
+  let stored
+  const scope=effectScope()
+  try {
+    const model=scope.run(()=>useMetricTemplates(ref(true),{
+      queryTemplates:async()=>({data:[]}),
+      saveTemplate:async spec=>(stored={id:'new',template:clone(spec),released:false,editRevision:1}),
+    }))
+    const spec=template()
+    model.open(undefined,{id:spec.id,name:spec.name,template:spec,simulation:facts(spec)})
+    model.switchMode('full')
+    const imported=clone(spec)
+    imported.inputDefinitions=[{id:'summary',name:'状态摘要',valueType:{type:'object',properties:[]}}]
+    imported.options={authoring:{example:{sources:[['summary']],parameters:{},samples:[{source:0,value:{count:0},eventTime:2000}]}}}
+    model.fullText.value=encodeConfiguration(imported,model.format.value)
+    model.switchMode('form')
+    assert.equal(model.error.value,'')
+    assert.equal(model.keepExample.value,true)
+    const restored=configurationObject(model.simulationText.value,model.format.value)
+    assert.deepEqual(Object.keys(restored.configuration.inputMappings),['summary'])
+    assert.deepEqual(restored.samples.map(sample=>sample.value),[{count:0}])
+    await model.save()
+    assert.deepEqual(stored.template.options.authoring.example,imported.options.authoring.example)
+  } finally {scope.stop()}
+})
+
+test('保存后使用服务端返回的参考快照，省略的空字段不会造成永久未保存状态',async()=>{
+  const scope=effectScope()
+  try {
+    const model=scope.run(()=>useMetricTemplates(ref(true),{
+      queryTemplates:async()=>({data:[]}),
+      saveTemplate:async spec=>({id:'new',template:JSON.parse(JSON.stringify(spec,(_key,value)=>value===null?undefined:value)),released:false,editRevision:1}),
+    }))
+    const spec=template(),simulation=facts(spec)
+    simulation.samples[1].value.missing=null
+    model.open(undefined,{id:spec.id,name:spec.name,template:spec,simulation})
+    await model.save()
+    assert.equal(model.error.value,'')
+    assert.equal(model.hasChanges.value,false)
+    assert.equal('missing' in configurationObject(model.simulationText.value,model.format.value).samples[1].value,false)
+  } finally {scope.stop()}
+})

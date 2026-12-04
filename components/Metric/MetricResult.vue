@@ -20,10 +20,10 @@
       <template v-if="provider?.detail && context && configuration && template && output">
       <MetricExtension :content="provider.detail"
         :content-props="{ context, configuration, template, output, value: processValue, settings, values, loading, error }" @failed="extensionFailed = true">
-        <template #fallback><component :is="intervals ? MetricStateHistory : MetricTrend" :key="historyScope" v-bind="intervals ? {} : { output,stateOutput,unit:output.unit,sampleInterval,selectedValue:pinned ? processValue : undefined }" integrated :reset-selection="selectionReset" :values="values" :current="current" :labels="labels" :bounds="bounds" :limited="limited" :unavailable="!!error || loading" @select="selectHistory" /></template>
+        <template #fallback><component :is="intervals ? MetricStateHistory : MetricTrend" :key="historyScope" v-bind="intervals ? {} : { template,output,stateOutput,unit:output.unit,sampleInterval,selectedValue:pinned ? processValue : undefined }" integrated :reset-selection="selectionReset" :values="values" :current="current" :labels="labels" :bounds="bounds" :limited="limited" :unavailable="!!error || loading" @select="selectHistory" /></template>
       </MetricExtension>
       </template>
-      <component :is="intervals ? MetricStateHistory : MetricTrend" v-else :key="historyScope" v-bind="intervals ? {} : { output,stateOutput,unit:output?.unit,sampleInterval,selectedValue:pinned ? processValue : undefined }" integrated :reset-selection="selectionReset" :values="values" :current="current" :bounds="bounds" :limited="limited" :labels="labels" :unavailable="!!error || loading" @select="selectHistory"></component>
+      <component :is="intervals ? MetricStateHistory : MetricTrend" v-else :key="historyScope" v-bind="intervals ? {} : { template,output,stateOutput,unit:output?.unit,sampleInterval,selectedValue:pinned ? processValue : undefined }" integrated :reset-selection="selectionReset" :values="values" :current="current" :bounds="bounds" :limited="limited" :labels="labels" :unavailable="!!error || loading" @select="selectHistory"></component>
       </template>
       </a-spin>
       </MetricHistoryView>

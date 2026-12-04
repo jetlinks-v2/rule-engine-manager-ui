@@ -2,9 +2,10 @@
   <details v-if="!disabled && (diagnostics.total || abnormal)" class="metric-source-issues" :class="{'is-reference':optionalOnly && !abnormal}" :open="abnormal || !optionalOnly">
     <summary><AIcon :type="optionalOnly && !abnormal ? 'InfoCircleOutlined' : 'ExclamationCircleOutlined'" />{{ t(optionalOnly && !abnormal ? 'issueReferenceNotice' : 'issueDetails') }}<small v-if="diagnostics.total > 1">{{ diagnostics.total }}</small><span v-if="diagnostics.issues[0]" class="metric-source-issues__name">{{ metricIssueName(diagnostics.issues[0],template,t,value?.metricId) }}<template v-if="optionalOnly && !abnormal">：{{ metricIssueReason(diagnostics.issues[0].reason,t) }}</template></span><small v-if="optionalOnly && !abnormal">{{ t('issueContinued') }}</small></summary>
     <ul v-if="diagnostics.issues.length"><li v-for="(issue,index) in diagnostics.issues" :key="`${issue.inputId}:${index}`">
-      <div><strong>{{ metricIssueName(issue,template,t,value?.metricId) }}</strong><span>{{ metricIssueReason(issue.reason,t) }}</span></div>
+      <div><strong>{{ metricIssueName(issue,template,t,value?.metricId) }}</strong><span>{{ metricIssueExplanation(issue,t) }}</span></div>
       <small>{{ t(issue.required ? 'issueRequired' : 'issueOptional') }}<template v-if="mapping(issue)"> · {{ t(`issueKind_${mapping(issue)!.kind}`) }}</template><template v-if="issue.eventTime"> · {{ t('sourceTime') }} {{ time(issue.eventTime) }}</template></small>
-      <p v-if="metricIssueNextStep(issue.reason,t)">{{ metricIssueNextStep(issue.reason,t) }}</p>
+      <p v-if="issue.memberIssueCounts?.missingResult">{{ t('issueCheckMemberResults') }}</p>
+      <p v-else-if="!issue.memberIssueCounts && metricIssueNextStep(issue.reason,t)">{{ metricIssueNextStep(issue.reason,t) }}</p>
       <a-button v-if="editable && inputId(issue)" type="link" size="small" @click="emit('editSource',inputId(issue)!)">{{ t('issueCheckBinding') }}<AIcon type="RightOutlined" /></a-button>
     </li></ul>
     <p v-else>{{ t('issueNoDetails') }}</p>
@@ -16,7 +17,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { metricMessages } from './messages'
 import { metricState } from './presentation'
-import { metricInputDiagnostics, metricIssueInputId, metricIssueName, metricIssueReason, metricIssueNextStep, type MetricInputIssue } from './sourceDiagnostics'
+import { metricInputDiagnostics, metricIssueInputId, metricIssueName, metricIssueReason, metricIssueExplanation, metricIssueNextStep, type MetricInputIssue } from './sourceDiagnostics'
 import type { MetricConfig, MetricTemplate, MetricValue } from './types'
 const props=defineProps<{value?:MetricValue;template?:MetricTemplate;configuration?:MetricConfig;editable?:boolean;disabled?:boolean}>()
 const emit=defineEmits<{(event:'editSource',inputId:string):void}>()

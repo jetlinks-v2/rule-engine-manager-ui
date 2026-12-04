@@ -1,5 +1,10 @@
+import { overviewMessages } from './overview/messages'
 export const metricJapaneseMessages = {
   searchObjects:'オブジェクト名を検索', objectSelectionFailed:'選択したオブジェクトを確認できません。再試行してください',
+  templateSearchText:'名前または用途', discardChanges:'変更を破棄', keepEditing:'編集を続ける',
+  templateReferenceSamples:'参考サンプル', templateReferenceSamplesHint:'テンプレートを理解するためのサンプルです。現在のデータソースを使った試算には使用しません。',
+
+  ...overviewMessages.ja,
   storageInheritTemplate:'テンプレートの既定値 · {policy}', storageOverride:'この設定で上書き', storageCount:'{total} 個の出力のうち {stored} 個が履歴を記録', storageIntervalSummary:'{seconds} 秒ごとに記録', storageChangeSummary:'{value}{unit} を超える変化を記録', storageHistoryRequired:'他の指標が履歴を参照しているため、完全な履歴が必要です', storageStopped:'現在は履歴を記録していません。保存済みの記録は引き続き参照できます', storageLoadFailed:'履歴の依存関係を取得できません。再試行してください。',
   actionFailed:'操作を完了できませんでした',
   featureMetric:'共有の優先指標に設定',
@@ -77,6 +82,15 @@ export const metricJapaneseMessages = {
   issueNeedMoreSamples:'記録の到着を待つか、計算ウィンドウと必要な最小件数を確認してください。',
   issueCheckCalculation:'上流の計算とその入力を確認してください。問題が解消すると計算が再開されます。',
   issueCheckUnits:'ソースの単位が、この計算で必要な単位と一致するか確認してください。',
+  issueMemberCompleteness:"メンバー結果が不完全です：{valid}/{total} 件が利用可能",
+  memberIssue_missingResult:"{count} 件に選択した指標の結果がありません",
+  memberIssue_invalidResult:"{count} 件の計算結果が無効です",
+  memberIssue_expiredResult:"{count} 件の結果が期限切れです",
+  memberIssue_futureResult:"{count} 件の結果が今回の計算時刻より後です",
+  memberIssue_periodMismatch:"{count} 件の期間結果が不完全か一致していません",
+  memberIssue_unsupportedValue:"{count} 件の値は選択した比較または合計に対応していません",
+  issueCheckMemberResults:"対象で指標が有効か、個別設定で上書きされていないか、結果が保存されているか確認してください。",
+  issueHistoricalCauseMissing:"当時の詳細な原因は保存されていません。現在のソースとサービスログを確認してください",
   issueCheckSourceValue:'ソースの値、型、データ品質が、この計算の要件を満たすか確認してください。',
   issueDetails:'入力データの問題',
   issueSource:'計算に必要なデータ',
