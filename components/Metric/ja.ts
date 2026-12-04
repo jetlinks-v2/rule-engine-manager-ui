@@ -1,5 +1,6 @@
 import { overviewMessages } from './overview/messages'
 export const metricJapaneseMessages = {
+  searchObjects:'オブジェクト名を検索', objectSelectionFailed:'選択したオブジェクトを確認できません。再試行してください',
   templateSearchText:'名前または用途', discardChanges:'変更を破棄', keepEditing:'編集を続ける',
   templateReferenceSamples:'参考サンプル', templateReferenceSamplesHint:'テンプレートを理解するためのサンプルです。現在のデータソースを使った試算には使用しません。',
 

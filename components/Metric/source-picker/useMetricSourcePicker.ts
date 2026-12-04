@@ -244,6 +244,9 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     const kind = mappingSourceKind(mapping)
     const found = provider && (kind === 'businessEvent' || kind === 'businessQuery') ? values.find(item=>item.capability?.reference.provider === provider.provider
       && item.capability.reference.sourceType === provider.sourceType && item.capability.reference.configuration.commandId === provider.configuration.commandId
+      && item.capability.reference.configuration.providerId === provider.configuration.providerId
+      && item.capability.reference.configuration.commandService === provider.configuration.commandService
+      && item.capability.reference.configuration.property === provider.configuration.property
       && (item.valuePath || '$') === (provider.configuration.valuePath || '$')) : values.find(item=>item.kind === kind && (kind === 'businessEvent' ? item.id === provider?.sourceType
       : kind === 'businessQuery' ? item.id === mapping.id && item.service === provider?.configuration.commandService
       : item.id === mapping.id && (kind !== 'metric' || item.key === `metric:${mapping.configId}:${mapping.id}`)))

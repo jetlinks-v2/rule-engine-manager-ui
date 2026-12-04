@@ -1,5 +1,8 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { useMetricResources } from '../extensions/useMetricResources'
+import { objectDimension } from '../extensions/objectDimensions'
+import type { RegisteredMetricDimension } from '../extensions/registry'
+import type { MetricObjectType } from '../readApi'
 import { loadMetricObjectTypes } from '../api'
 import { errorText } from '../service'
 import type { MetricContext, MetricObjectSelection, MetricWorkspaceSelection } from '../types'
@@ -10,11 +13,21 @@ const memoryKey = (scope: string) => `metric-workspace:${scope}`
 /** Scope memory contains only IDs. A navigator must confirm every object in its current authorized query. */
 export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWorkspaceSelection | undefined>, editable: Ref<boolean>, changed: (selection: MetricWorkspaceSelection | undefined) => void, memory?: Memory) {
   const installed = useMetricResources()
-  const supportedTypes = shallowRef<Set<string>>()
+  const objectTypes = shallowRef<MetricObjectType[]>()
+  const defaults = new Map<string,RegisteredMetricDimension>()
   const discoveryLoading = ref(true)
   const discoveryError = ref('')
   const discoveryVersion = ref(0)
-  const resources = computed(() => ({ ...installed.value, dimensions:installed.value.dimensions.filter(item => supportedTypes.value?.has(item.provider.ownerType)) }))
+  const resources = computed(() => {
+    const types=objectTypes.value || [], supported=new Set(types.map(type=>type.id))
+    const dimensions=installed.value.dimensions.filter(item=>supported.has(item.provider.ownerType))
+    for(const type of [...types].sort((a,b)=>Number(Boolean(b.metricSource?.root))-Number(Boolean(a.metricSource?.root)) || a.id.localeCompare(b.id))){
+      if(installed.value.declaredDimensions.includes(type.id) || type.expands?.catalogVisible === false)continue
+      if(!defaults.has(type.id))defaults.set(type.id,objectDimension(type.id,()=>objectTypes.value?.find(value=>value.id===type.id)))
+      dimensions.push(defaults.get(type.id)!)
+    }
+    return {...installed.value,dimensions}
+  })
   const confirmed = shallowRef<MetricObjectSelection>()
   const unavailable = ref(false)
   function readMemory(): { ownerType?: string; ownerIds: Record<string, string> } {
@@ -107,11 +120,11 @@ export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWor
     discoveryLoading.value = true
     discoveryError.value = ''
     confirmed.value = undefined
-    supportedTypes.value = undefined
+    objectTypes.value = undefined
     try {
       const types = await loadMetricObjectTypes()
       if (!current) return
-      supportedTypes.value = new Set(types.map(type => type.id))
+      objectTypes.value = types
     } catch (cause) {
       if (current) discoveryError.value = errorText(cause)
     } finally {

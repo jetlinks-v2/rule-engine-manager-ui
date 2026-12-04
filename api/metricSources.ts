@@ -54,7 +54,11 @@ async function objectMetadata(type:string, id:string) {
   return response.result
 }
 function sourceProperties(metadata:unknown):MetricPropertyOption[] {
-  return metricProperties(parseMetadata(metadata).properties).map(property => {
+  return metricProperties(parseMetadata(metadata).properties).filter(property => {
+    // 有显式读取命令的数据项沿能力引用选择，避免旁路读取底层缓存包装。
+    const access = property.expands?.dataAccess as {current?:unknown} | undefined
+    return typeof access?.current !== 'string'
+  }).map(property => {
     const source = property.expands?.metricSource as {platform?:boolean;history?:boolean;icon?:string;group?:string} | undefined
     return source ? {...property,...source} : property
   })
