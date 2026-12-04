@@ -28,6 +28,7 @@ onMounted(() => { if (canViewConfigurations.value) void loadMore() })
 <template>
   <section class="metric-catalog-source">
     <p class="metric-catalog-source__hint">{{ t('hint', { rules: t('rules') }) }}</p>
+    <p class="metric-catalog-source__hint">{{ t('resultHint') }}</p>
     <div v-if="canViewConfigurations" class="metric-catalog-source__references">
       <div class="metric-catalog-source__heading">{{ t('configurations') }}</div>
       <ul class="metric-catalog-source__configurations">
