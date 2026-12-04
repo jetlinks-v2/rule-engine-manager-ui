@@ -154,7 +154,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       if (selected.value?.released && (result.id !== selected.value.template.id || result.version !== selected.value.template.version)) {
         throw new Error(t('publishedTemplateIdentityLocked'))
       }
-      return withAuthoring(result)
+      return result
     }
     return withAuthoring(copy(draft.value))
   }
@@ -182,7 +182,13 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   function switchMode(next: 'form' | 'full') {
     if (next === mode.value) return
     try {
+      const previousExample = configurationSnapshot(templateAuthoring(draft.value!).example)
       draft.value = prepared()
+      if (next === 'form' && previousExample !== configurationSnapshot(templateAuthoring(draft.value).example)) {
+        const example = templateAuthoring(draft.value).example
+        keepExample.value = !!example
+        simulationText.value = encodeConfiguration(exampleFacts(draft.value, example), format.value)
+      }
       fullText.value = encodeConfiguration(draft.value, format.value)
       mode.value = next
       error.value = ''
@@ -200,6 +206,11 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       error.value = ''
     } catch (cause) { error.value = errorText(cause) }
   }
+  function restoreSavedExample(template:MetricTemplate) {
+    const example = templateAuthoring(template).example
+    keepExample.value = !!example
+    if (example) simulationText.value = encodeConfiguration(exampleFacts(template, example), format.value)
+  }
   async function save(): Promise<MetricTemplateEntity | undefined> {
     if (readOnly.value || saving.value) return
     saving.value = true
@@ -208,6 +219,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       const entity = await api.saveTemplate(prepared(), selected.value?.editRevision)
       selected.value = entity
       draft.value = copy(entity.draft || entity.template)
+      restoreSavedExample(draft.value)
       fullText.value = encodeConfiguration(draft.value, format.value)
       savedText.value = configurationSnapshot(draft.value)
       await load()
@@ -224,6 +236,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       const published = await api.releaseTemplate(entity.id, entity.editRevision)
       selected.value = published || { ...entity, released: true, draft: null }
       draft.value = copy(selected.value.template)
+      restoreSavedExample(draft.value)
       fullText.value = encodeConfiguration(draft.value, format.value)
       savedText.value = configurationSnapshot(draft.value)
       await load()

@@ -14,6 +14,25 @@ const load=createMetricLoader({
 const {moduleRegistry}=load('utils/module-registry.ts')
 const {useMetricWorkspace}=load('components/Metric/workspace/useMetricWorkspace.ts')
 const dimension=ownerType=>({ownerType,label:ownerType,navigator:{render(){}},useSourcePicker:()=>({pickSource:async()=>undefined})})
+test('无对象链接恢复上次类型与对象，主动选择概览后下次仍进入概览',async()=>{
+  discover=async()=>[{id:'space'},{id:'device'}]
+  moduleRegistry.clear();moduleRegistry.register('business',{metricDimensions:{device:dimension('device')}})
+  const values=new Map([['metric-workspace:user-a',JSON.stringify({ownerType:'device',ownerIds:{device:'remembered'}})]])
+  const scope=effectScope()
+  const view=scope.run(()=>useMetricWorkspace(ref('user-a'),ref(undefined),ref(true),()=>{}, {getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)}))
+  try{
+    await flush();assert.deepEqual(view.selection.value,{ownerType:'device',ownerId:'remembered'})
+    assert.equal(view.context.value,undefined)
+    view.chooseDimension('device');assert.deepEqual(view.selection.value,{ownerType:'device',ownerId:'remembered'})
+    view.chooseOverview();assert.equal(view.selection.value,undefined)
+    const reopened=effectScope()
+    try{
+      const restored=reopened.run(()=>useMetricWorkspace(ref('user-a'),ref(undefined),ref(true),()=>{}, {getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)}))
+      await flush();assert.equal(restored.selection.value,undefined)
+    }finally{reopened.stop()}
+    view.chooseDimension('device');assert.equal(view.selection.value.ownerId,'remembered')
+  }finally{scope.stop()}
+})
 function fixture(selection, identity=ref('user-a')) {
   moduleRegistry.clear();moduleRegistry.register('business',{metricDimensions:{space:dimension('space'),device:dimension('device')}})
   const scope=effectScope(),changes=[]
@@ -51,11 +70,12 @@ test('成功空目录与发现失败分开，失败可重试且不会回退前�
   }finally{scope.stop()}
 })
 
-test('首次仅预选已发现类型，身份切换和卸载后迟到目录不能恢复旧能力',async()=>{
+test('首次保留概览，身份切换和卸载后迟到目录不能恢复旧能力',async()=>{
   discover=async()=>[{id:'device'},{id:'serverOnly'}]
   const {scope,view,identity}=fixture()
   try{
-    await flush();assert.deepEqual(view.selection.value,{ownerType:'device',ownerId:''})
+    await flush();assert.equal(view.selection.value,undefined)
+    view.chooseDimension('device')
     view.confirmObject({ownerId:'D1',label:'设备'});assert.ok(view.context.value)
     const old=pending(),latest=pending();discover=()=>old.promise;view.reloadDimensions()
     discover=()=>latest.promise;identity.value='user-b'

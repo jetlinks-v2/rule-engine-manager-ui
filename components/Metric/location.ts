@@ -1,5 +1,18 @@
 import type { LocationQuery, LocationQueryRaw } from 'vue-router'
 import type { MetricContext, MetricReference, MetricWorkspaceSelection } from './types'
+import type {OverviewQuery} from './overview/api'
+
+export function metricOverviewFromQuery(query:LocationQuery):OverviewQuery {
+  return {window:['1h','24h','7d','31d'].includes(String(query.metricWindow))?query.metricWindow as OverviewQuery['window']:'24h',
+    phase:query.metricPhase==='computation'?'computation':'evaluation',
+    keyword:typeof query.metricSearch==='string'?query.metricSearch.slice(0,256):'',
+    ownerType:typeof query.metricOverviewType==='string'?query.metricOverviewType:''}
+}
+export function metricOverviewQuery(query:LocationQuery,value:OverviewQuery):LocationQueryRaw {
+  return {...query,metricOverview:undefined,metricWindow:value.window==='24h'?undefined:value.window,
+    metricPhase:value.phase==='evaluation'?undefined:value.phase,
+    metricSearch:value.keyword || undefined,metricOverviewType:value.ownerType || undefined}
+}
 
 /** 返回时同时恢复业务对象、所在视图及具体指标，避免页面重建后落到首项。 */
 export function metricReturnQuery(query: LocationQueryRaw, context: MetricContext, reference: MetricReference): LocationQueryRaw {

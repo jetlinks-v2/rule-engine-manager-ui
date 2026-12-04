@@ -1,5 +1,5 @@
 <template>
-  <MetricTemplateManager :editable="editable" :starters="starters" :pick-source="source?.pickSource" :source-context="sourceContext" :apply-template="applyTemplate" />
+  <MetricTemplateManager :initial-template-id="initialTemplateId" :editable="editable" :starters="starters" :pick-source="source?.pickSource" :source-context="sourceContext" :apply-template="applyTemplate" />
   <component v-if="source?.host" :is="source.host" />
 </template>
 
@@ -12,6 +12,7 @@ import { collectMetricResources } from '../../components/Metric/extensions/regis
 import { moduleRegistry } from '@jetlinks-web-core/utils/module-registry'
 import { useAuthStore } from '@jetlinks-web-core/store'
 import { useProjectRouter } from '@jetlinks-web-core/hooks'
+import { useRoute } from 'vue-router'
 
 
 const auth = useAuthStore()
@@ -21,6 +22,8 @@ const sourceContext = ref<MetricContext>({ownerType:provider?.ownerType || '',ow
 const source = provider ? (provider.useSourcePicker || useMetricSourceAdapter)(sourceContext) : undefined
 const starters = [...moduleRegistry.getAllModules().values()].flatMap(module => Object.values(module.metricTemplateStarters || {}).flatMap(load => typeof load === 'function' ? load() : []))
 const router = useProjectRouter()
+const route=useRoute()
+const initialTemplateId=computed(()=>typeof route.query.metricTemplateId==='string'?route.query.metricTemplateId:undefined)
 function applyTemplate(template:{id:string;version:string}) {
   void router.push({path:'/rule-engine/metrics',query:{metricApplyTemplate:template.id,metricApplyVersion:template.version}})
 }

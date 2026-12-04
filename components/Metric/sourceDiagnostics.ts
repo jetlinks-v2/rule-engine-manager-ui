@@ -1,6 +1,6 @@
 import type { MetricTemplate, MetricTemplateInput, MetricValue } from './types'
 
-export interface MetricInputIssue { inputId:string; reason:string; required:boolean; participated:boolean; eventTime?:number }
+export interface MetricInputIssue { inputId:string; reason:string; required:boolean; participated:boolean; eventTime?:number; expectedMembers?:number;validMembers?:number;memberIssueCounts?:Record<string,number> }
 const reasonKeys:Record<string,string> = {
   requiredInputMissing:'issueMissing', optionalInputMissing:'issueMissing', inputExpired:'issueExpired',
   inputInvalid:'issueUnavailable', inputUnitMissing:'issueUnitMissing', inputUnitConflict:'issueUnitConflict',
@@ -39,6 +39,18 @@ export function metricIssueName(issue:MetricInputIssue, template:MetricTemplate 
 }
 export function metricIssueReason(reason:string, t:(key:string)=>string) { return t(reasonKeys[reason] || 'issueUnknown') }
 
+/** 只解释本轮来源已提供的成员事实，不查询当前状态回填历史。 */
+export function metricIssueExplanation(issue:MetricInputIssue,t:(key:string,values?:Record<string,number>)=>string) {
+  const {expectedMembers:total,validMembers:valid}=issue
+  if(typeof total!=='number' || typeof valid!=='number' || !Number.isFinite(total) || !Number.isFinite(valid))return metricIssueReason(issue.reason,t)
+  const summary=t('issueMemberCompleteness',{valid,total})
+  const details=['missingResult','invalidResult','expiredResult','futureResult','periodMismatch','unsupportedValue'].flatMap(reason=>{
+    const count=issue.memberIssueCounts?.[reason]
+    return typeof count==='number' && Number.isFinite(count) && count>0?[t('memberIssue_'+reason,{count})]:[]
+  })
+  return details.length?summary+' · '+details.join('；'):summary
+}
+
 /** Explain only the supplied reason; a generic invalid input does not prove a read failure or an offline device. */
 export function metricIssueNextStep(reason:string, t:(key:string)=>string) {
   const key = reason === 'requiredInputMissing' || reason === 'optionalInputMissing' ? 'issueWaitForData'
@@ -51,5 +63,5 @@ export function metricIssueNextStep(reason:string, t:(key:string)=>string) {
 }
 export function metricIssueCaption(value:MetricValue | undefined, template:MetricTemplate | undefined, t:(key:string)=>string) {
   const issue = metricInputDiagnostics(value).issues[0]
-  return issue ? `${metricIssueName(issue,template,t,value?.metricId)}：${metricIssueReason(issue.reason,t)}` : undefined
+  return issue ? `${metricIssueName(issue,template,t,value?.metricId)}：${metricIssueExplanation(issue,t)}` : undefined
 }

@@ -1,245 +1,145 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { computed, ref } from 'vue'
-import { createMetricLoader, createMetricRenderer, flush } from './helpers/metricRuntime.mjs'
+import {resolve} from 'node:path'
+import {effectScope,ref} from 'vue'
+import {createMetricLoader,flush,sourceRoot} from './helpers/metricRuntime.mjs'
 
-const load = createMetricLoader({ './api': { metricApi: {} } })
-const { useMetricTrends } = load('components/Metric/useMetricTrends.ts')
-const { useMetricResult } = load('components/Metric/useMetricResult.ts')
-const { metricBooleanPoints, metricChartPoints, metricHistoryKind, metricSparkline, metricSparklinePoint } = load('components/Metric/presentation.ts')
-
-test('缩略图不放大浮点尾差，仍保留真实小幅变化与原始读数',()=>{
-  const points=[[100,96.58053333333334],[200,null],[300,96.58053333333336]]
-  const plot=metricSparkline(points,[100,300])
-  assert.deepEqual(plot.points.map(point=>point[1]),[28,28])
-  assert.equal(metricSparklinePoint(points,296,[100,300]).y,28)
-  assert.equal(metricSparklinePoint(points,296,[100,300]).value,points[2][1])
-  for(const readings of [[[100,96],[200,96.0000001]],[[100,1e-100],[200,2e-100]],[[100,-2],[200,-1]]]){
-    const sparkline=metricSparkline(readings)
-    assert.match(sparkline.path,/48\.00.*8\.00/,'representable changes still retain their shape')
-  }
-})
-const { useMetricCalculators,useMetricAggregations } = load('components/Metric/useMetricCalculators.ts')
-const target = (id, key = 'v1') => ({ id, key, outputs: ['score', 'condition'] })
-const result = (metricId, value, time = 1000) => ({ metricId, value, evaluationTime: time, quality: { valid: true } })
-
-function fixture(api, initial = [target('a')], timeRange) {
-  const targets = ref(initial), selected = ref(), snapshot = ref({}), latest = ref({ configId: 'a', outputs: { score: result('score', 0), condition: result('condition', false) } })
-  const configurations = computed(() => targets.value.map(item => ({ id: item.id })))
-  const view = createMetricRenderer()
-  let trends, details
-  const app = view.renderer.createApp({ setup() {
-    trends = useMetricTrends(targets, selected, api,timeRange)
-    details = useMetricResult(selected, api, latest, { ...trends, configurations, refreshLatest: async () => {} })
-    return () => null
-  } })
-  app.mount(view.root)
-  return { targets, selected, snapshot, latest, trends, details, close: () => app.unmount() }
+const pending=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});return{promise,resolve,reject}}
+const runtimeResult=(measured='0')=>({readTime:1,phase:'evaluation',complete:true,rows:[{objectType:'device',objectId:'visible',ruleId:'rule',failed:'0',measured,meanNanos:null,ratePerSecond:null}]})
+let runtime=async()=>runtimeResult(),current=async()=>({readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]}),records=async()=>({readTime:1,complete:true,total:'0',groups:[]})
+let objects=async()=>[],templates=async()=>[],configurations=async()=>({data:[]})
+const load=createMetricLoader({[resolve(sourceRoot,'components/Metric/overview/api.ts')]:{
+  RECORD_RESOLUTION:60000,RECORD_WINDOWS:{'1h':3600000,'24h':86400000,'7d':604800000,'31d':2678400000},
+  queryRuntime:(block,...args)=>{assert.match(block,/^ranking\//);return runtime(block,...args)},queryCurrent:(...args)=>current(...args),queryRecords:(...args)=>records(...args),
+  queryOverview:(...args)=>configurations(...args),searchOverviewObjects:(...args)=>objects(...args),searchOverviewTemplates:(...args)=>templates(...args),
+}})
+const {useMetricOverview}=load('components/Metric/overview/useMetricOverview.ts')
+const location=load('components/Metric/location.ts')
+const presentation=load('components/Metric/overview/presentation.ts')
+const dimension=type=>({moduleId:'business',provider:{ownerType:type,label:type,resolveObjects:async ids=>ids.map(ownerId=>({ownerId,label:'Object '+ownerId}))}})
+const initial=()=>({window:'24h',phase:'evaluation',keyword:'',ownerType:''})
+function fixture(value=initial()) {
+  const scope=effectScope(),input=ref(value),identity=ref('user-a')
+  const view=scope.run(()=>useMetricOverview(ref([dimension('device'),dimension('product')]),identity,input))
+  return{scope,input,identity,view}
 }
-
-test('同一配置不同来源的历史互相隔离，共用所选时段并保留后台刷新图表',async()=>{
-  const calls=[],pending=[];let hold=false
-  const timeRange={range:ref(3600000),customRange:ref([10,20])}
-  const f=fixture({history:async(id,request)=>{calls.push([id,request]);return hold ? new Promise(resolve=>pending.push(resolve)) : [result('score',request.targetId==='A' ? 1 : 2)]}},
-    ['A','B'].map(id=>({id,configId:'shared',key:id,outputs:['score'],targetType:'device',targetId:id})),timeRange)
-  try{
-    f.trends.observe('A',{});f.trends.observe('B',{});await flush()
-    assert.deepEqual(calls.map(([id,request])=>[id,request.targetId]),[['shared','A'],['shared','B']])
-    assert.equal(f.trends.entries.value.A.values[0].value,1);assert.equal(f.trends.entries.value.B.values[0].value,2)
-    hold=true;timeRange.customRange.value=[30,40];await flush()
-    assert.equal(f.trends.entries.value.A.values[0].value,1);assert.equal(f.trends.entries.value.B.values[0].value,2)
-    assert.deepEqual(calls.at(-1)[1].query.terms[0].value,[30,40])
-    pending[0]([result('score',3)]);pending[1]([result('score',4)]);await flush()
-    assert.equal(f.trends.entries.value.A.values[0].value,3);assert.equal(f.trends.entries.value.B.values[0].value,4)
-  }finally{f.close()}
+test('运行时间与阶段在下钻返回后恢复，旧配置清单参数安全迁移',()=>{
+  const original={metricOverview:'inventory',metricWindow:'7d',metricPhase:'computation',metricSearch:'TCP',metricOverviewType:'product',keep:'value'}
+  const linked=location.metricWorkspaceQuery(original,{ownerType:'product',ownerId:'p1'})
+  assert.deepEqual(location.metricOverviewFromQuery(linked),{window:'7d',phase:'computation',keyword:'TCP',ownerType:'product'})
+  const cleaned=location.metricOverviewQuery(linked,location.metricOverviewFromQuery(linked))
+  assert.equal(cleaned.metricOverview,undefined);assert.equal(cleaned.keep,'value')
+  assert.equal(location.metricOverviewFromQuery({metricWindow:'invalid'}).window,'24h')
 })
-
-test('概览、详情与辅助输出共享同一配置历史，不重复 latest/getConfig；趋势范围不改变当前值', async () => {
-  const calls = []
-  const api = { history: async (id, request) => { calls.push({ id, request }); return [result('score', 0), result('condition', false)] }, latest: () => assert.fail('must share latest'), getResultConfig(...args) { return this.getConfig(...args) }, getConfig: () => assert.fail('must share configuration') }
-  const f = fixture(api)
-  try {
-    f.trends.observe('a', {}); await flush()
-    assert.equal(calls.length, 1); assert.deepEqual(calls[0].request.outputs, ['score', 'condition'])
-    f.selected.value = { configId: 'a', outputId: 'score' }; await flush()
-    assert.equal(calls.length, 1); assert.equal(f.details.current.value.value, 0); assert.equal(f.details.values.value.length, 1)
-    f.selected.value = { configId: 'a', outputId: 'condition' }; await flush()
-    assert.equal(calls.length, 1); assert.equal(f.details.current.value.value, false); assert.equal(f.details.values.value[0].value, false)
-    f.trends.customRange.value = [100, 200]; await flush()
-    assert.equal(calls.length, 2); assert.deepEqual(calls[1].request.query.terms[0].value, [100, 200])
-    assert.equal(f.details.current.value.value, false)
-    assert.equal(calls[1].request.query.pageSize, 200)
-  } finally { f.close() }
+test('大整数计数保持精度，未知耗时不呈现为零',()=>{
+  assert.equal(presentation.formatCount('9007199254740993','en'),'9,007,199,254,740,993')
+  assert.equal(presentation.formatCount(null,'zh'),'—','a truncated record total is unknown, not zero')
+  assert.equal(presentation.latencyMs(null,'zh'),'—')
 })
-
-test('同一历史目标多个可见输出只读一次，移除一张卡片不阻断另一张刷新',async()=>{
-  let reads=0
-  const f=fixture({history:async()=>{reads++;return[result('score',reads)]}})
-  try{
-    f.trends.observe('a',{},'first');f.trends.observe('a',{},'second');await flush();assert.equal(reads,1)
-    f.trends.observe('a',null,'first');f.snapshot.value={next:true};await flush()
-    assert.equal(reads,1);assert.equal(f.trends.entries.value.a.values[0].value,1)
-    f.trends.refresh();await flush();assert.equal(reads,2)
-  }finally{f.close()}
+test('不完整观测不能显示健康零值，已发现的异常只作为下界',()=>{
+  assert.equal(presentation.observableCount('0',false,'zh'),'—')
+  assert.equal(presentation.observableCount('2',false,'zh'),'≥ 2')
+  assert.equal(presentation.observableCount('0',true,'zh'),'0')
+  assert.equal(presentation.observableCount('2',true,'zh'),'2')
+  assert.equal(presentation.observableCount(undefined,false,'zh'),'—')
+  assert.equal(presentation.observableCount('9007199254740993',false,'en'),'≥ 9,007,199,254,740,993')
+  assert.equal(presentation.issueEmptyMessage(false,'all'),'currentUnknown')
+  assert.equal(presentation.issueEmptyMessage(false,'waiting'),'currentUnknown')
+  assert.equal(presentation.issueEmptyMessage(true,'all'),'noIssues')
+  assert.equal(presentation.issueEmptyMessage(true,'waiting'),'noFilteredIssues')
 })
-
-test('切换时段保留共享历史与最新值，旧请求不能覆盖新时段', async () => {
-  const pending=[]
-  let hold=false
-  const f=fixture({ history:()=>hold ? new Promise(resolve=>pending.push(resolve)) : Promise.resolve([result('score',7)]) })
-  try {
-    f.trends.observe('a',{});f.selected.value={configId:'a',outputId:'score'};await flush()
-    hold=true;f.trends.customRange.value=[10,20];await flush()
-    assert.equal(f.details.loading.value,true)
-    assert.equal(f.details.values.value[0].value,7)
-    assert.equal(f.details.current.value.value,0)
-    f.trends.customRange.value=[30,40];await flush()
-    pending[0]([result('score',99)]);await flush()
-    assert.equal(f.details.values.value[0].value,7)
-    assert.equal(f.details.loading.value,true)
-    pending[1]([result('score',8)]);await flush()
-    assert.equal(f.details.values.value[0].value,8)
-    assert.equal(f.details.loading.value,false)
-    assert.deepEqual(f.details.bounds.value,[30,40])
-  } finally { f.close() }
+test('历史分组优先显示模板与输出译文，缺少定义时保留身份',()=>{
+  const row={objectType:'device',templateId:'communication-v1',templateName:'通信健康',outputId:'rate',outputName:'成功率',records:'7',texts:{
+    name:{en:'Communication health',ja:'通信状態'},'output.rate.label':{en:'Success rate',ja:'成功率'},
+  }}
+  assert.equal(presentation.recordLabel(row,{device:'Device'},'en'),'Device · Communication health · Success rate')
+  assert.equal(presentation.recordLabel(row,{device:'デバイス'},'ja-JP'),'デバイス · 通信状態 · 成功率')
+  assert.equal(presentation.recordLabel(row,{device:'设备'},'zh'),'设备 · 通信健康 · 成功率')
+  assert.equal(presentation.recordLabel({objectType:'device',templateId:'removed',records:'1'},{device:'设备'},'zh'),'设备 · removed')
 })
-
-test('隐藏卡片切换时段后再次可见时按新范围查询', async () => {
+test('各区块独立失败，默认只查近期且时间按统计精度对齐',async()=>{
   const calls=[]
-  const f=fixture({history:async(_id,request)=>{calls.push(request);return [result('score',7)]}})
-  try {
-    f.trends.observe('a',{});await flush()
-    f.trends.observe('a',null);await flush()
-    f.trends.customRange.value=[30,40];await flush()
-    assert.equal(calls.length,1)
-    assert.equal(f.trends.entries.value.a,undefined)
-    f.trends.observe('a',{});await flush()
-    assert.equal(calls.length,2)
-    assert.deepEqual(calls[1].query.terms[0].value,[30,40])
-  } finally {f.close()}
+  runtime=async(block,request)=>{calls.push({block,request});return runtimeResult('9007199254740993')}
+  records=async request=>{calls.push({block:'records',request});throw Error('records unavailable')}
+  const {scope,view}=fixture()
+  try{
+    await flush();assert.equal(view.ranking.value.data.rows[0].measured,'9007199254740993')
+    assert.match(view.records.value.error,/records unavailable/);assert.equal(view.ranking.value.error,'')
+    const request=calls.find(call=>call.block==='records').request
+    assert.equal(request.retained,false);assert.ok(request.from>0);assert.equal(request.to%60000,0)
+    assert.deepEqual(request.types,['device','product'])
+  }finally{scope.stop();records=async()=>({complete:true,total:'0',groups:[]})}
+})
+test('范围和身份切换取消旧统计，迟到数据不能覆盖新范围',async()=>{
+  const old=pending(),calls=[]
+  runtime=(block,request,signal)=>{calls.push({block,request,signal});return calls.length===1?old.promise:Promise.resolve(runtimeResult('2'))}
+  const {scope,view,input,identity}=fixture()
+  try{
+    input.value={...initial(),ownerType:'product'};await flush()
+    assert.equal(calls[0].signal.aborted,true)
+    assert.equal(view.ranking.value.data.rows[0].measured,'2')
+    old.resolve(runtimeResult('999'));await flush();assert.equal(view.ranking.value.data.rows[0].measured,'2')
+    identity.value='';await flush();assert.equal(view.ranking.value.data,undefined)
+    assert.equal(calls.at(-1).signal.aborted,true)
+  }finally{scope.stop()}
+})
+test('全部留存只由明确动作触发，取消终止请求，范围切换恢复近期',async()=>{
+  const calls=[],full=pending()
+  records=(request,signal)=>{calls.push({request,signal});return request.retained?full.promise:Promise.resolve({complete:true,total:'0',groups:[]})}
+  const {scope,view,input}=fixture()
+  try{
+    await flush();assert.equal(calls.length,1);view.loadRecords(true);await flush()
+    assert.equal(calls[1].request.from,0);view.cancelRecords();assert.equal(calls[1].signal.aborted,true)
+    full.resolve({complete:true,total:'999',groups:[]});await flush();assert.equal(view.records.value.data,undefined)
+    input.value={...initial(),window:'1h'};await flush();assert.equal(calls.at(-1).request.retained,false)
+  }finally{scope.stop()}
+})
+test('全局搜索独立取消，部分来源失败仍保留其余结果，不中断运行区块',async()=>{
+  const slow=pending(),calls=[]
+  runtime=(block,request,signal)=>{calls.push({block,signal});return slow.promise}
+  objects=async type=>{if(type==='product')throw Error('product unavailable');return[{ownerType:type,ownerId:'visible',label:'Visible'}]}
+  templates=async()=>[{id:'template',name:'TCP'}]
+  const {scope,view,input}=fixture()
+  try{
+    input.value={...initial(),keyword:'TCP'};await flush()
+    assert.equal(calls[0].signal.aborted,false);assert.equal(view.search.value.data.objects.length,1)
+    assert.equal(view.search.value.data.templates.length,1);assert.match(view.search.value.error,/product unavailable/)
+    slow.resolve(runtimeResult('3'));await flush();assert.equal(view.ranking.value.data.rows[0].measured,'3')
+  }finally{scope.stop();objects=async()=>[]}
+})
+test('重试异常同时更新当前摘要与列表，取消旧状态且不重新读取历史量',async()=>{
+  const old=pending(),calls=[]
+  current=(request,details,signal)=>{calls.push({details,signal});return calls.length===1?old.promise:Promise.resolve({readTime:2,complete:true,summaryComplete:true,summary:[{state:'*',configurations:'1',targets:'1'}],rows:[{state:'waiting',configurations:'1',targets:'1'}]})}
+  const {scope,view}=fixture()
+  try{
+    await flush();const recordsBefore=view.records.value
+    view.retryBlock('issues');await flush()
+    assert.equal(calls.length,2);assert.equal(calls[0].signal.aborted,true);assert.ok(calls.every(call=>call.details))
+    assert.equal(view.current.value.data.complete,true);assert.equal(view.issues.value.data.rows[0].state,'waiting')
+    assert.equal(view.current.value.data.rows[0].state,'*')
+    assert.equal(view.records.value,recordsBefore)
+    old.resolve({readTime:1,complete:false,rows:[]});await flush()
+    assert.equal(view.current.value.data.readTime,2);assert.equal(view.issues.value.data.readTime,2)
+  }finally{scope.stop();current=async()=>({readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]})}
 })
 
-test('历史最多三个并发；切换范围时旧任务占用并发但不能回填新状态', async () => {
-  const pending = [], calls = []; let running = 0, maximum = 0
-  const f = fixture({ history: (id, request) => {
-    running++; maximum = Math.max(maximum, running); calls.push({ id, request })
-    return new Promise(resolve => pending.push(value => { running--; resolve([result('score', value)]) }))
-  } }, Array.from({ length: 8 }, (_, i) => target(String(i))))
-  try {
-    for (const item of f.targets.value) f.trends.observe(item.id, {})
-    await flush(); assert.equal(calls.length, 3)
-    f.trends.customRange.value = [10, 20]; await flush(); assert.equal(calls.length, 3)
-    pending.splice(0, 3).forEach(resolve => resolve(99)); await flush()
-    assert.ok(Object.values(f.trends.entries.value).every(entry => !entry.values.length))
-    for (let round = 0; round < 4 && pending.length; round++) { pending.splice(0).forEach(resolve => resolve(1)); await flush() }
-    assert.equal(maximum, 3); assert.equal(calls.length, 11)
-    assert.ok(Object.values(f.trends.entries.value).every(entry => entry.values[0].value === 1 && !entry.loading))
-    assert.ok(calls.slice(3).every(call => call.request.query.terms[0].value[0] === 10))
-  } finally { f.close() }
-})
-
-test('撤权、版本改变和卸载隔离迟到历史；历史失败不抹去最新值', async () => {
-  const pending = []
-  const f = fixture({ history: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) })
-  try {
-    f.trends.observe('a', {}); await flush()
-    f.selected.value = { configId: 'a', outputId: 'score' }; await flush()
-    f.targets.value = [target('a', 'v2')]; await flush()
-    assert.equal(pending.length, 2)
-    pending[0].resolve([result('score', 99)]); await flush(); assert.equal(f.details.values.value.length, 0)
-    pending[1].reject(new Error('history unavailable')); await flush()
-    assert.equal(f.details.error.value, 'history unavailable'); assert.equal(f.details.current.value.value, 0)
-    f.trends.refresh('a'); await flush(); assert.equal(pending.length, 3)
-    f.targets.value = []; await flush(); assert.equal(f.details.inaccessible.value, true)
-    pending[2].resolve([result('score', 99)]); await flush(); assert.deepEqual(f.trends.entries.value, {})
-  } finally { f.close() }
-})
-
-test('单个IntersectionObserver只准入可见卡片与选中详情，隐藏卡片不随轮询重读', async () => {
-  const before = globalThis.IntersectionObserver; let observer, disconnected = false
-  globalThis.IntersectionObserver = class { constructor(callback) { this.callback = callback; observer = this } observe() {} unobserve() {} disconnect() { disconnected = true } }
-  const calls = [], first = {}, second = {}
-  const f = fixture({ history: async id => { calls.push(id); return [] } }, [target('a'), target('b')])
-  try {
-    f.trends.observe('a', first); f.trends.observe('b', second); await flush(); assert.equal(calls.length, 0)
-    observer.callback([{ target: first, isIntersecting: true }]); await flush(); assert.deepEqual(calls, ['a'])
-    f.selected.value = { configId: 'b', outputId: 'score' }; await flush(); assert.deepEqual(calls, ['a', 'b'])
-    observer.callback([{ target: first, isIntersecting: false }]); await flush()
-    f.snapshot.value = {}; await flush(); assert.deepEqual(calls, ['a', 'b'])
-  } finally { f.close(); globalThis.IntersectionObserver = before }
-  assert.equal(disconnected, true)
-})
-
-test('500项指标只读取可见与选中配置，采样更新不放大为全量历史查询', async () => {
-  const before=globalThis.IntersectionObserver;let observer,maximum=0,running=0
-  globalThis.IntersectionObserver=class {constructor(callback){this.callback=callback;observer=this} observe(){} unobserve(){} disconnect(){} }
-  const calls=[],pending=[],elements=Array.from({length:500},()=>({}))
-  const f=fixture({history:(id,request)=>{
-    calls.push({id,request});running++;maximum=Math.max(maximum,running)
-    return new Promise(resolve=>pending.push(()=>{running--;resolve([])}))
-  }},Array.from({length:500},(_,index)=>target(String(index))))
-  try {
-    elements.forEach((element,index)=>f.trends.observe(String(index),element))
-    observer.callback(elements.map((element,index)=>({target:element,isIntersecting:index<2})))
-    f.selected.value={configId:'499',outputId:'score'};await flush()
-    assert.deepEqual(calls.map(call=>call.id),['0','1','499']);assert.equal(maximum,3)
-    assert.ok(calls.every(call=>call.request.query.pageSize===200&&call.request.outputs.length===2))
-    pending.splice(0).forEach(resolve=>resolve());await flush()
-    for(let index=0;index<500;index++) f.snapshot.value[String(index)]={score:result('score',index)}
-    await flush();assert.equal(calls.length,3,'live readings share latest state without one history request per sample')
-    f.snapshot.value={...f.snapshot.value};await flush()
-    assert.deepEqual(calls.slice(3).map(call=>call.id),[],'快照更新不重读任何历史')
-    pending.splice(0).forEach(resolve=>resolve());await flush();assert.equal(maximum,3)
-  } finally {f.close();globalThis.IntersectionObserver=before}
-})
-
-test('精确 JSON 数值字符串参与绘图，保留原值、质量与空白断点', () => {
-  const readings = ['-0.007317812586280520233333333333333333', '-0.039314081873677195', 0, '1.25e-8', '', ' ', null, false, 'invalid', '1e400']
-  const values = readings.map((reading, index) => result('average', reading, index + 1))
-  values.push({...result('average', '1.5', 11), quality:{valid:false}})
-  assert.deepEqual(metricChartPoints(values), [[1,Number(readings[0])],[2,Number(readings[1])],[3,0],[4,1.25e-8],
-    [5,null],[6,null],[7,null],[8,null],[9,null],[10,null],[11,null]])
-  assert.deepEqual(values.slice(0,-1).map(value=>value.value),readings,'drawing must not rewrite precise source values')
-})
-
-test('数值保留0与断点，条件保留false和未知，不生成持续区间；孤立样本仍可见', () => {
-  const values = [result('v', 0, 100), { ...result('v', 50, 200), quality: { stale: true } }, result('v', 2, 300)]
-  const points = metricChartPoints(values)
-  assert.deepEqual(points, [[100, 0], [200, null], [300, 2]])
-  const sparkline = metricSparkline(points, [100, 300])
-  assert.equal((sparkline.path.match(/M/g) || []).length, 2); assert.equal(sparkline.path.includes('L'), false); assert.equal(sparkline.points.length, 2)
-  assert.equal(metricSparkline([[100, 0], [200, 2]]).points.length, 0, 'continuous paths do not allocate one DOM marker per reading')
-  assert.equal(metricHistoryKind([result('v', 0)]), 'number')
-  assert.equal(metricHistoryKind([result('v', false)]), 'boolean')
-  assert.equal(metricHistoryKind([result('v', 'running')]), 'other')
-  assert.deepEqual(metricBooleanPoints([result('v', false, 100), result('v', true, 200), { ...result('v', false, 300), status: 'invalid' }]), [[100, false], [200, true], [300, null]])
-})
-
-test('缩略图峰值与悬停均基于范围内真实样本，保留零和断点，不产生插值', () => {
-  const points = [[50,999],[100,0],[200,null],[300,12],[400,7],[500,1000]]
-  const bounds = [100,400], sparkline = metricSparkline(points,bounds)
-  assert.equal(sparkline.peak.time,300); assert.equal(sparkline.peak.value,12)
-  assert.equal(metricSparklinePoint(points,4,bounds).value,0)
-  assert.equal(metricSparklinePoint(points,101,bounds),undefined)
-  const peak = metricSparklinePoint(points,199,bounds)
-  assert.deepEqual(peak,sparkline.peak)
-  assert.equal(metricSparklinePoint(points,296,bounds).time,400)
-  assert.equal(metricSparklinePoint([],150),undefined)
-  assert.equal(metricSparkline([[100,null]]).peak,undefined)
-  assert.equal(metricSparkline([[100,-5],[200,-5]]).peak.value,-5)
-})
-
-for (const [method,hook] of [['calculators',useMetricCalculators],['aggregations',useMetricAggregations]]) test(`${method} 元数据按面板和语言共享，迟到响应与卸载不能覆盖当前语言`, async () => {
-  const locale = ref('zh'), requests = [], view = createMetricRenderer()
-  let calculators
-  const app = view.renderer.createApp({ setup() { calculators = hook(locale, { [method]:() => new Promise(resolve => requests.push(resolve)) }); return () => null } })
-  app.mount(view.root)
-  try {
-    assert.equal(requests.length,1)
-    locale.value = 'en'; await flush(); assert.equal(requests.length,2)
-    requests[0]([{ name:'旧语言' }]); await flush(); assert.deepEqual(calculators.value,[])
-    requests[1]([{ name:'Current language' }]); await flush(); assert.equal(calculators.value[0].name,'Current language')
-    locale.value = 'fr'; await flush(); app.unmount()
-    requests[2]([{ name:'Unmounted' }]); await flush(); assert.deepEqual(calculators.value,[])
-  } finally { app.unmount() }
+test('历史时间只影响结果记录聚合，内存诊断没有时间窗或历史统计请求',async()=>{
+  const calls=[]
+  runtime=async(block,request)=>{calls.push({block,request});return runtimeResult()}
+  current=async request=>{calls.push({block:'current',request});return {readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]}}
+  records=async request=>{calls.push({block:'records',request});return {complete:true,total:'0',groups:[]}}
+  const {scope,view,input}=fixture()
+  try{
+    await flush()
+    assert.deepEqual(calls.map(call=>call.block).sort(),['current','ranking/latency','records'])
+    assert.equal('from' in calls.find(call=>call.block==='current').request,false)
+    assert.equal('to' in calls.find(call=>call.block==='ranking/latency').request,false)
+    calls.length=0
+    input.value={...input.value,window:'7d'};await flush()
+    assert.deepEqual(calls.map(call=>call.block),['records'])
+    calls.length=0
+    input.value={...input.value,phase:'computation'};await flush()
+    assert.deepEqual(calls.map(call=>call.block),['ranking/latency'])
+    assert.equal(calls[0].request.phase,'computation')
+  }finally{scope.stop();runtime=async()=>runtimeResult();current=async()=>({readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]})}
 })

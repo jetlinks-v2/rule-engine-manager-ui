@@ -25,7 +25,7 @@ test('dimensions may describe objects without importing the metric source picker
   moduleRegistry.clear()
 })
 
-test('首次工作区按授权维度排序预选，显式路由和历史选择优先，对象仍需授权确认', async () => {
+test('首次进入概览，已有选择按身份恢复，显式路由优先且对象仍需授权确认', async () => {
   moduleRegistry.clear()
   moduleRegistry.register('objects', { metricDimensions: {
     blocked:{...dimension('blocked'),order:-1,available:()=>false},
@@ -33,9 +33,10 @@ test('首次工作区按授权维度排序预选，显式路由和历史选择�
     sensor:{...dimension('sensor'),order:0},
   } })
   for (const [initial,saved,expected] of [
-    [undefined,undefined,{ownerType:'sensor',ownerId:''}],
+    [undefined,undefined,undefined],
     [{ownerType:'product',ownerId:'linked'},undefined,{ownerType:'product',ownerId:'linked'}],
     [undefined,{ownerType:'product',ownerIds:{product:'remembered'}},{ownerType:'product',ownerId:'remembered'}],
+    [{ownerType:'product',ownerId:'linked'},{ownerType:'product',ownerIds:{product:'remembered'}},{ownerType:'product',ownerId:'linked'}],
   ]) {
     const scope=effectScope()
     try {
@@ -54,6 +55,24 @@ test('首次工作区按授权维度排序预选，显式路由和历史选择�
     assert.equal(view.selection.value,undefined)
     assert.equal(view.unavailable.value,true,'an unavailable explicit dimension never falls through to another')
   } finally {scope.stop();moduleRegistry.clear()}
+})
+
+test('缓存页面重新进入时恢复上次选择，主动概览和显式链接优先',async()=>{
+  moduleRegistry.clear();moduleRegistry.register('objects',{metricDimensions:{line:dimension('line')}})
+  const values=new Map(),initial=ref(),scope=effectScope()
+  const view=scope.run(()=>useMetricWorkspace(ref('scope'),initial,ref(true),()=>{}, {
+    getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value),removeItem:key=>values.delete(key),
+  }))
+  try{
+    await flush();view.chooseDimension('line');view.confirmObject({ownerId:'A',label:'Line A'})
+    initial.value={ownerType:'line',ownerId:'A'};initial.value=undefined
+    assert.equal(view.selection.value,undefined)
+    view.restoreSelection();assert.deepEqual(view.selection.value,{ownerType:'line',ownerId:'A'})
+    assert.equal(view.context.value,undefined)
+    view.chooseOverview();view.restoreSelection();assert.equal(view.selection.value,undefined)
+    initial.value={ownerType:'line',ownerId:'explicit'};view.restoreSelection()
+    assert.equal(view.selection.value.ownerId,'explicit')
+  }finally{scope.stop();moduleRegistry.clear()}
 })
 
 test('第五业务维度和模块限定界面可注册；冲突隔离，卸载和替换可见', () => {
@@ -112,7 +131,7 @@ test('工作区路由ID需要导航确认，维护权限取交集，模块退场
   identity.value = 'user-b:project-1:tenant-a'
   await nextTick()
   assert.equal(view.context.value, undefined)
-  assert.equal(view.selection.value, undefined)
+  assert.deepEqual(view.selection.value, {ownerType:'line',ownerId:'allowed'})
   moduleRegistry.unregister('line-module')
   await flush()
   assert.equal(view.context.value, undefined)
@@ -197,6 +216,9 @@ test('工作区按维度记忆ID，隔离用户项目租户；恢复必须再次
       identity.value = other; await flush(); assert.equal(view.selection.value, undefined)
     }
     identity.value = 'u/p/t'; await flush()
+    assert.deepEqual(view.selection.value, {ownerType:'area',ownerId:'B'}, 'returning to a scope restores its last selected type and ID')
+    assert.equal(view.context.value, undefined, 'restored identity still requires authorization')
+    view.chooseDimension('area')
     assert.equal(view.selection.value.ownerId, 'B'); assert.equal(view.context.value, undefined)
     view.chooseDimension('line'); assert.equal(view.selection.value.ownerId, '')
     view.confirmObject({ ownerId: 'A2', label: 'Line A2' }); view.chooseDimension('area')
