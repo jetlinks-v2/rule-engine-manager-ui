@@ -328,7 +328,11 @@ export interface MetricSourceSelection {
   /** 参考只复制声明；建议标识可避重，真实来源仍在应用时绑定。 */
   declaration?: Pick<MetricTemplateInput, 'name' | 'unit' | 'valueType' | 'semantics'> & { id?:string }
 }
-export interface MetricInputHint { sources?: string[] }
+export interface MetricInputHint {
+  sources?: string[]
+  /** Marks an exact thing-model property match without selecting or reordering it. */
+  recommendedPropertyId?: string
+}
 export interface MetricTemplateReference { id:string; version:string }
 export interface MetricSourceDescription {
   label?: string
