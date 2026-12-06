@@ -1,6 +1,6 @@
 <template>
   <button type="button" class="source-row" :aria-pressed="selected" @click="$emit('select')">
-    <AIcon :type="item.methods[0].icon || sourceKindIcon(item.methods[0].kind)" /><span class="source-row__copy"><b>{{ item.name }}<small v-if="item.methods[0].unit">{{ item.methods[0].unit }}</small></b><small>{{ summary }}</small></span>
+    <AIcon :type="item.methods[0].icon || sourceKindIcon(item.methods[0].kind)" /><span class="source-row__copy"><b>{{ item.name }}<small v-if="item.methods[0].unit">{{ item.methods[0].unit }}</small></b><small>{{ summary }}</small><small v-if="item.methods[0].description" class="source-row__description">{{ item.methods[0].description }}</small></span>
     <span v-if="reference && preview" class="source-row__preview"><MetricValueView :template="preview.template" :output="preview.output" :value="preview.value" inline hide-quality /><time v-if="previewTime">{{ new Date(previewTime).toLocaleString(String(locale),{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) }}</time></span>
     <AIcon v-if="selected" type="CheckOutlined" />
   </button>
@@ -34,6 +34,7 @@ const summary=computed(()=>{
 .source-row__copy { flex:1; min-width:0 }
 .source-row__copy>b { display:flex; gap:8px; font-size:13px; font-weight:500; overflow-wrap:anywhere }
 .source-row__copy small { font-size:12px; font-weight:400; color:var(--ink-3) }
+.source-row__description { display:block; overflow-wrap:anywhere }
 .source-row__copy>b>small { margin-left:auto; flex:none }
 .source-row__preview{display:grid;justify-items:end;gap:2px;min-width:0;max-width:40%}.source-row__preview time{font-size:11px;color:var(--ink-3)}
 </style>
