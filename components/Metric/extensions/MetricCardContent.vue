@@ -2,7 +2,7 @@
   <div class="metric-card-content" :class="{ 'is-boolean': typeof value?.value === 'boolean', 'has-intervals':intervals }">
   <a-skeleton v-if="configuration.state !== 'disabled' && !value && (!history || history.latestLoading)" class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2, width: ['45%', '70%'] }" />
   <MetricStateDuration v-else-if="intervals" :labels="labels" :value="value" :disabled="configuration.state === 'disabled'" :live="configuration.state === 'enabled'" compact />
-  <MetricValueView v-else-if="value || configuration.state === 'disabled' || runtime?.state === 'loaded'" compact summary hide-quality :value="value" :template="template" :output="output" :unit="output.unit" :disabled="configuration.state === 'disabled'" :settings="settings" :labels="labels">
+  <MetricValueView v-else-if="value || configuration.state === 'disabled' || runtime?.state === 'loaded'" compact summary hide-quality :value="value" :result-facts="resultFacts" :template="template" :output="output" :unit="output.unit" :disabled="configuration.state === 'disabled'" :settings="settings" :labels="labels">
     <template v-if="provider?.card" #default="{ text }">
       <MetricExtension :content="provider.card" :content-props="{ context, configuration, template, output, value, settings }" @failed="failed = true">
         <template #fallback><strong :title="text">{{ text }}</strong></template>
@@ -44,7 +44,7 @@ import { metricInputDiagnostics } from '../sourceDiagnostics'
 import { metricHistoryKey, type MetricHistoryState } from '../useMetricTrends'
 import type { MetricConfig, MetricContext, MetricRuntime, MetricTemplate, MetricTemplateOutput, MetricValue } from '../types'
 // 与现有 SFC 一样内联宏结构，兼容 setup-name-support 的匿名预编译；领域类型仍复用共享契约。
-const props = defineProps<{ context: MetricContext; configuration: MetricConfig; template: MetricTemplate; output: MetricTemplateOutput; value?: MetricValue; runtime?: MetricRuntime; hideTrend?:boolean; history?:MetricHistoryState }>()
+const props = defineProps<{ context: MetricContext; configuration: MetricConfig; template: MetricTemplate; output: MetricTemplateOutput; value?: MetricValue; resultFacts?: MetricValue; runtime?: MetricRuntime; hideTrend?:boolean; history?:MetricHistoryState }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
 const { provider, missing, settings } = useMetricPresentation(toRef(props, 'template'), toRef(props, 'configuration'))
 const failed = ref(false)

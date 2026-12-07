@@ -3,6 +3,7 @@ import {metricHistoryKey,useMetricTrends,type MetricTrendTarget} from './useMetr
 import {metricResultKey} from './service'
 import {metricRecordingOutputIds} from './outputStorage'
 import {tracksStateIntervals} from './stateIntervals'
+import {metricFactsOutputId} from './resultSummary'
 import {metricCardContext,metricCardHistoryKey,metricCardKey,type MetricResultCard} from './useMetricResultCards'
 import type {MetricLatest,MetricReference,MetricResultFrame} from './types'
 
@@ -12,7 +13,8 @@ export function useMetricResultView(cards:Ref<MetricResultCard[]>,receiveResult:
   const selected=ref<MetricReference>()
   const selectedCard=computed(()=>selected.value && cards.value.find(card=>card.key===JSON.stringify([selected.value!.configId,selected.value!.outputId,selected.value!.targetType,selected.value!.targetId])))
   const selectedLatest=computed<MetricLatest|undefined>(()=>selected.value && selectedCard.value && !selectedCard.value.unavailable ? {
-    configId:selected.value.configId,outputs:selectedCard.value.value ? {[selected.value.outputId]:selectedCard.value.value} : {},runtime:selectedCard.value.runtime,
+    configId:selected.value.configId,outputs:{...(selectedCard.value.value ? {[selected.value.outputId]:selectedCard.value.value} : {}),
+      ...(selectedCard.value.resultFacts ? {[selectedCard.value.resultFacts.metricId]:selectedCard.value.resultFacts} : {})},runtime:selectedCard.value.runtime,
   } : undefined)
   const targets=computed(()=>{
     const targets=new Map<string,MetricTrendTarget>()
@@ -22,6 +24,8 @@ export function useMetricResultView(cards:Ref<MetricResultCard[]>,receiveResult:
       let target=targets.get(id)
       if(!target){target={id,configId:reference.configId,key:metricResultKey(card.config,''),outputs:[],recordingOutputs:[],intervalOutputs:[],targetType:reference.targetType,targetId:reference.targetId};targets.set(id,target)}
       target.outputs.push(reference.outputId)
+      const factsId=metricFactsOutputId(card.template)
+      if(factsId && !target.outputs.includes(factsId))target.outputs.push(factsId)
       target.recordingOutputs!.push(...metricRecordingOutputIds([card.output],card.config.outputStorage || {}))
       if(tracksStateIntervals(card.template,reference.outputId))target.intervalOutputs!.push(reference.outputId)
     }

@@ -5,6 +5,7 @@ import {collectMetricResources} from './extensions/registry'
 import {metricOutputName} from './presentation'
 import {localizedTemplate} from './template/text'
 import { metricValueMatches, newerMetricValue } from './service'
+import {metricResultFacts,metricVisibleOutputs} from './resultSummary'
 import type {MetricApi,MetricConfig,MetricContext,MetricLatest,MetricReference,MetricResultFrame,MetricTemplate,MetricTemplateOutput,MetricValue} from './types'
 
 export interface MetricResultSource {
@@ -13,7 +14,7 @@ export interface MetricResultSource {
 }
 export interface MetricResultCard {
   key:string; links:MetricResultSource[]; title:string; source?:string; locations:Record<string,string>
-  config?:MetricConfig; template?:MetricTemplate; output?:MetricTemplateOutput; value?:MetricValue
+  config?:MetricConfig; template?:MetricTemplate; output?:MetricTemplateOutput; value?:MetricValue; resultFacts?:MetricValue
   runtime?:MetricLatest['runtime']; unavailable?:boolean; failed?:boolean
 }
 export const metricCardKey=(link:MetricResultSource)=>link.reference ? JSON.stringify([link.reference.configId,link.reference.outputId,link.reference.targetType,link.reference.targetId]) : `unavailable:${link.id}`
@@ -43,7 +44,9 @@ export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<
         query.data.value=[...cards.values()].map(card=>{
           const before=current.get(card.key)
           return {...card,...(before?.value && card.config && metricValueMatches(card.config,card.links[0].reference,before.value)
-            ? {value:card.value ? newerMetricValue(before.value,card.value) : before.value,runtime:before.runtime || card.runtime} : {})}
+            ? {value:card.value ? newerMetricValue(before.value,card.value) : before.value,runtime:before.runtime || card.runtime} : {}),
+            ...(before?.resultFacts && card.config && metricValueMatches(card.config,card.links[0].reference,before.resultFacts)
+              ? {resultFacts:card.resultFacts ? newerMetricValue(before.resultFacts,card.resultFacts) : before.resultFacts} : {})}
         })
       }
       for(const link of snapshot){
@@ -75,9 +78,10 @@ export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<
               if(signal.aborted)return
               const template=localizedTemplate(raw,language)
               for(const card of matching){
-                const output=template.outputs.find(output=>output.metricId===card.links[0].reference!.outputId)
+                const output=metricVisibleOutputs(template).find(output=>output.metricId===card.links[0].reference!.outputId)
                 if(!output){card.unavailable=true;continue}
-                Object.assign(card,{config,template,output,value:value?.outputs[output.metricId],runtime:value?.runtime,
+                const facts=metricResultFacts(template,value?.outputs)
+                Object.assign(card,{config,template,output,value:value?.outputs[output.metricId],resultFacts:facts && metricValueMatches(config,target,facts) ? facts : undefined,runtime:value?.runtime,
                   title:metricOutputName(output,template)})
                 const before=previous.get(card.key)?.value
                 if(before && metricValueMatches(config,target,before))card.value=card.value ? newerMetricValue(before,card.value) : before
@@ -116,12 +120,14 @@ export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<
     if(frame.kind==='changed'){void refresh();return}
     query.data.value=query.data.value?.map(card=>{
       if(metricCardHistoryKey(card.links[0])!==id || !card.config || !card.output)return card
-      if(frame.kind==='reset' || frame.kind==='inaccessible')return {...card,value:undefined,runtime:undefined,unavailable:frame.kind==='inaccessible',...(frame.kind==='inaccessible' ? {title:'',source:undefined,locations:{},config:undefined,template:undefined,output:undefined} : {})}
+      if(frame.kind==='reset' || frame.kind==='inaccessible')return {...card,value:undefined,resultFacts:undefined,runtime:undefined,unavailable:frame.kind==='inaccessible',...(frame.kind==='inaccessible' ? {title:'',source:undefined,locations:{},config:undefined,template:undefined,output:undefined} : {})}
       if(frame.kind!=='latest' || !frame.latest)return card
       const value=frame.latest.outputs[card.output.metricId]
       const accepted=value && metricValueMatches(card.config,card.links[0].reference,value)
-      if(frame.latest.inaccessible)return {...card,title:'',source:undefined,locations:{},config:undefined,template:undefined,output:undefined,value:undefined,runtime:undefined,unavailable:true}
-      return {...card,unavailable:false,value:accepted ? newerMetricValue(card.value,value) : card.value,runtime:frame.latest.runtime || card.runtime}
+      const facts=metricResultFacts(card.template,frame.latest.outputs)
+      if(frame.latest.inaccessible)return {...card,title:'',source:undefined,locations:{},config:undefined,template:undefined,output:undefined,value:undefined,resultFacts:undefined,runtime:undefined,unavailable:true}
+      return {...card,unavailable:false,value:accepted ? newerMetricValue(card.value,value) : card.value,
+        resultFacts:facts && metricValueMatches(card.config,card.links[0].reference,facts) ? newerMetricValue(card.resultFacts,facts) : card.resultFacts,runtime:frame.latest.runtime || card.runtime}
     })
   }
   watch([links,locale],([next,language],[before,previousLanguage])=>void refresh(language===previousLanguage && !!before?.length && next.length>before.length && before.every((source,index)=>source===next[index])),{immediate:true})

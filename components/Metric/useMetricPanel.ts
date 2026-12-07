@@ -3,6 +3,7 @@ import { metricApi } from './api'
 import { copy, errorText, outputId, metricDataTarget, metricValueMatches, newerMetricValue } from './service'
 import { loadMetricLatest, metricLatestBatches } from './extensions/latestBatch'
 import { presentationSettings, primaryMetricOutput, summaryMetricOutputs } from './extensions/presentationSettings'
+import { metricVisibleOutputs } from './resultSummary'
 import { compareMetricPresentation, metricFeatured } from './featured'
 import type { MetricApi, MetricConfig, MetricContext, MetricLatest, MetricReference, MetricResultFrame, MetricRuntime, MetricTemplate, MetricValue } from './types'
 
@@ -41,7 +42,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
   let scheduleGeneration = 0
   const selected = computed(() => configurations.value.find(config => config.id === selectedId.value))
   const canManage = (config: MetricConfig) => Boolean(context.value.editable && (manage ? manage(config) : config.ownerType === context.value.ownerType && config.ownerId === context.value.ownerId))
-  const selectedOutput = computed(() => templates.value[selectedId.value]?.outputs.find(output => outputId(output) === selectedOutputId.value))
+  const selectedOutput = computed(() => metricVisibleOutputs(templates.value[selectedId.value]).find(output => outputId(output) === selectedOutputId.value))
   // 临时读取失败不撤销已打开的结果；只有成功确认的权限/配置变化清理查看作用域。
   const reference = computed<MetricReference | undefined>(() => selected.value?.id && selectedOutput.value && !inaccessibleIds.value.includes(selected.value.id)
     ? { configId: selected.value.id, outputId: outputId(selectedOutput.value),
@@ -56,7 +57,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
     return sorted.sort((a, b) => (positions.get(a.id!) ?? positions.size) - (positions.get(b.id!) ?? positions.size))
   })
   const cards = computed(() => displayedConfigurations.value.flatMap(config => config.id
-    ? (templates.value[config.id]?.outputs || (api.watchResults && !itemErrors.value[config.id] ? [{ metricId: '' }] : [])).map(output => ({ config, output, reference: { configId: config.id!, outputId: outputId(output) } })) : []))
+    ? (templates.value[config.id] ? metricVisibleOutputs(templates.value[config.id]) : (api.watchResults && !itemErrors.value[config.id] ? [{ metricId: '' }] : [])).map(output => ({ config, output, reference: { configId: config.id!, outputId: outputId(output) } })) : []))
   const cardGroups = computed(() => {
     const groups = new Map<string, typeof cards.value>()
     for (const card of cards.value) {

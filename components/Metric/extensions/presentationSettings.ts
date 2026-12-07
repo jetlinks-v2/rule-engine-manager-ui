@@ -1,6 +1,7 @@
 import { metricValueText } from '../presentation'
 import { copy, outputId, parameterOverrides } from '../service'
 import { tracksStateIntervals } from '../stateIntervals'
+import { metricVisibleOutputs } from '../resultSummary'
 import type { MetricConfig, MetricConfigFieldsPatch, MetricTemplate, MetricTemplateOutput } from '../types'
 
 /** Absence, null and an empty map represent the same empty instance override. */
@@ -14,7 +15,8 @@ export function presentationSettings(template?: Pick<MetricTemplate, 'options'>,
 /** 显示设置只影响主次；未指定或所选输出已移除时沿用模板首个输出。 */
 export function primaryMetricOutput(template: MetricTemplate, config?: Pick<MetricConfig, 'presentation'>) {
   const id = presentationSettings(template, config).primaryOutput
-  return template.outputs.find(output => outputId(output) === id) || template.outputs[0]
+  const outputs = metricVisibleOutputs(template)
+  return outputs.find(output => outputId(output) === id) || outputs[0]
 }
 /** 配置身份使用模板图标，缺省按主要输出声明推导；不随实时值类型变化。 */
 export function metricConfigurationIcon(template?: MetricTemplate, config?: Pick<MetricConfig, 'presentation'>): string {
@@ -28,7 +30,7 @@ export function metricConfigurationIcon(template?: MetricTemplate, config?: Pick
 export function summaryMetricOutputs(template: MetricTemplate, config?: Pick<MetricConfig, 'presentation'>) {
   const primary = primaryMetricOutput(template, config)
   if (!primary) return []
-  const candidates = template.outputs.filter(output => output !== primary)
+  const candidates = metricVisibleOutputs(template).filter(output => output !== primary)
   const ids = presentationSettings(template, config).summaryOutputs
   if (!Array.isArray(ids)) return tracksStateIntervals(template, outputId(primary)) ? [] : candidates.slice(0, 2)
   return [...new Set(ids)].flatMap(id => {

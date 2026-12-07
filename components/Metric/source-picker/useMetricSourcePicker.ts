@@ -11,7 +11,7 @@ import type { MetricDeviceOption, MetricPropertyOption } from './metricSources'
 import { useMetricOutputSources } from './useMetricOutputSources'
 import { useMetricMemberStatistics } from './useMetricMemberStatistics'
 import { useBusinessSources } from './sources/useBusinessSources'
-import { mappingSourceKind, propertyMethod, sourceItems, sourceGroups, type SourceMethod } from './sources/catalog'
+import { mappingSourceKind, propertyMethod, sourceItems, sourceGroups, type SourceItem, type SourceMethod } from './sources/catalog'
 
 /** 一个宿主只有一个选择生命周期；对象、目录、参数与迟到响应在同一代内归属。 */
 export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
@@ -64,6 +64,12 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   ] as SourceMethod[]).filter(item=>!!request.value && (request.value.purpose === 'reference' ? item.kind === 'metric'
     : request.value.purpose === 'declaration' || (metricSourceMatchesInput(request.value.input,item) || ['property','event','metric','builtin'].includes(item.kind)
       && metricSourceFields(item.valueType).some(field=>metricSourceMatchesInput(request.value!.input,field))) && !issue(item))))
+  function isRecommended(item:SourceItem) {
+    const current = request.value
+    if (!current || current.purpose === 'declaration' || current.purpose === 'reference') return false
+    const id = current.hint?.recommendedPropertyId
+    return !!id && item.methods.some(method=>method.modelProperty && method.id === id)
+  }
   const items = computed(()=>sourceItems(methods.value))
   const groups = computed(()=>sourceGroups(items.value,dataKeyword.value,suggestedSources.value,showAllSources.value,selectedKey.value))
   const selected = computed(()=>items.value.find(item=>item.key === selectedKey.value))
@@ -277,7 +283,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   return {request,open,inherited,currentMember,object,objectType,objectTypes,objectId,objectName,devices,properties,events,builtins,builtinScope,includeChildren,
     deviceId,propertyId,category,keyword,dataKeyword,scoped,page,total,loading,propertyLoading,builtinLoading,builtinError,error,propertyError,
     choosingObject,canChangeObject,showAllSources,suggestedSources,historyInput,hasOwnerBuiltins,ownerBuiltin,canConfirm,requiresConfirmation,statistics,metricSources,business,
-    items,groups,selected,method,selectedKey,methodKey,fieldKey,fieldOptions,selectedField,issue,selectMethod,chooseMethod,pickSource,selectObject,selectDevice:selectObject,changeObjectType,changeObject,useOwner,objectTypesError,loadObjectTypes,metricsExpanded,
+    items,groups,isRecommended,selected,method,selectedKey,methodKey,fieldKey,fieldOptions,selectedField,issue,selectMethod,chooseMethod,pickSource,selectObject,selectDevice:selectObject,changeObjectType,changeObject,useOwner,objectTypesError,loadObjectTypes,metricsExpanded,
     changeScope:(value:boolean)=>{scoped.value=value;page.value=1;void search()},changePage:(value:number)=>{page.value=value;void search()},
     search,loadObject,loadProduct:loadObject,loadBuiltins,confirmMetric,confirm,cancel,finish}
 }

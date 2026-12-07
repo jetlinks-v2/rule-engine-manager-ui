@@ -2,6 +2,7 @@ import {objectCapabilitiesApi} from '@jetlinks-web-core/object-capability/api'
 import type {RelationObjectData} from '@jetlinks-web-core/types/relation'
 import type {MetricTemplate} from '../types'
 import {matchesMetricSearch} from '../presentation'
+import {metricVisibleOutputs} from '../resultSummary'
 import {metricCardKey,type MetricResultSource} from '../useMetricResultCards'
 
 interface ObjectOutputs {items:Array<{configId:string;name:string;targetType:string;targetId:string;outputs:string[];template:MetricTemplate}>;nextCursor?:string}
@@ -25,6 +26,7 @@ export async function loadTypeResults(type:string,keyword:string,cursor:TypeResu
     for(const entry of page.items){
       if(entry.targetType!==type || !entry.targetId || entry.targetId==='*' || !matchesMetricSearch(keyword,entry.name,entry.template?.name,...(entry.template?.outputs || []).map(output=>output.label)))continue
       for(const outputId of entry.outputs){
+        if(!metricVisibleOutputs(entry.template).some(output=>output.metricId===outputId))continue
         const source:MetricResultSource={id:'',reference:{configId:entry.configId,outputId,targetType:entry.targetType,targetId:entry.targetId},configName:entry.name,
           name:entry.targetId===object.id ? object.name : undefined}
         source.id=metricCardKey(source);items.push(source)

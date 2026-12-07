@@ -79,6 +79,28 @@ test('同一真实配置在多个对象上结果与撤权独立，仅调用结�
   }finally{fixture.close()}
 })
 
+test('健康结果伴随事实沿真实对象隔离，展示数据不成为独立卡片',async()=>{
+  const healthTemplate={...template,options:{presentation:{settings:{resultFactsOutput:'facts'}}},outputs:[...template.outputs,{metricId:'facts',latestOnly:true}]}
+  const page=await loadTypeResults('asset','',undefined,new AbortController().signal,{
+    queryObjects:async()=>({data:[{id:'A',name:'对象A'}]}),
+    command:async()=>[{items:[{...entry('A'),template:healthTemplate,outputs:['quality','facts']}]}],
+  })
+  assert.deepEqual(page.items.map(item=>item.reference.outputId),['quality'])
+  const fixture=mount(ref([source('A'),source('B')]),{watchResults:()=>()=>{},getResultConfig:async()=>config,resultTemplate:async()=>healthTemplate})
+  const facts=(target,number)=>({...value(target,number),metricId:'facts'})
+  try{
+    await flush()
+    const id=metricCardHistoryKey(source('A')),accepted=facts('A',1)
+    fixture.state.receiveResult(id,{kind:'latest',latest:{configId:'shared',outputs:{quality:value('A',1),facts:accepted}}})
+    assert.deepEqual(fixture.state.cards.value[0].resultFacts,accepted)
+    assert.equal(fixture.state.cards.value[1].resultFacts,undefined)
+    fixture.state.receiveResult(id,{kind:'latest',latest:{configId:'shared',outputs:{facts:facts('B',9)}}})
+    assert.deepEqual(fixture.state.cards.value[0].resultFacts,accepted,'another target cannot replace the display evidence')
+    fixture.state.receiveResult(id,{kind:'inaccessible'})
+    assert.equal(fixture.state.cards.value[0].resultFacts,undefined,'revocation clears the companion along with the reading')
+  }finally{fixture.close()}
+})
+
 test('结果刷新保留已加载批次和卡片，切换类型取消旧刷新并清空旧对象',async()=>{
   const {useMetricTypeResults}=load('components/Metric/workspace/useMetricTypeResults.ts')
   const scope=effectScope(),type=ref('asset'),calls=[];let finish,slow=false
