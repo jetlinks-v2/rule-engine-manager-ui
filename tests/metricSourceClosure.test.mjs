@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { effectScope, ref } from 'vue'
-import { createMetricLoader, flush } from './helpers/metricRuntime.mjs'
+import { createMetricLoader, createMetricRenderer, flush, passthrough, textContent, walk } from './helpers/metricRuntime.mjs'
 
 const reads=[], metadataReads=[]
 let objectCandidates=async()=>({data:[],total:0}),deviceCandidates=async()=>{throw Error('must not enumerate devices')}
@@ -30,9 +30,86 @@ const load=createMetricLoader({
   './useMetricOutputSources':{useMetricOutputSources:()=>({loading:ref(false),error:ref(false),items:metricOutputs})},
 })
 const {useMetricSourcePicker}=load(fileURLToPath(new URL('../components/Metric/source-picker/useMetricSourcePicker.ts',import.meta.url)))
-const {sourceItems,mappingSourceKind}=load(fileURLToPath(new URL('../components/Metric/source-picker/sources/catalog.ts',import.meta.url)))
+const {sourceItems,propertyMethod,mappingSourceKind}=load(fileURLToPath(new URL('../components/Metric/source-picker/sources/catalog.ts',import.meta.url)))
 const context={ownerType:'device',ownerId:'D1',targetType:'device',targetId:'D1',label:'当前设备'}
 function fixture(){const scope=effectScope();return {scope,state:scope.run(useMetricSourcePicker)}}
+
+test('推荐只标记物模型属性 ID 精确命中，保留顺序、类型过滤和手动选择',async()=>{
+  const {scope,state}=fixture()
+  const other={...temperature,id:'temperature2'}
+  try {
+    const pending=state.pickSource({context,input:{id:'reading',valueType:{type:'double'}},hint:{recommendedPropertyId:'temperature'}})
+    await flush()
+    state.properties.value=[other,temperature,{...temperature,id:'invalid',valueType:{type:'string'}}]
+    state.events.value=[temperature]
+    state.builtins.value=[{id:'temperature',name:'内置读数',valueType:'double'}]
+    const candidates=()=>state.groups.value.flatMap(group=>group.items)
+    const originalOrder=['property:temperature2','property:temperature','event:temperature','builtin:temperature',
+      'businessQuery:summary:temperature','businessQuery:summary:count']
+    assert.deepEqual(candidates().map(item=>item.key),originalOrder)
+    assert.deepEqual(candidates().filter(state.isRecommended).map(item=>item.key),['property:temperature'])
+    assert.equal(state.selectedKey.value,'')
+    state.chooseMethod(candidates()[0].methods[0])
+    assert.equal((await pending).mapping.id,other.id)
+
+    for (const hint of [undefined,{recommendedPropertyId:'Temperature'},{recommendedPropertyId:'invalid'}]) {
+      const retry=state.pickSource({context,input:{id:'reading',valueType:{type:'double'}},hint})
+      await flush()
+      state.properties.value=[temperature,{...temperature,id:'invalid',valueType:{type:'string'}}]
+      assert.deepEqual(candidates().filter(state.isRecommended),[])
+      assert.equal(candidates().some(item=>item.key === 'property:invalid'),false)
+      state.cancel();await retry
+    }
+  } finally {scope.stop()}
+})
+
+test('平台物模型属性可以推荐，声明输入时不显示绑定推荐',async()=>{
+  const {scope,state}=fixture()
+  const request={context,input:{id:'connection',valueType:{type:'int'}},hint:{sources:['builtin'],recommendedPropertyId:'$online'}}
+  try {
+    for (const purpose of ['binding','declaration']) {
+      const pending=state.pickSource({...request,purpose})
+      await flush()
+      state.properties.value=[{id:'$online',name:'平台连接状态',platform:true,history:true,valueType:{type:'int'}}]
+      const candidates=state.groups.value.flatMap(group=>group.items)
+      assert.deepEqual(candidates.map(item=>item.key),['builtin:$online'])
+      assert.equal(state.isRecommended(candidates[0]),purpose === 'binding')
+      if (purpose === 'binding') {
+        state.chooseMethod(candidates[0].methods[0])
+        const selection=await pending
+        assert.equal(selection.mapping.id,'$online')
+        assert.equal(selection.mapping.kind,'property')
+      } else {state.cancel();await pending}
+    }
+  } finally {scope.stop()}
+})
+
+test('推荐标签只在命中行展示，未选中的推荐项仍需要主动点击',()=>{
+  const row = createMetricLoader({
+    'vue-i18n': {useI18n:({messages})=>({t:key=>messages.zh[key],locale:ref('zh')})},
+    [fileURLToPath(new URL('../components/Metric/MetricValue.vue',import.meta.url))]: {__esModule:true,default:{}},
+  })('components/Metric/source-picker/sources/SourceItemRow.vue').default
+  const item=sourceItems([propertyMethod({...temperature,description:'观测温度'})])[0]
+  const clicks=[]
+  for (const recommended of [false,true]) {
+    const view=createMetricRenderer()
+    const app=view.renderer.createApp(row,{item,selected:false,recommended,onSelect:()=>clicks.push(recommended)})
+    app.component('AIcon',{render:()=>null})
+    app.component('a-tag',passthrough('a-tag'))
+    app.mount(view.root)
+    try {
+      const tags=walk(view.root,node=>node.type === 'a-tag')
+      assert.deepEqual(tags.map(textContent),recommended ? ['推荐'] : [])
+      const descriptions=walk(view.root,node=>node.props.class === 'source-row__description')
+      assert.deepEqual(descriptions.map(textContent),['观测温度'])
+      const button=walk(view.root,node=>node.type === 'button')[0]
+      assert.equal(button.props['aria-pressed'],false)
+      assert.equal(clicks.length,Number(recommended))
+      button.props.onClick()
+    } finally {app.unmount()}
+  }
+  assert.deepEqual(clicks,[false,true])
+})
 
 test('数值输入选择对象叶子，物理来源不变且重开能恢复路径',async()=>{
   const {scope,state}=fixture()

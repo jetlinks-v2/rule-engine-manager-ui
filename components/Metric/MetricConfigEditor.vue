@@ -45,7 +45,7 @@
                 <MetricDisplayFields :model-value="normalizePresentation(draft.presentation)" :template="selectedTemplate" :defaults="normalizePresentation(selectedTemplate.options?.presentation?.settings)" :provider="presentationProvider" :disabled="saving || !context.editable" @update:model-value="draft.presentation = $event" @failed="extensionFailed = true" />
               </section>
               <span>{{ t('produces') }}</span>
-              <button v-for="(output,index) in selectedTemplate.outputs" :key="output.metricId" type="button" @click="selectNode({ kind:'output', index })"><AIcon type="ExportOutlined" />{{ metricOutputName(output, selectedTemplate) }}<small>{{ output.unit }}</small></button>
+              <button v-for="{output,index} in visibleOutputNodes" :key="output.metricId" type="button" @click="selectNode({ kind:'output', index })"><AIcon type="ExportOutlined" />{{ metricOutputName(output, selectedTemplate) }}<small>{{ output.unit }}</small></button>
             </div>
             <a-alert v-if="sourcesLoading" type="info" :message="t('configResolvingSources')" />
             <a-button v-else-if="selectedInput && sourceDescriptions[selectedInput.id]?.error" type="link" size="small" @click="refreshSources">{{ t('retry') }}</a-button>
@@ -94,6 +94,7 @@ import StickyActionBar from '@jetlinks-web-core/components/StickyActionBar/index
 import MetricConfigCatalog from './MetricConfigCatalog.vue'
 import MetricConfigNode from './MetricConfigNode.vue'
 import MetricOutputStorageFields from './MetricOutputStorageFields.vue'
+import { metricFactsOutputId } from './resultSummary'
 import PanelResizeHandle from '@jetlinks-web-core/components/PanelResizeHandle/index.vue'
 import MetricParameters from './MetricParameters.vue'
 import MetricExtension from './extensions/MetricExtension.vue'
@@ -121,6 +122,10 @@ const editor = useMetricEditor(toRef(props,'context'), toRef(props,'configuratio
 const { draft, dirty, templates:rawTemplates, categories, selectedTemplate:rawTemplate, parameters:rawParameters, loading, saving, choosing, error, errorKind, sourceLabels, sourceDescriptions, sourcesLoading, refreshSources, cancelChoice, savedSnapshot, snapshotLoading, extensionFailed, load, choose, save, readSaved, useSaved, setScope } = editor
 const { provider:presentationProvider, missing:presentationMissing } = editor.presentation
 const selectedTemplate = computed(() => rawTemplate.value && localizedTemplate(rawTemplate.value, String(locale.value)))
+const visibleOutputNodes = computed(() => {
+  const facts = metricFactsOutputId(selectedTemplate.value)
+  return selectedTemplate.value?.outputs.flatMap((output,index) => output.metricId === facts ? [] : [{ output, index }]) || []
+})
 const templates = computed(() => rawTemplates.value.map(item => ({ ...item, template:localizedTemplate(item.template,String(locale.value)) })))
 const parameters = computed(() => rawParameters.value.map(item => selectedTemplate.value?.parameterDefinitions.find(value => value.id === item.id) || item))
 const selected = ref<TemplateNode>(), panelOpen = ref(true), showProperties = ref(false), selecting = ref(!props.configuration)
