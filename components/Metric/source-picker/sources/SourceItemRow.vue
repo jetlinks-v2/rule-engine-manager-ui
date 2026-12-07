@@ -10,6 +10,7 @@
         <small v-if="item.methods[0].unit">{{ item.methods[0].unit }}</small>
       </b>
       <small>{{ summary }}</small>
+      <small v-if="item.methods[0].description" class="source-row__description">{{ item.methods[0].description }}</small>
     </span>
     <span v-if="reference && preview" class="source-row__preview"><MetricValueView :template="preview.template" :output="preview.output" :value="preview.value" inline hide-quality /><time v-if="previewTime">{{ new Date(previewTime).toLocaleString(String(locale),{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}) }}</time></span>
     <AIcon v-if="selected" type="CheckOutlined" />
@@ -46,6 +47,7 @@ const summary=computed(()=>{
 .source-row__name { min-width:0 }
 .source-row__recommendation { margin-inline-end:0 }
 .source-row__copy small { font-size:12px; font-weight:400; color:var(--ink-3) }
+.source-row__description { display:block; overflow-wrap:anywhere }
 .source-row__copy>b>small { margin-left:auto; flex:none }
 .source-row__preview{display:grid;justify-items:end;gap:2px;min-width:0;max-width:40%}.source-row__preview time{font-size:11px;color:var(--ink-3)}
 </style>

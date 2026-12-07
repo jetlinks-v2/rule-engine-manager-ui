@@ -89,7 +89,7 @@ test('推荐标签只在命中行展示，未选中的推荐项仍需要主动�
     'vue-i18n': {useI18n:({messages})=>({t:key=>messages.zh[key],locale:ref('zh')})},
     [fileURLToPath(new URL('../components/Metric/MetricValue.vue',import.meta.url))]: {__esModule:true,default:{}},
   })('components/Metric/source-picker/sources/SourceItemRow.vue').default
-  const item=sourceItems([propertyMethod(temperature)])[0]
+  const item=sourceItems([propertyMethod({...temperature,description:'观测温度'})])[0]
   const clicks=[]
   for (const recommended of [false,true]) {
     const view=createMetricRenderer()
@@ -100,6 +100,8 @@ test('推荐标签只在命中行展示，未选中的推荐项仍需要主动�
     try {
       const tags=walk(view.root,node=>node.type === 'a-tag')
       assert.deepEqual(tags.map(textContent),recommended ? ['推荐'] : [])
+      const descriptions=walk(view.root,node=>node.props.class === 'source-row__description')
+      assert.deepEqual(descriptions.map(textContent),['观测温度'])
       const button=walk(view.root,node=>node.type === 'button')[0]
       assert.equal(button.props['aria-pressed'],false)
       assert.equal(clicks.length,Number(recommended))

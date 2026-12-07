@@ -3,7 +3,7 @@ import type { MetricSourceRequest, MetricSourceSelection } from '../../types'
 import { metricSourceSchema, metricSourceSemantics } from '../../sourceSchema'
 import { loadObjectSourceCapabilities, type BusinessCommand, type ObjectSourceCapability } from '../../../../api/metricBusinessSources'
 import { describeMetricProvider } from '../../../../api/metricSources'
-import type { SourceMethod } from './catalog'
+import { queryOutputs, sourceFieldGroup, type SourceMethod } from './catalog'
 
 /** 来源只消费指标管理返回的桥接声明；元数据发现不执行查询。 */
 export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>, object:Ref<{type:string;id:string;name:string}>, visible:Ref<boolean>) {
@@ -25,14 +25,6 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
     return {...capability.reference,configuration:{...capability.reference.configuration,valuePath:path,parameters:values,
       ...(history(capability) && capability.kind !== 'property' ? {historyCapability:capability.id} : {})}}
   }
-  /** 保留原字段语义、类型和层级；一个查询可以提供多个可选输出，不按名称猜来源。 */
-  function outputs(schema:Record<string,unknown>, name:string, path='$', expands?:Record<string,unknown>):{path:string;name:string;schema:Record<string,unknown>;expands?:Record<string,unknown>}[] {
-    const result: {path:string;name:string;schema:Record<string,unknown>;expands?:Record<string,unknown>}[] = [{path,name,schema,expands}]
-    if (Array.isArray(schema.properties)) for (const field of schema.properties) {
-      result.push(...outputs(field.valueType || {},field.name || field.id,path === '$' ? field.id : `${path}.${field.id}`,field.expands))
-    }
-    return result
-  }
   async function describe(capability:ObjectSourceCapability, target:{type:string;id:string}):Promise<SourceMethod[]> {
     // 原生物消息已按实例物模型投影为属性/事件，不重复展示同一个订阅入口。
     if (capability.kind === 'action' || capability.event?.transport === 'thingMessage' || request.value?.context.scope === 'children') return []
@@ -51,11 +43,11 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
       command = {...command,inputs:(command.inputs || []).filter(input=>!capability.configurableParameters || capability.configurableParameters.includes(input.id))}
     }
     const kind = event ? 'businessEvent' as const : 'businessQuery' as const
-    const fields = property ? [{path:'$',name:capability.name,schema,expands:capability.metadata.expands}]
-      : outputs(schema,capability.name,'$',command?.expands)
+    const fields = property ? [{path:'$',name:capability.name,schema,expands:capability.metadata.expands,description:capability.metadata.description}]
+      : queryOutputs(schema,capability.name,'$',command?.expands,command?.description)
     return fields.map(field=>({
-      key:`${kind}:${capability.id}:${field.path}`,kind,id:capability.id,name:field.name,group:capability.name,
-      description:command?.description,capability,command,valuePath:field.path,valueType:field.schema,expands:field.expands,
+      key:`${kind}:${capability.id}:${field.path}`,kind,id:capability.id,name:field.name,group:sourceFieldGroup(capability.name,field.expands),
+      description:field.description,capability,command,valuePath:field.path,valueType:field.schema,expands:field.expands,
       unit:typeof field.schema.unit === 'string' ? field.schema.unit : undefined,
       capabilities:capability.capabilities?.filter(item=>item !== 'maintainedHistory')
         || (event ? ['subscribe'] : history(capability) ? ['history'] : hasTimeWindow(capability) ? [] : ['current']),
