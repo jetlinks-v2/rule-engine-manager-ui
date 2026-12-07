@@ -103,6 +103,17 @@ test('统一填写就近说明自身或固定来源，切换只改变本次填�
   assert.deepEqual(a.configuration.inputMappings.reading,mapping);assert.deepEqual(b.configuration.inputMappings,{})
 })
 
+test('待处理筛选保留待保存和待核实项，排除已保存与已跳过项',async t=>{
+  const Table=load('components/Metric/batch/MetricBatchTable.vue').default
+  const rows=['ready','failed','unknown','activationFailed','checking','saving','saved','existing'].map(status=>({...row(status),status}))
+  rows.push({...row('excluded'),excluded:true})
+  const view=mount(Table,{group:{key:'group',template,configuration:{}},rows,editable:()=>false,issues:()=>({reading:'missing'}),busy:false,checking:false,started:true});t.after(view.close)
+  const table=()=>walk(view.root,node=>node.type==='table-control')[0]
+  walk(view.root,node=>node.type==='a-select' && node.props['aria-label']==='batchFilterRows')[0].props['onUpdate:value']('issues')
+  await flush()
+  assert.deepEqual(table().props['data-source'].map(row=>row.key),['ready','failed','unknown','activationFailed','checking','saving'])
+})
+
 test('复杂参数普通收起保留到批次草稿，取消、Esc和撤权不接受本格编辑',async t=>{
   const Cell=load('components/Metric/batch/MetricBatchParameterCell.vue').default,changes=[]
   const props=reactive({parameter:{id:'options',valueType:{type:'object'}},modelValue:{tag:'原值'},disabled:false,

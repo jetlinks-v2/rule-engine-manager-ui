@@ -121,6 +121,40 @@ test('保存超时保留未知状态，经稳定slot读取完整配置核实，�
   } finally {scope.stop()}
 })
 
+test('启用响应丢失先核实实际状态，确认前不重写，核实后沿用最新修订',async()=>{
+  for (const committed of [true,false]) {
+    const records=new Map();let writes=0,reads=0,timeout=true
+    const api={byOwner:async()=>[],getConfig:async id=>{reads++;return [...records.values()].find(value=>value.id===id)},saveConfig:async value=>{
+      writes++
+      const previous=records.get(value.ownerId)
+      if(previous && previous.revision!==value.revision)throw new Error('revision conflict')
+      const saved={...structuredClone(value),id:value.id || `config-${value.ownerId}`,revision:value.revision+1}
+      if(value.ownerId==='b' && value.state==='enabled' && timeout) {
+        timeout=false
+        if(committed)records.set(value.ownerId,saved)
+        throw Object.assign(new Error('timeout'),{code:'ECONNABORTED'})
+      }
+      records.set(value.ownerId,saved);return saved
+    }}
+    const {scope,state,prepare}=setup(api)
+    try {
+      await prepare();await state.save(true)
+      const row=state.rows.value[1],slot=row.configuration.slot
+      assert.equal(row.status,'unknown');assert.equal(row.configuration.id,'config-b')
+      assert.equal(state.remaining.value.length,1);assert.equal(state.pending.value.length,0)
+      const before=writes
+      await state.save(true);assert.equal(writes,before,'结果未确认时不自动重试启用')
+      await state.reconcile(row)
+      assert.equal(reads,1);assert.equal(writes,before)
+      assert.equal(row.configuration.revision,committed?2:1)
+      assert.equal(row.status,committed?'saved':'activationFailed')
+      if(!committed){await state.save(true);assert.equal(writes,before+1);assert.equal(row.status,'saved')}
+      assert.equal(row.configuration.slot,slot);assert.equal(state.completed.value,3)
+      assert.equal(state.remaining.value.length,0)
+    } finally {scope.stop()}
+  }
+})
+
 test('继承和同模板配置默认跳过，撤权停止尚未发出的写入',async()=>{
   let writes = 0
   const api = {byOwner:async(_type,id)=>id === 'b' ? [{...config(),ownerId:'parent',scope:'children'}] : [],saveConfig:async value=>{writes++;return {...value,id:'saved',revision:1}}}

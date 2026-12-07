@@ -16,9 +16,10 @@ export function useMetricBatch(context:Ref<MetricContext>, picker:Ref<MetricSour
   let stopped = false, disposed = false, generation = 0
   let sourceQueue = Promise.resolve()
   const sourceVersions = new Map<string,number>()
-  const pending = computed(()=>rows.value.filter(row=>!row.excluded && ['ready','failed','activationFailed'].includes(row.status)))
+  const remaining = computed(()=>rows.value.filter(row=>!row.excluded && !['saved','existing'].includes(row.status)))
+  const pending = computed(()=>remaining.value.filter(row=>['ready','failed','activationFailed'].includes(row.status)))
   const completed = computed(()=>rows.value.filter(row=>row.status === 'saved').length)
-  const dirty = computed(()=>groups.value.length > 0 && rows.value.some(row=>!row.excluded && !['saved','existing'].includes(row.status)))
+  const dirty = computed(()=>groups.value.length > 0 && remaining.value.length > 0)
   const sourcesLoading = computed(()=>rows.value.some(row=>row.sourcesLoading))
   const incomplete = computed(()=>pending.value.filter(row=>Object.keys(inputIssues(row)).length).length)
 
@@ -188,7 +189,10 @@ export function useMetricBatch(context:Ref<MetricContext>, picker:Ref<MetricSour
         if (!disposed) { row.configuration = saved; row.status = 'saved' }
       } catch (cause) {
         if (disposed) return
-        if (cause instanceof MetricActivationError) { row.configuration = cause.configuration; row.status = 'activationFailed' }
+        if (cause instanceof MetricActivationError) {
+          row.configuration = cause.configuration
+          row.status = batchTransportUnknown(cause.cause) ? 'unknown' : 'activationFailed'
+        }
         else row.status = batchTransportUnknown(cause) ? 'unknown' : 'failed'
         row.error = errorText(cause)
       }
@@ -211,6 +215,6 @@ export function useMetricBatch(context:Ref<MetricContext>, picker:Ref<MetricSour
   }
   watch(objects,()=>{if(groups.value.length)void rebuild()},{deep:true})
   onScopeDispose(()=>{disposed = true; stopped = true; generation++})
-  return {objects,groups,rows,editing,busy,checking,started,error,pending,completed,dirty,templates,categories,catalogLoading,catalogError,
+  return {objects,groups,rows,editing,busy,checking,started,error,pending,remaining,completed,dirty,templates,categories,catalogLoading,catalogError,
     sourcesLoading,incomplete,loadTemplates,addTemplate,inputIssues,editable,setParameter,setInput,fill,edit,prepared,rebuild,ownInputs,removeGroup,resetRow,save,reconcile,stop:()=>{stopped = true}}
 }

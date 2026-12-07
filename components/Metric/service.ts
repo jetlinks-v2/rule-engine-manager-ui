@@ -15,7 +15,7 @@ export function createConfig(context: MetricContext): MetricConfig {
 }
 export class MetricActivationError extends Error {
   constructor(public readonly configuration: MetricConfig, cause: unknown) {
-    super(cause instanceof Error ? cause.message : String(cause))
+    super(cause instanceof Error ? cause.message : String(cause), { cause })
     this.name = 'MetricActivationError'
   }
 }

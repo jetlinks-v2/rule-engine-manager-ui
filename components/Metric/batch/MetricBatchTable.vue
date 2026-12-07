@@ -55,7 +55,7 @@ const canFillTogether = computed(()=>props.rows.length > 1 && (props.group.templ
 const template = computed(()=>localizedTemplate(props.group.template,String(locale.value)))
 const locked = computed(()=>props.busy || props.checking || props.started)
 const filters = computed(()=>[{value:'all',label:t('batchAllRows')},{value:'changed',label:t('batchChangedRows')},{value:'issues',label:t('batchIssueRows')}])
-const visible = computed(()=>props.rows.filter(row=>filter.value === 'changed' ? !!row.overrides?.length : filter.value === 'issues' ? Object.keys(props.issues(row)).length || ['failed','unknown','activationFailed'].includes(row.status) : true))
+const visible = computed(()=>props.rows.filter(row=>filter.value === 'changed' ? !!row.overrides?.length : filter.value === 'issues' ? !row.excluded && !['saved','existing'].includes(row.status) : true))
 const targets = computed(()=>props.rows.filter(row=>props.editable(row) && (!selected.value || selected.value.includes(row.key))))
 const rowSelection = computed(()=>canFillTogether.value ? {selectedRowKeys:targets.value.map(row=>row.key),onChange:(keys:(string|number)[])=>{selected.value = keys.map(String)},getCheckboxProps:(row:MetricBatchRow)=>({disabled:!props.editable(row)})} : undefined)
 const columns = computed(()=>[

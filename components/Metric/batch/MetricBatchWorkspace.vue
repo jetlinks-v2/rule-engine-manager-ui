@@ -18,7 +18,7 @@
       <MetricBatchTable v-for="group in groups" :key="group.key" :group="group" :rows="rows.filter(row=>row.groupKey === group.key)" :picker="binding?.pickSource" :editable="state.editable" :issues="state.inputIssues" :busy="busy" :checking="checking" :started="started" :scroll-container="body" @remove="removeGroup(group.key)" @input="state.setInput" @parameter="state.setParameter" @fill="fill" @advanced="edit(undefined,$event)" @reset="resetRow" @reconcile="reconcile" />
     </div>
     <StickyActionBar v-if="!editing && groups.length">
-      <template #hint><span v-if="rows.length" role="status" aria-live="polite">{{ incomplete ? t('batchIncompleteRows',{count:incomplete}) : t('batchProgress',{done:completed,total:rows.length,pending:pending.length}) }}</span></template>
+      <template #hint><span v-if="rows.length" role="status" aria-live="polite">{{ incomplete ? t('batchIncompleteRows',{count:incomplete}) : t('batchProgress',{done:completed,total:rows.length,pending:remaining.length}) }}</span></template>
       <a-button v-if="busy" @click="stop">{{ t('batchStop') }}</a-button>
       <template v-else><a-button @click="close">{{ t('close') }}</a-button><a-button :disabled="!pending.length || checking || sourcesLoading || !!incomplete || !context.editable" @click="save(false)">{{ t('saveWithoutEnabling') }}</a-button><a-button type="primary" :disabled="!pending.length || checking || sourcesLoading || !!incomplete || !context.editable" @click="save(true)">{{ t('saveEnable') }}</a-button></template>
     </StickyActionBar>
@@ -60,7 +60,7 @@ let binding:MetricSourcePickerBinding | undefined, sourceError = ''
 const sourcePicker = computed(()=>binding?.pickSource)
 const state = useMetricBatch(context,sourcePicker,key=>t(key))
 try { binding = (props.provider.useSourcePicker || useMetricSourceAdapter)(editorContext) } catch (cause) { sourceError = errorText(cause) }
-const {objects,groups,rows,editing,busy,checking,started,pending,completed,dirty,incomplete,sourcesLoading,edit,prepared,removeGroup,resetRow,save,reconcile,stop} = state
+const {objects,groups,rows,editing,busy,checking,started,pending,remaining,completed,dirty,incomplete,sourcesLoading,edit,prepared,removeGroup,resetRow,save,reconcile,stop} = state
 const choices = useMetricBatchObjects(context,props.provider,objects,computed(()=>started.value || busy.value))
 const catalog = computed(()=>state.templates.value.map(entity=>({...entity,template:localizedTemplate(entity.template,String(locale.value))})))
 function scrollOptions(event:Event) {const element = event.target as HTMLElement;if(element.scrollTop + element.clientHeight >= element.scrollHeight - 8)void choices.load()}
