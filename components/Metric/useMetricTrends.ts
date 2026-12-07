@@ -3,6 +3,7 @@ import { Observable } from 'rxjs'
 import { bufferOnFrame } from '@jetlinks-web-core/utils/streamFrame'
 import { metricApi } from './api'
 import { errorText, newerMetricValue } from './service'
+import { historyIntervals } from './history/projection'
 import type { MetricReadApi, MetricConfig, MetricHistoryRequest, MetricReference, MetricResultFrame, MetricValue } from './types'
 
 export interface MetricTrendTarget { id: string; configId?: string; key: string; outputs: string[]; recordingOutputs?:string[]; intervalOutputs?: string[]; targetType?: string; targetId?: string }
@@ -12,7 +13,7 @@ export interface MetricHistoryState {
   loading: boolean
   error: string
   latestLoading?: boolean
-  limit?: number
+  paging?: boolean
 }
 export interface MetricHistoryScope {
   configurations: Ref<MetricConfig[]>
@@ -23,11 +24,10 @@ export interface MetricHistoryScope {
   refreshLatest: () => Promise<void>
 }
 export const metricHistoryKey: InjectionKey<MetricHistoryScope> = Symbol('metric-history')
-export const METRIC_DETAIL_HISTORY_LIMIT = 1000
 
-/** 概览与独立详情使用同一有界查询口径；一次配置查询覆盖其全部输出。 */
-export function metricHistoryRequest(outputs: string[], bounds: [number, number], intervalsOnly = false, limit = 200): MetricHistoryRequest {
-  return { outputs, ...(intervalsOnly ? { intervalsOnly: true } : {}), query: { paging: true, pageSize: limit, pageIndex: 0,
+/** 概览分页取样，详情按所选时段流式读取；一次配置查询覆盖其全部输出。 */
+export function metricHistoryRequest(outputs: string[], bounds: [number, number], intervalsOnly = false, paging = true): MetricHistoryRequest {
+  return { outputs, ...(intervalsOnly ? { intervalsOnly: true } : {}), query: { paging, pageSize: 200, pageIndex: 0,
     sorts: [{ name: 'timestamp', order: 'desc' }], terms: intervalsOnly
       ? [{ column: 'intervalStart', termType: 'lt', value: bounds[1] }, { column: 'intervalEnd', termType: 'gt', value: bounds[0] }]
       : [{ column: 'timestamp', termType: 'between', value: bounds }] } }
@@ -49,7 +49,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   let running = 0
   let bounds: [number, number] = customRange.value || [Date.now() - range.value, Date.now()]
   const admitted = computed(() => new Set([...visible.value, ...(selected.value ? [selected.value.configId] : [])]))
-  const historyLimit = (id:string) => selected.value?.configId === id ? METRIC_DETAIL_HISTORY_LIMIT : 200
+  const historyPaging = (id:string) => selected.value?.configId !== id
   const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(changes => {
     for (const change of changes) {
       if (owners.has(change.target)) change.isIntersecting ? intersections.add(change.target) : intersections.delete(change.target)
@@ -90,15 +90,15 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   function stopStream(id: string) { const current = streams.get(id); streams.delete(id); current?.stop(); current?.release() }
   function readStream(target: MetricTrendTarget, initial: MetricHistoryState) {
     const id = target.id
-    const capacity = Math.max(400, initial.limit || 200)
+    const capacity = initial.paging === false ? Infinity : 400
     let released = false
     let historyStarted = false
     let firstFrame = true, pendingReset = false
     const job = { stop: () => {}, release: () => { if (!released) { released = true; running--; queueMicrotask(drain) } } }
     streams.set(id, job)
     const scope = target.targetType && target.targetId ? { targetType: target.targetType, targetId: target.targetId } : {}
-    const source = new Observable<MetricResultFrame>(subscriber => api.watchResults!(target.configId || id, { ...metricHistoryRequest(target.outputs, initial.bounds, false, initial.limit), ...scope,
-      intervalOutputs: target.intervalOutputs, intervalQuery: metricHistoryRequest(target.intervalOutputs || [], initial.bounds, true, initial.limit).query,
+    const source = new Observable<MetricResultFrame>(subscriber => api.watchResults!(target.configId || id, { ...metricHistoryRequest(target.outputs, initial.bounds, false, initial.paging), ...scope,
+      intervalOutputs: target.intervalOutputs, intervalQuery: metricHistoryRequest(target.intervalOutputs || [], initial.bounds, true, initial.paging).query,
       interval: stream?.interval.value ?? 1000 }, frame => subscriber.next(frame), cause => subscriber.error(cause)))
     const subscription = source.pipe(bufferOnFrame()).subscribe({ next(frames) {
       if (!active || streams.get(id) !== job) return
@@ -121,7 +121,13 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
         else if (frame.kind === 'latest' && frame.latest) {
           const end = customRange.value ? state.bounds[1] : Date.now()
           const nextBounds: [number, number] = customRange.value ? state.bounds : [end - range.value, end]
-          const values = new Map((historyStarted ? state.values : []).map(value => [value.resultId || JSON.stringify([value.metricId, value.evaluationTime, value.eventTime]), value]))
+          const retained = (historyStarted ? state.values : []).filter(value => {
+            if (initial.paging !== false || customRange.value) return true
+            if (target.intervalOutputs?.includes(value.metricId)) return historyIntervals([value], undefined, nextBounds).length > 0
+            const time = value.evaluationTime || value.eventTime || 0
+            return time >= nextBounds[0] && time <= nextBounds[1]
+          })
+          const values = new Map(retained.map(value => [value.resultId || JSON.stringify([value.metricId, value.evaluationTime, value.eventTime]), value]))
           for (const value of Object.values(frame.latest.outputs)) {
             // 停录仍接收最新读数；不能把实时结果继续积累成页面内的历史记录。
             if (target.recordingOutputs && !target.recordingOutputs.includes(value.metricId)) continue
@@ -157,10 +163,10 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     const normal = target.outputs.filter(output => !intervalOutputs.includes(output))
     const configId = target.configId || target.id
     const scope = target.targetType && target.targetId ? { targetType: target.targetType, targetId: target.targetId } : {}
-    const values = normal.length ? await api.history(configId, { ...metricHistoryRequest(normal, state.bounds, false, state.limit), ...scope }) : []
+    const values = normal.length ? await api.history(configId, { ...metricHistoryRequest(normal, state.bounds, false, state.paging), ...scope }) : []
     // Serial subqueries retain the panel's three-request limit and discard obsolete follow-ups.
     if (!active || entries.value[target.id] !== state || !intervalOutputs.length) return values
-    return [...values, ...await api.history(configId, { ...metricHistoryRequest(intervalOutputs, state.bounds, true, state.limit), ...scope })]
+    return [...values, ...await api.history(configId, { ...metricHistoryRequest(intervalOutputs, state.bounds, true, state.paging), ...scope })]
   }
   function reconcile() {
     const current = new Map(targets.value.map(target => [target.id, target]))
@@ -175,7 +181,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     for (const id of admitted.value) {
       const target = current.get(id)
       if (!target || entries.value[id]) continue
-      const state: MetricHistoryState = { values: [], bounds: [...bounds], loading: true, latestLoading: Boolean(api.watchResults), error: '', limit:historyLimit(id) }
+      const state: MetricHistoryState = { values: [], bounds: [...bounds], loading: true, latestLoading: Boolean(api.watchResults), error: '', paging:historyPaging(id) }
       entries.value = { ...entries.value, [id]: state }
       keys.set(id, target.key)
       queued.set(id, { target, state })
@@ -191,7 +197,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       if (restart && !admitted.value.has(key)) { delete next[key]; continue }
       if ((!id || id === key) && admitted.value.has(key) && previous && (restart || !previous.loading)) {
         stopStream(key)
-        const state = { ...previous, bounds: [...bounds] as [number, number], loading: true, error: '', limit:historyLimit(key) }
+        const state = { ...previous, bounds: [...bounds] as [number, number], loading: true, error: '', paging:historyPaging(key) }
         next[key] = state
         queued.set(key, { target, state })
       }
@@ -202,7 +208,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   watch(targets, reconcile, { immediate: true })
   watch(admitted, reconcile)
   watch(() => selected.value?.configId, (id,previous) => {
-    for (const key of new Set([id,previous])) if (key && entries.value[key] && entries.value[key].limit !== historyLimit(key)) refresh(key,true)
+    for (const key of new Set([id,previous])) if (key && entries.value[key] && entries.value[key].paging !== historyPaging(key)) refresh(key,true)
   })
   // 最新值变化由结果流更新；不能把一次快照赋值转换为整轮历史查询。
   if (stream) watch(stream.interval, () => refresh(undefined, true))

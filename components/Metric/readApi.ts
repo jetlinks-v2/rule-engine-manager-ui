@@ -1,6 +1,7 @@
 import { request, type Request } from '@jetlinks-web/core'
 import { subscribeSocketTopic } from '@jetlinks-web-core/utils/websocket-subscriptions'
 import { createRuntimeNdJson } from '@jetlinks-web-core/utils/ndjson'
+import { postRuntimeNdJson } from '@jetlinks-web-core/utils/ndjson-precision'
 import { parseJsonResponseWithPrecision } from '@jetlinks-web-core/utils/json'
 import { map } from 'rxjs'
 import { createMetricResultStreams, type MetricWatchFrame } from './resultStreams'
@@ -11,7 +12,7 @@ const options = { hiddenError: true, transformResponse: [parseJsonResponseWithPr
 const http: Pick<Request, 'get' | 'post' | 'put' | 'remove'> = request
 const id = encodeURIComponent
 export const metricNdjsonWatchResults = createMetricResultStreams((targets, next, error) => {
-  const subscription = createRuntimeNdJson().post('/metric/configs/_watch', { targets }).pipe(map((value: unknown) => {
+  const subscription = postRuntimeNdJson('/metric/configs/_watch', { targets }).pipe(map((value: unknown) => {
     const envelope = value as { result?: MetricWatchFrame; success?: boolean; status?: number; message?: string }
     if (envelope.success === false || envelope.status && envelope.status >= 400) throw new Error(envelope.message || String(envelope.status))
     return envelope.result || value as MetricWatchFrame
@@ -65,6 +66,8 @@ export const metricApi: MetricReadApi = {
   configTemplate: async (configId, target) => result(await http.get<MetricTemplate>(`/metric/configs/${id(configId)}/template`, target, options)),
   latest: async (configIds, target) => result(await http.post<MetricLatest[]>('/metric/configs/_latest', { configIds, ...target }, options)),
   watchResults: (configId, query, next, error) => {
+    // 完整历史沿 HTTP 流的背压读取，分页概览继续使用轻量逻辑订阅。
+    if (query.query?.paging === false || query.intervalQuery?.paging === false) return metricNdjsonWatchResults(configId, query, next, error)
     const subscription = subscribeSocketTopic<MetricResultFrame>(`metric-watch-${crypto.randomUUID()}`,
       '/metric/configs/results', { configId, query, includeHistory: true })
       .subscribe({ next, error, complete: () => error(new Error('Metric stream closed')) })

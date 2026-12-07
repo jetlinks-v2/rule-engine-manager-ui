@@ -16,8 +16,8 @@ const wsClient = { getWebSocket: (id, topic, parameter) => ({ subscribe: observe
   return { unsubscribe: () => { stream.stopped = true } }
 } }) }
 const sampled = []
-const createRuntimeNdJson = () => ({ post:(path, body) => new Observable(observer => {
-  const stream = { path, body, observer, stopped:false }; sampled.push(stream)
+const createRuntimeNdJson = (_onRequest,options) => ({ post:(path, body) => new Observable(observer => {
+  const stream = { path, body:typeof body==='string' ? JSON.parse(body) : body, options, observer, stopped:false }; sampled.push(stream)
   return () => { stream.stopped = true }
 }) })
 const load = createMetricLoader({ '@jetlinks-web/core': { request, wsClient }, [resolve(sourceRoot,'utils/json/index.ts')]:precision,
@@ -183,6 +183,21 @@ test('模板分类读取平台字典当前文案和顺序，业务失败不伪�
   status = 403
   await assert.rejects(metricApi.templateCategories(), /Denied/)
   status = 200; payload = []
+})
+
+test('完整历史自动复用NDJSON流，10001条历史不经过WebSocket缓冲且取消释放请求',async()=>{
+  const before=streams.length,received=[]
+  const query={outputs:['value'],query:{paging:false,terms:[{column:'timestamp',termType:'between',value:[0,86400000]}]},interval:1000}
+  const stop=metricApi.watchResults('full-day',query,frame=>received.push(frame),error=>assert.fail(error.message))
+  await new Promise(resolve=>queueMicrotask(resolve))
+  const stream=sampled.at(-1),subscriptionId=stream.body.targets[0].subscriptionId
+  assert.equal(stream.path,'/metric/configs/_watch');assert.deepEqual(stream.body.targets[0].query,query)
+  assert.equal(streams.length,before)
+  assert.equal(stream.options.deserializer('{"value":9007199254740993}').value,'9007199254740993')
+  for(let i=0;i<10001;i++)stream.observer.next({subscriptionId,frame:{kind:'history',value:{value:i}}})
+  stream.observer.next({subscriptionId,frame:{kind:'ready'}})
+  assert.equal(received.length,10002);assert.equal(received.at(-1).kind,'ready')
+  stop();await new Promise(resolve=>queueMicrotask(resolve));assert.equal(stream.stopped,true)
 })
 
 test('可见指标直接增删WebSocket逻辑订阅，其他指标不重建且不发起NDJSON',()=>{

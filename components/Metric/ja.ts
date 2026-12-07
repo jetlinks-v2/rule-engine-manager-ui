@@ -126,7 +126,7 @@ export const metricJapaneseMessages = {
   pastCalculations:'以前の計算',
   choosePastCalculation:'以前の設定を選択',
   noPastCalculations:'計算設定を変更すると、以前の記録をここで確認できます',
-  historyAutomatic:'自動', historyAutoRecords:'自動 · 明細', historyAutoBuckets:'自動 · 時間帯別', historyAutomaticHint:'記録が少ない場合は明細を表示します。読み取り上限に達した場合は、期間全体を時間帯別の最終有効値で表示します。', historyAggregation:'履歴集計',
+  historyAutomatic:'自動', historyAutoRecords:'自動 · 明細', historyAutoBuckets:'自動 · 時間帯別', historyAutomaticHint:'記録の密度に応じて明細または時間帯別の集計を表示します。明細に切り替えると、選択した期間のすべての記録を確認できます。', historyAggregation:'履歴集計',
   historyRaw:'保存された結果',
   historyBucket:'集計間隔',
   historyBucketAuto:'自動',

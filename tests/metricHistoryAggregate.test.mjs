@@ -23,7 +23,7 @@ test('详情自动展示完整明细，密集记录切换整段汇总；用户�
   for (const [output,operation] of [[{metricId:'v',valueType:'double'},'last'],[{metricId:'v',valueType:'boolean'},'distribution'],
     [{metricId:'v',valueType:'double',aggregatable:false},undefined]]) {
     calls.length=0
-    const props=reactive({reference:{configId:'C',outputId:'v'},output,bounds:[1000,3601000],queryKey:'hour',limited:false,loading:false})
+    const props=reactive({reference:{configId:'C',outputId:'v'},output,bounds:[1000,3601000],queryKey:'hour',recordCount:0,loading:false})
     const {renderer,root}=createMetricRenderer(),app=renderer.createApp({setup:()=>()=>h(View,props)})
     for(const name of ['a-select','a-select-option','a-skeleton','a-alert','a-button','a-tooltip','AIcon'])app.component(name,passthrough(name))
     app.mount(root)
@@ -31,7 +31,7 @@ test('详情自动展示完整明细，密集记录切换整段汇总；用户�
       await flush()
       if (operation==='last') {
         assert.equal(calls.length,0,'适量记录直接显示完整明细')
-        props.loading=true;props.limited=true;await flush();assert.equal(calls.length,0,'等待明细流完成')
+        props.loading=true;props.recordCount=10001;await flush();assert.equal(calls.length,0,'等待明细流完成')
         props.loading=false;await flush()
       }
       assert.equal(calls[0]?.operation,operation)
@@ -44,7 +44,7 @@ test('详情自动展示完整明细，密集记录切换整段汇总；用户�
       if (operation==='last') {
         walk(root,node=>node.type==='a-select')[0].props.onChange('auto');await flush()
         assert.equal(calls.at(-1).operation,'last')
-        props.limited=false;await flush()
+        props.recordCount=10;await flush()
         assert.equal(walk(root,node=>node.type==='a-select')[0].props.value,'auto')
         assert.equal(calls.length,2,'较小范围恢复明细，不继续聚合查询')
       }
