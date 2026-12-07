@@ -3,7 +3,7 @@ import { useMetricResources } from '../extensions/useMetricResources'
 import { objectDimension } from '../extensions/objectDimensions'
 import type { RegisteredMetricDimension } from '../extensions/registry'
 import type { MetricObjectType } from '../readApi'
-import { loadMetricObjectTypes } from '../api'
+import { loadMetricSubjectTypes } from '../api'
 import { errorText } from '../service'
 import type { MetricContext, MetricObjectSelection, MetricWorkspaceSelection } from '../types'
 
@@ -42,7 +42,7 @@ export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWor
     } catch { return { ownerIds: {} } }
   }
   function remembered(ownerType = readMemory().ownerType): MetricWorkspaceSelection | undefined {
-    return ownerType ? { ownerType, ownerId: readMemory().ownerIds[ownerType] || '' } : undefined
+    return ownerType ? { ownerType, ownerId: '' } : undefined
   }
   const selection = shallowRef<MetricWorkspaceSelection | undefined>(initial.value ? {...initial.value} : remembered())
   const dimension = computed(() => resources.value.dimensions.find(item => item.provider.ownerType === selection.value?.ownerType))
@@ -122,7 +122,7 @@ export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWor
     confirmed.value = undefined
     objectTypes.value = undefined
     try {
-      const types = await loadMetricObjectTypes()
+      const types = await loadMetricSubjectTypes()
       if (!current) return
       objectTypes.value = types
     } catch (cause) {
@@ -131,7 +131,7 @@ export function useMetricWorkspace(scopeKey: Ref<string>, initial: Ref<MetricWor
       if (current) discoveryLoading.value = false
     }
   }, {immediate:true,flush:'sync'})
-  return { resources, selection, dimension, confirmed, context, discoveryLoading, discoveryError,
+  return { resources, objectTypes, selection, dimension, confirmed, context, discoveryLoading, discoveryError,
     reloadDimensions:() => { discoveryVersion.value++ },
     unavailable: computed(() => !discoveryLoading.value && !discoveryError.value && (unavailable.value || !!selection.value && !dimension.value)), chooseOverview, chooseDimension, confirmObject, restoreSelection }
 }

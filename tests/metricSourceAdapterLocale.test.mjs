@@ -77,15 +77,15 @@ test('source descriptions merge into an existing host composer and follow its lo
     assert.equal(calls.length,3,'two alarm bindings share one metadata read')
     api.loadMetricOutput = async () => ({config:{id:'source',ownerType:'product',ownerId:'p',targetType:'device',scope:'children',state:'enabled',dataVersion:'v1'},
       template:{name:'Period statistics',inputDefinitions:[],parameterDefinitions:[],definitions:[],outputs:[{metricId:'seconds',label:'Energized',unit:'s',persist:true},{metricId:'from',persist:true},{metricId:'coverage',persist:true}]}})
-    api.loadMetricProductName = async () => 'Machine'
+    api.loadMetricSourceObjectName = async () => 'Machine'
     const statistical = {kind:'metric',configId:'source',id:'seconds',sourceDataVersion:'v1',statistics:{memberType:'device',sourceType:'product',sourceId:'p',operation:'count',operator:'gt',value:0,maxAge:'PT10M',period:'day',zone:'Asia/Shanghai',periodMetricId:'from',coverageMetricId:'coverage'}}
     const counts = await adapter.pickSource.describe(context.value, {count:statistical,seconds:{...statistical,statistics:{...statistical.statistics,operation:'sum',operator:undefined,value:undefined}},
       stale:{...statistical,sourceDataVersion:'v0'}})
     assert.equal(counts.count.unit,undefined)
     assert.equal(counts.seconds.unit,'s')
-    assert.match(counts.count.detail,/Count matching devices.*Greater than 0.*Today/)
+    assert.match(counts.count.detail,/Count matching objects.*Greater than 0.*Today/)
     assert.match(counts.count.detail,/Updated within 10 minutes/)
-    assert.match(counts.count.detail,/Product Machine/)
+    assert.match(counts.count.detail,/Machine/)
     host.locale.value = 'zh'
     const localized = await adapter.pickSource.describe(context.value, {count:statistical})
     assert.match(localized.count.detail,/10 分钟内更新/)
@@ -94,7 +94,7 @@ test('source descriptions merge into an existing host composer and follow its lo
     host.locale.value = 'ja'
     await nextTick()
     const japanese = await adapter.pickSource.describe(context.value, {count:statistical})
-    assert.match(japanese.count.detail,/一致するデバイス数.*より大きい 0.*本日/)
+    assert.match(japanese.count.detail,/一致する対象数.*より大きい 0.*本日/)
     assert.match(japanese.count.detail,/10 分以内に更新/)
     assert.equal(adapter.pickSource.sourceOptions.find(option=>option.value === 'businessQuery').description,'計算時に関連する業務データを取得')
     host.locale.value = 'zh'

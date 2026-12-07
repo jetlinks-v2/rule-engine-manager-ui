@@ -10,9 +10,9 @@ export function objectDimension(id:string,metadata:()=>MetricObjectType | undefi
     icon:metadata()?.metricSource?.icon || metadata()?.icon || 'AppstoreOutlined',
     navigator:markRaw(defineComponent({
       props:{selectedId:String},emits:['select'],
-      setup:(props,{emit})=>()=>h(ObjectMetricNavigator,{objectType:id,selectedId:props.selectedId,
+      setup:(props,{emit,slots})=>()=>h(ObjectMetricNavigator,{objectType:id,selectedId:props.selectedId,
         icon:metadata()?.metricSource?.icon || metadata()?.icon || 'AppstoreOutlined',
-        onSelect:(value:MetricObjectSelection | undefined,origin:MetricSelectionOrigin)=>emit('select',value,origin)}),
+        onSelect:(value:MetricObjectSelection | undefined,origin:MetricSelectionOrigin)=>emit('select',value,origin)},slots),
     })),
   }}
 }

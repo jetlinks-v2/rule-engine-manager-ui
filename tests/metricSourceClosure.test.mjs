@@ -11,17 +11,20 @@ const temperature={id:'temperature',name:'温度',valueType:{type:'double'},expa
 const query={id:'summary',name:'统计',kind:'query',configurableParameters:['limit'],bindings:{id:{source:'subjectId'}}}
 let capabilities=[query], denied=false, metadata=async()=>({id:'read',name:'读取',inputs:[{id:'id'},{id:'limit',valueType:{type:'long'}}],output:{type:'object',properties:[{...temperature},{id:'count',name:'数量',valueType:{type:'long'}}]}})
 const api={
+  loadMetricTypeSources:async()=>({properties:[],events:[]}),
   loadMetricObjectSources:async(type,id)=>{reads.push([type,id]);if(denied)throw Error('denied');return {properties:[temperature],events:[]}},
-  loadMetricBuiltins:async()=>[],loadMetricInheritedOutputs:async()=>[],loadMetricProductName:async id=>id,
+  loadMetricBuiltins:async()=>[],loadMetricInheritedOutputs:async()=>[],loadMetricProductName:async id=>id,loadMetricSourceObjectName:async(type,id)=>id,loadMetricStatisticsCapabilities:async()=>[],
   queryMetricDevices:(...args)=>deviceCandidates(...args),queryMetricProducts:async()=>({data:[],total:0}),
   describeMetricProvider:async()=>({schema:{type:'object',properties:{active:{type:'boolean',expands:{semanticId:'urn:active'}}}},capabilities:['subscribe']}),
 }
 const business={
+  loadTypeSourceCapabilities:async type=>typeCatalogReply(type),
   loadObjectSourceCapabilities:async(type,id)=>{reads.push(['capabilities',type,id]);if(denied)throw Error('denied');return Promise.all(capabilities.map(async capability=>({...capability,reference:{provider:'ontology',sourceType:capability.id,configuration:{}},metadata:capability.kind==='query' ? (metadataReads.push([type,id,capability.id]),await metadata(capability.id)) : {}})))},
   loadObjectSourceMetadata:async(type,id,capability)=>{metadataReads.push([type,id,capability]);return metadata(capability)},
   loadMetricObjectTypes:async()=>[],queryMetricBusinessObjects:(...args)=>objectCandidates(...args),
 }
 let catalogReply
+let typeCatalogReply=async()=>[]
 const catalogSnapshot=business.loadObjectSourceCapabilities
 business.loadObjectSourceCapabilities=(...args)=>catalogReply ? catalogReply(...args) : catalogSnapshot(...args)
 const load=createMetricLoader({
@@ -33,6 +36,36 @@ const {useMetricSourcePicker}=load(fileURLToPath(new URL('../components/Metric/s
 const {sourceItems,mappingSourceKind}=load(fileURLToPath(new URL('../components/Metric/source-picker/sources/catalog.ts',import.meta.url)))
 const context={ownerType:'device',ownerId:'D1',targetType:'device',targetId:'D1',label:'当前设备'}
 function fixture(){const scope=effectScope();return {scope,state:scope.run(useMetricSourcePicker)}}
+
+test('全部对象从类型目录选择告警摘要，保存相对目标并可重开，不查询样例对象',async()=>{
+  const {scope,state}=fixture(),typeCalls=[]
+  const summary={id:'alarmCount',name:'当前告警数',valueType:{type:'long'}}
+  const capability={id:'alarms/summary',name:'当前告警摘要',kind:'property',capabilities:['current'],
+    reference:{provider:'objects',sourceType:'property',configuration:{providerId:'alarms',property:'summary'}},
+    metadata:{id:'summary',valueType:{type:'object',properties:[summary]}}}
+  typeCatalogReply=async type=>{typeCalls.push(type);return [capability]}
+  const request={context:{ownerType:'device',ownerId:'',targetType:'device',targetId:'*',scope:'type',label:'设备'},
+    input:{id:'alarms',valueType:{type:'object',properties:[summary]}}}
+  const before=reads.length
+  try{
+    const pending=state.pickSource(request);await flush();await flush()
+    assert.ok(typeCalls.length);assert.ok(typeCalls.every(type=>type==='device'))
+    assert.equal(reads.length,before,'不按实例读取元数据或能力')
+    const method=state.items.value.flatMap(item=>item.methods).find(item=>item.capability?.id===capability.id)
+    assert.ok(method);state.chooseMethod(method);assert.equal(state.canConfirm.value,true)
+    state.confirm();const selected=await pending
+    assert.equal(selected.mapping.thingType,'device');assert.equal(selected.mapping.thingId,undefined)
+    assert.equal(selected.mapping.providerSource.subject,undefined)
+    assert.equal(selected.mapping.providerSource.configuration.thingId,undefined)
+    assert.equal(selected.mapping.providerSource.configuration.property,'summary')
+    const reopened=state.pickSource({...request,mapping:selected.mapping});await flush();await flush()
+    assert.equal(state.canConfirm.value,true);assert.equal(state.method.value.capability.id,capability.id)
+    typeCatalogReply=async()=>{throw Error('denied')};await state.business.load()
+    assert.equal(state.business.failed.value,true);assert.equal(state.business.methods.value.length,0)
+    assert.equal(state.canConfirm.value,false)
+    state.cancel();assert.equal(await reopened,undefined)
+  }finally{scope.stop();typeCatalogReply=async()=>[]}
+})
 
 test('数值输入选择对象叶子，物理来源不变且重开能恢复路径',async()=>{
   const {scope,state}=fixture()

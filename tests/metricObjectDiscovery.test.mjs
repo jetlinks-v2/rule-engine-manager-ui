@@ -9,28 +9,28 @@ let discover=async()=>[]
 const load=createMetricLoader({
   '@jetlinks-web/vite/dist/dynamic-remote':{dynamicRemoteManager:{}},
   '@jetlinks-web-core/utils/consts':{isSubApp:false},
-  [resolve(sourceRoot,'components/Metric/api.ts')]:{loadMetricObjectTypes:()=>discover()},
+  [resolve(sourceRoot,'components/Metric/api.ts')]:{loadMetricSubjectTypes:()=>discover()},
 })
 const {moduleRegistry}=load('utils/module-registry.ts')
 const {useMetricWorkspace}=load('components/Metric/workspace/useMetricWorkspace.ts')
 const dimension=ownerType=>({ownerType,label:ownerType,navigator:{render(){}},useSourcePicker:()=>({pickSource:async()=>undefined})})
-test('无对象链接恢复上次类型与对象，主动选择概览后下次仍进入概览',async()=>{
+test('无对象链接进入上次业务类型的全部，主动选择概览后下次仍进入概览',async()=>{
   discover=async()=>[{id:'space'},{id:'device'}]
   moduleRegistry.clear();moduleRegistry.register('business',{metricDimensions:{device:dimension('device')}})
   const values=new Map([['metric-workspace:user-a',JSON.stringify({ownerType:'device',ownerIds:{device:'remembered'}})]])
   const scope=effectScope()
   const view=scope.run(()=>useMetricWorkspace(ref('user-a'),ref(undefined),ref(true),()=>{}, {getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)}))
   try{
-    await flush();assert.deepEqual(view.selection.value,{ownerType:'device',ownerId:'remembered'})
+    await flush();assert.deepEqual(view.selection.value,{ownerType:'device',ownerId:''})
     assert.equal(view.context.value,undefined)
-    view.chooseDimension('device');assert.deepEqual(view.selection.value,{ownerType:'device',ownerId:'remembered'})
+    view.chooseDimension('device');assert.deepEqual(view.selection.value,{ownerType:'device',ownerId:''})
     view.chooseOverview();assert.equal(view.selection.value,undefined)
     const reopened=effectScope()
     try{
       const restored=reopened.run(()=>useMetricWorkspace(ref('user-a'),ref(undefined),ref(true),()=>{}, {getItem:key=>values.get(key),setItem:(key,value)=>values.set(key,value)}))
       await flush();assert.equal(restored.selection.value,undefined)
     }finally{reopened.stop()}
-    view.chooseDimension('device');assert.equal(view.selection.value.ownerId,'remembered')
+    view.chooseDimension('device');assert.equal(view.selection.value.ownerId,'')
   }finally{scope.stop()}
 })
 function fixture(selection, identity=ref('user-a')) {

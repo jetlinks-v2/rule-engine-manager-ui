@@ -73,13 +73,14 @@ test('重开同一对象的第二个数据项保持原绑定，取消不返回�
     metadata:{id,name:id,valueType:{type:'double'}},capabilities:['current']}))
   const {useMetricSourcePicker}=await loadMetricTestModule('../components/Metric/source-picker/useMetricSourcePicker.ts',{
     '../../../api/metricBusinessSources':'export const loadMetricObjectTypes=async()=>[{id:"collector",name:"采集器"}];export const queryMetricBusinessObjects=async()=>({data:[],total:0});',
-    '../../../../api/metricBusinessSources':'export const loadObjectSourceCapabilities=async()=>globalThis.__declaredPointSources;',
+    '../../../../api/metricBusinessSources':'export const loadObjectSourceCapabilities=async()=>globalThis.__declaredPointSources;export const loadTypeSourceCapabilities=async()=>{throw new Error("instance discovery only")};',
     '../../../../api/metricSources':'export const describeMetricProvider=async()=>({schema:{},capabilities:[]});',
     '../../../api/metricSources':`export const loadMetricObjectSources=async()=>({properties:[],events:[]});
+      export const loadMetricTypeSources=async()=>{throw new Error('must use original collector instance')};
       export const loadMetricBuiltins=async()=>[];export const loadMetricInheritedOutputs=async()=>[];
       export const queryMetricDevices=async()=>{throw new Error('must use original collector source')};
       export const queryMetricProducts=async()=>{throw new Error('must use original collector source')};
-      export const loadMetricProductName=async id=>id;`,
+      export const loadMetricProductName=async id=>id; export const loadMetricSourceObjectName=async(type,id)=>id; export const loadMetricStatisticsCapabilities=async()=>[];`,
     './useMetricOutputSources':'export const useMetricOutputSources=()=>({loading:{value:false},error:{value:false},items:{value:[]}})',
   })
   const scope=effectScope(),state=scope.run(useMetricSourcePicker)

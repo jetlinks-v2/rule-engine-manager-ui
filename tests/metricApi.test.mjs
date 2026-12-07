@@ -22,8 +22,17 @@ const createRuntimeNdJson = () => ({ post:(path, body) => new Observable(observe
 }) })
 const load = createMetricLoader({ '@jetlinks-web/core': { request, wsClient }, [resolve(sourceRoot,'utils/json/index.ts')]:precision,
   [resolve(sourceRoot, 'utils/ndjson.ts')]: { createRuntimeNdJson } })
-const { metricApi, loadMetricObjectTypes, metricNdjsonWatchResults } = load('components/Metric/api.ts')
+const { metricApi, loadMetricObjectTypes, loadMetricSubjectTypes, metricNdjsonWatchResults } = load('components/Metric/api.ts')
 const { dispatchSocketSubscriptionError } = load('utils/websocket-subscriptions.ts')
+
+test('成员能力发现不发送空配置，选中输出才传公开引用',async()=>{
+  calls.length=0; status=200; payload=[]
+  await metricApi.statisticsCapabilities('fleet','root/one')
+  assert.deepEqual(calls.at(-1),['get','/metric/configs/sources/objects/fleet/root%2Fone/statistics',undefined,httpOptions])
+  const source={configId:'public',metricId:'reading'}
+  await metricApi.statisticsCapabilities('fleet','root/one',source)
+  assert.deepEqual(calls.at(-1),['post','/metric/configs/sources/objects/fleet/root%2Fone/statistics',source,httpOptions])
+})
 
 test('保留批量NDJSON请求消费同样的历史和实时帧，取消会释放传输',async()=>{
   const received=[],errors=[]
@@ -52,6 +61,20 @@ test('对象类型读取保留原expands内声明的指标根来源，不修改�
   const types=await loadMetricObjectTypes()
   assert.deepEqual(types[0].metricSource,{root:true,icon:'DatabaseOutlined'})
   assert.equal(payload[0].metricSource,undefined)
+})
+
+test('工作区主体目录与输入来源分开，空目录和故障不回退为全部类型',async()=>{
+  payload=[{id:'machine',name:'生产单元',expands:{metricSource:{icon:'DatabaseOutlined'}}}];status=200
+  const subjects=await loadMetricSubjectTypes()
+  assert.equal(subjects[0].name,'生产单元')
+  assert.deepEqual(subjects[0].metricSource,{icon:'DatabaseOutlined'})
+  assert.equal(payload[0].metricSource,undefined)
+  assert.deepEqual(calls.at(-1),['get','/metric/configs/subjects/types',undefined,httpOptions])
+  payload=[];assert.deepEqual(await loadMetricSubjectTypes(),[])
+  status=503;await assert.rejects(loadMetricSubjectTypes(),/Denied/)
+  assert.equal(calls.at(-1)[1],'/metric/configs/subjects/types')
+  status=200;payload=[{id:'alarmOccurrence',name:'告警发生'}]
+  assert.deepEqual(await loadMetricObjectTypes(),payload,'主体收敛不移除实际数据来源')
 })
 
 test('default template references do not depend on a backend discovery request',async()=>{

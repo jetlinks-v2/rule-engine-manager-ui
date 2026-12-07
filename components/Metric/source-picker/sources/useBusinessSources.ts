@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
-import type { MetricSourceRequest, MetricSourceSelection } from '../../types'
+import type { MetricSourceReference, MetricSourceRequest, MetricSourceSelection } from '../../types'
 import { metricSourceSchema, metricSourceSemantics } from '../../sourceSchema'
-import { loadObjectSourceCapabilities, type BusinessCommand, type ObjectSourceCapability } from '../../../../api/metricBusinessSources'
+import { loadObjectSourceCapabilities, loadTypeSourceCapabilities, type BusinessCommand, type ObjectSourceCapability } from '../../../../api/metricBusinessSources'
 import { describeMetricProvider } from '../../../../api/metricSources'
 import { queryOutputs, sourceFieldGroup, type SourceMethod } from './catalog'
 
@@ -10,8 +10,9 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
   const methods = ref<SourceMethod[]>([]), loading = ref(false), failed = ref(false)
   const selected = ref<SourceMethod>(), parameters = ref<Record<string,unknown>>({})
   let generation = 0
+  const typeScope = computed(()=>request.value?.context.scope === 'type')
   const canConfirm = computed(()=>!!selected.value && !loading.value
-    && (request.value?.purpose === 'declaration' || !!object.value.id))
+    && (request.value?.purpose === 'declaration' || typeScope.value || !!object.value.id))
   function hasTimeWindow(capability:ObjectSourceCapability) {
     if (capability.capabilities) return !capability.capabilities.includes('current') && capability.kind === 'query'
     const sources = Object.values(capability.bindings || {}).map(binding=>binding.source)
@@ -21,7 +22,7 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
     if (capability.capabilities) return capability.capabilities.includes('history')
     return !!capability.evidenceMapping?.observedAt && hasTimeWindow(capability)
   }
-  function reference(capability:ObjectSourceCapability, path:string, values:Record<string,unknown> = {}) {
+  function reference(capability:ObjectSourceCapability, path:string, values:Record<string,unknown> = {}):MetricSourceReference {
     return {...capability.reference,configuration:{...capability.reference.configuration,valuePath:path,parameters:values,
       ...(history(capability) && capability.kind !== 'property' ? {historyCapability:capability.id} : {})}}
   }
@@ -35,7 +36,7 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
       schema = metricSourceSchema(capability.metadata.valueType || {})
     } else if (event) {
       const source = reference(capability,'$')
-      const description = await describeMetricProvider({id:capability.id,thingType:target.type,...source,configuration:{...source.configuration,thingId:target.id}})
+      const description = await describeMetricProvider({id:capability.id,thingType:target.type,...source,configuration:{...source.configuration,thingId:typeScope.value ? '*' : target.id}})
       schema = metricSourceSchema(description.schema)
     } else {
       command = capability.metadata
@@ -57,10 +58,10 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
   async function load() {
     const token = ++generation, target = {...object.value}
     methods.value = []; selected.value = undefined; parameters.value = {}; failed.value = false
-    loading.value = !!request.value && !!target.id && visible.value
+    loading.value = !!request.value && (!!target.id || typeScope.value) && visible.value
     if (!loading.value) return
     try {
-      const capabilities = await loadObjectSourceCapabilities(target.type,target.id)
+      const capabilities = await (typeScope.value ? loadTypeSourceCapabilities(target.type) : loadObjectSourceCapabilities(target.type,target.id))
       const found:SourceMethod[] = []
       for (let index=0; index<capabilities.length && token === generation; index+=4) {
         const batch = await Promise.allSettled(capabilities.slice(index,index+4).map(capability=>describe(capability,target)))
@@ -88,9 +89,10 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
     if (original?.provider === config.provider && original.sourceType === config.sourceType
       && original.configuration.valuePath === config.configuration.valuePath) config.configuration = {...original.configuration,...config.configuration}
     const member = request.value?.context.scope === 'children'
-    const subject = request.value?.mapping?.providerSource?.subject
+    const subject = typeScope.value ? undefined : request.value?.mapping?.providerSource?.subject
+    if(typeScope.value){delete config.configuration.thingId;delete config.configuration.subject}
     return {mapping:{kind:'provider',thingType:subject ? request.value?.mapping?.thingType || request.value?.context.targetType : member ? request.value!.context.targetType : object.value.type,
-      ...(!member ? {thingId:subject ? request.value?.mapping?.thingId : object.value.id} : {}),id:method.valuePath || '$',
+      ...(!member && !typeScope.value ? {thingId:subject ? request.value?.mapping?.thingId : object.value.id} : {}),id:method.valuePath || '$',
       providerSource:{...config,...(subject ? {subject} : member ? {subject:{type:object.value.type,id:object.value.id}} : {})}},
       label:`${object.value.name} / ${method.name}`,declaration:{id:method.id,name:method.name,unit:method.unit,valueType:method.valueType,semantics:metricSourceSemantics(method.expands)}}
   }

@@ -9,11 +9,11 @@ import type { ExpressionReference } from '@jetlinks-web-core/components/Expressi
 /** 编辑与反显共用引用身份、说明和类型。 */
 export function templateExpressionReferences(references:FormulaReference[],locale:string):ExpressionReference[] {
   const messages=metricMessages[locale.startsWith('en') ? 'en' : 'zh']
-  return references.map(item=>({...formulaReferencePath(item),label:item.label,displayLabel:item.displayLabel,schema:item.schema,unit:item.unit,icon:item.group === 'parameter' ? 'SlidersOutlined' : 'DatabaseOutlined',group:messages[item.group === 'parameter' ? 'formulaParameters' : 'formulaData']}))
+  return references.map(item=>({...formulaReferencePath(item),label:item.label,displayLabel:item.displayLabel,sourceLabel:item.sourceLabel,schema:item.schema,unit:item.unit,icon:item.group === 'parameter' ? 'SlidersOutlined' : 'DatabaseOutlined',group:messages[item.group === 'parameter' ? 'formulaParameters' : 'formulaData']}))
 }
 
 /** Visual arithmetic and comparison expressions share one AST; other SpEL stays in advanced mode. */
-export interface FormulaReference { key: string; label: string; displayLabel?:string; expression: string; referenceId?:string; metricId?: string; group?: 'data' | 'parameter'; semantic?: 'stateDuration'; path?:string[]; schema?:Record<string,unknown>; unit?:string }
+export interface FormulaReference { key: string; label: string; displayLabel?:string; sourceLabel?:string; expression: string; referenceId?:string; metricId?: string; group?: 'data' | 'parameter'; semantic?: 'stateDuration'; path?:string[]; schema?:Record<string,unknown>; unit?:string }
 export const formulaFunctions = ['abs', 'min', 'max', 'round', 'sqrt'] as const
 /** 原位放大使用浏览器 top layer，浮层必须留在同一 dialog 中。 */
 export function formulaPopupContainer(trigger:HTMLElement):HTMLElement {return trigger.closest('dialog') || trigger.parentElement!}
@@ -50,7 +50,7 @@ export function dataFormulaReferences(template: MetricTemplate, item: { id:strin
       const name = `${label} · ${property.name || defaults?.name || property.id}`
       const path = `${expression}['${String(property.id).replaceAll("'", "''")}']`
       const nested = [...keys,String(property.id)]
-      return [{ key: `${metricId}:${path}`, expression: path, label: name, displayLabel:property.name || defaults?.name || property.id, metricId, group: 'data' as const, path:nested, schema:property.valueType,unit:property.valueType?.unit }, ...fields(property.valueType, metricId, name, path, defaults?.valueType,nested)]
+      return [{ key: `${metricId}:${path}`, expression: path, label: name, displayLabel:property.name || defaults?.name || property.id, sourceLabel:label, metricId, group: 'data' as const, path:nested, schema:property.valueType,unit:property.valueType?.unit }, ...fields(property.valueType, metricId, name, path, defaults?.valueType,nested)]
     })
   }
   const definition = template.definitions.find(definition => definition.id === item.id) as TemplateRule | undefined
@@ -64,7 +64,7 @@ export function dataFormulaReferences(template: MetricTemplate, item: { id:strin
     {path:['inputTimeStart'],name:system('输入区间开始','Input interval start'),schema:{type:'date'},suffix:'getInputTimeStart()'},
     {path:['inputTimeEnd'],name:system('输入区间结束','Input interval end'),schema:{type:'date'},suffix:'getInputTimeEnd()'},
     ...(definition?.stateTracking ? [{path:['state','duration'],name:system('本次状态时长','Current state duration'),schema:{type:'double',unit:'s'},suffix:'getState().getDuration()'}] : []),
-  ].map(field=>({key:`metadata:${item.id}:${field.path.join('.')}`,label:`${label} · ${field.name}`,displayLabel:field.name,metricId:item.id,group:'data' as const,
+  ].map(field=>({key:`metadata:${item.id}:${field.path.join('.')}`,label:`${label} · ${field.name}`,displayLabel:field.name,sourceLabel:label,metricId:item.id,group:'data' as const,
     expression:`metricValues['${alias.replaceAll("'", "''")}'].${field.suffix}`,referenceId:'metricValues',path:[alias,...field.path],schema:field.schema,unit:'unit' in field.schema ? field.schema.unit : undefined,
     ...(field.path[0] === 'state' ? {semantic:'stateDuration' as const} : {})}))
   return [{ key: item.id, label, metricId: item.id, group: 'data' as const, expression: dataAlias(alias), schema,unit:String(type?.unit || template.inputDefinitions.find(input=>input.id === item.id)?.unit || '') },

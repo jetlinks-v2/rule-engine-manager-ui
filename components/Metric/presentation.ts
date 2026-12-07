@@ -1,6 +1,10 @@
 import type { MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
 import { durationSeconds } from './template/window'
 export type MetricTone = 'success' | 'warning' | 'error' | 'default'
+export function matchesMetricSearch(keyword:string|undefined,...names:Array<string|undefined>){
+  const query=keyword?.trim().toLocaleLowerCase()
+  return !query || names.some(name=>name?.toLocaleLowerCase().includes(query))
+}
 export function metricState(value?: MetricValue): { key: string; tone: MetricTone } {
   if (!value) return { key: 'waiting', tone: 'default' }
   if (value.reason === 'notApplicable') return { key: 'notApplicable', tone: 'default' }

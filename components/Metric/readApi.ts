@@ -29,10 +29,12 @@ export interface MetricObjectType {
   metricSource?:{root:boolean;icon?:string}
   expands?:{metricSource?:MetricObjectType['metricSource'];[key:string]:unknown}
 }
-export const loadMetricObjectTypes = async ():Promise<MetricObjectType[]> => {
-  const types = result(await http.get<MetricObjectType[]>('/metric/configs/sources/types', undefined, options))
+const loadTypes = async (path:string):Promise<MetricObjectType[]> => {
+  const types = result(await http.get<MetricObjectType[]>(path, undefined, options))
   return types.map(type => type.metricSource || !type.expands?.metricSource ? type : {...type,metricSource:type.expands.metricSource})
 }
+export const loadMetricObjectTypes = () => loadTypes('/metric/configs/sources/types')
+export const loadMetricSubjectTypes = () => loadTypes('/metric/configs/subjects/types')
 
 export const metricApi: MetricReadApi = {
   objectBindings: async (type, objectId, cursor, includeDescendants) => result(await http.get<import('./types').MetricObjectBindingPage>(`/metric/bindings/${id(type)}/${id(objectId)}`, {cursor,includeDescendants}, options)),
@@ -43,6 +45,11 @@ export const metricApi: MetricReadApi = {
   collectionOverview: async query => result(await http.post<import('./collection/types').MetricScopeOverview>('/metric/configs/_collection/overview', query, options)),
   collection: async query => result(await http.post<import('./collection/types').MetricCollectionResult>('/metric/configs/_collection', query, options)),
   builtinSources: async (type, objectId) => result(await http.get<MetricBuiltinItem[]>(`/metric/configs/sources/builtin/${id(type)}/${id(objectId)}`, undefined, options)),
+  statisticsCapabilities: async (type, objectId, source) => {
+    const path = `/metric/configs/sources/objects/${id(type)}/${id(objectId)}/statistics`
+    return result(await (source ? http.post<import('./types').MetricStatisticsCapability[]>(path,source,options)
+      : http.get<import('./types').MetricStatisticsCapability[]>(path,undefined,options)))
+  },
   describeSource: async source => result(await http.post<import('./types').MetricProviderSourceDescription>('/metric/configs/sources/_describe', source, options)),
   readSource: async source => result(await http.post<MetricValue | undefined>('/metric/configs/sources/_read', source, options)),
   templateCategories: async () => {

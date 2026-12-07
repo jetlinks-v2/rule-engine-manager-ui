@@ -30,6 +30,8 @@ export interface MetricProviderSourceDescription {
 }
 /** 范围内成员公开结果的最新快照统计，来源配置沿用 configId/id。 */
 export interface MetricScopeStatistics {
+  /** 缺省保留旧配置的固定计算截点；当前最新由来源独立声明。 */
+  readMode?: 'current' | 'asOf'
   memberType: string
   sourceType: string
   sourceId: string
@@ -41,6 +43,14 @@ export interface MetricScopeStatistics {
   zone: string
   periodMetricId?: string
   coverageMetricId?: string
+}
+/** 原对象聚合命令的能力声明；选择和执行共享同一来源契约。 */
+export interface MetricStatisticsCapability {
+  memberType:string
+  sourceTypes:string[]
+  readModes:NonNullable<MetricScopeStatistics['readMode']>[]
+  periods:MetricScopeStatistics['period'][]
+  operations:MetricScopeStatistics['operation'][]
 }
 export interface MetricTemplateInput {
   id: string
@@ -201,7 +211,8 @@ export interface MetricConfig {
   slot: string
   targetType: string
   targetId: string
-  scope?: 'single' | 'children'
+  scope?: 'single' | 'children' | 'type'
+  applicationKey?: string
   templateId: string
   templateVersion: string
   templateRevision?: number | null
@@ -317,7 +328,7 @@ export interface MetricContext {
   targetId?: string
   label?: string
   editable?: boolean
-  scope?: 'single' | 'children'
+  scope?: 'single' | 'children' | 'type'
   inheritance?: { targetType: string; label: string }
   readScopes?: import('./collection/types').MetricReadScopeOption[]
 }
@@ -503,6 +514,7 @@ export interface MetricApi {
   aggregateTemplates?(query: import('./collection/types').MetricAggregateQuery): Promise<import('./collection/types').MetricAggregateTemplate[]>
   collection?(query: import('./collection/types').MetricCollectionQuery): Promise<import('./collection/types').MetricCollectionResult>
   builtinSources(type: string, id: string): Promise<MetricBuiltinItem[]>
+  statisticsCapabilities?(type:string,id:string,source?:{configId:string;metricId:string}):Promise<MetricStatisticsCapability[]>
   describeSource?(source: {id:string;provider:string;sourceType:string;thingType:string;configuration:Record<string,unknown>}): Promise<MetricProviderSourceDescription>
   readSource?(source: {id:string;provider:string;sourceType:string;thingType:string;configuration:Record<string,unknown>}): Promise<MetricValue | undefined>
   templateCategories(): Promise<MetricTemplateCategory[]>
@@ -516,6 +528,7 @@ export interface MetricApi {
   resultTemplate(id: string, target?: MetricDataTarget): Promise<MetricTemplate>
   byOwner(type: string, id: string): Promise<MetricConfig[]>
   selectable(): Promise<MetricTemplateEntity[]>
+  definition(id: string, version: string, revision: number): Promise<MetricTemplate>
   configTemplate(id: string, target?: MetricDataTarget): Promise<MetricTemplate>
   saveConfig(config: MetricConfig): Promise<MetricConfig>
   outputStorageConstraints?(id:string):Promise<string[]>
@@ -631,4 +644,4 @@ export interface MetricPresentationProvider {
 }
 
 /** 查询与展示只依赖读取能力；管理请求由业务模块实现。 */
-export type MetricReadApi = Omit<MetricApi, 'outputStorageConstraints' | 'applyTemplateRevision' | 'bindObjectMetric' | 'discardTemplateDraft' | 'queryTemplates' | 'releaseTemplate' | 'removeConfig' | 'removeTemplate' | 'saveConfig' | 'saveTemplate' | 'selectable' | 'setAvailable' | 'simulate' | 'simulateConfig' | 'templateReferences' | 'templateRevisions' | 'unbindObjectMetric'>
+export type MetricReadApi = Omit<MetricApi, 'definition' | 'outputStorageConstraints' | 'applyTemplateRevision' | 'bindObjectMetric' | 'discardTemplateDraft' | 'queryTemplates' | 'releaseTemplate' | 'removeConfig' | 'removeTemplate' | 'saveConfig' | 'saveTemplate' | 'selectable' | 'setAvailable' | 'simulate' | 'simulateConfig' | 'templateReferences' | 'templateRevisions' | 'unbindObjectMetric'>

@@ -4,11 +4,11 @@
     <p v-if="state.request.value?.purpose === 'declaration'" class="source-note">{{ t('referenceHelp') }}</p>
     <template v-if="state.request.value">
       <component :is="state.canChangeObject.value ? 'button' : 'div'" v-if="!state.statistics.active.value && !state.choosingObject.value" class="source-object" :type="state.canChangeObject.value ? 'button' : undefined" @click="state.changeObject">
-        <AIcon :type="objectIcon" /><span class="source-object__copy"><b>{{ state.object.value.name || t('chooseObject') }}</b><small>{{ state.currentMember.value ? t('currentDeviceHint') : state.canChangeObject.value ? `${objectTypeLabel} · ${t('changeObject')}` : t('boundObjectHint',{type:objectTypeLabel}) }}</small></span><AIcon v-if="state.canChangeObject.value" type="SwapOutlined" />
+        <AIcon :type="objectIcon" /><span class="source-object__copy"><b>{{ state.object.value.name || t('chooseObject') }}</b><small>{{ state.request.value.context.scope === 'type' ? t('relativeTypeHint',{type:state.request.value.context.label}) : state.currentMember.value ? t('currentDeviceHint') : state.canChangeObject.value ? `${objectTypeLabel} · ${t('changeObject')}` : t('boundObjectHint',{type:objectTypeLabel}) }}</small></span><AIcon v-if="state.canChangeObject.value" type="SwapOutlined" />
       </component>
       <template v-if="state.choosingObject.value">
         <div class="source-object-query">
-          <a-select :value="state.objectType.value" :aria-label="t('businessSubject')" option-label-prop="children" :dropdown-match-select-width="false" @change="state.changeObjectType(String($event))">
+          <a-select :value="state.objectType.value" :aria-label="t('businessSubject')" option-label-prop="title" :dropdown-match-select-width="false" @change="state.changeObjectType(String($event))">
             <a-select-option v-for="option in objectTypes" :key="option.value" :value="option.value" :title="option.label"><SelectOption :label="option.label" :icon="option.icon" :description="option.description" /></a-select-option>
           </a-select>
           <a-input v-model:value="state.keyword.value" allow-clear :placeholder="t('searchObject')" :aria-label="t('searchObject')" @change="searchObjects"><template #prefix><AIcon type="SearchOutlined" /></template></a-input>
@@ -17,7 +17,7 @@
         <div v-if="state.objectType.value === 'device'" class="source-scope"><a-button v-for="value in [true,false]" :key="String(value)" type="text" size="small" :class="{active:state.scoped.value === value}" @click="state.changeScope(value)">{{ t(value ? 'scope' : 'all') }}</a-button></div>
         <a-alert v-if="state.error.value" type="error" show-icon :message="t('failed')"><template #action><a-button type="link" @click="state.search">{{ t('retry') }}</a-button></template></a-alert>
         <a-spin wrapper-class-name="source-results" :spinning="state.loading.value"><div class="source-objects">
-          <button v-if="state.request.value.context.ownerId" type="button" @click="state.useOwner"><AIcon type="EnvironmentOutlined" /><span>{{ state.request.value.context.label || t('scope') }}<small>{{ t('scope') }}</small></span></button>
+          <button v-if="state.request.value.context.ownerId || state.request.value.context.scope === 'type'" type="button" @click="state.useOwner"><AIcon type="EnvironmentOutlined" /><span>{{ state.request.value.context.label || t('scope') }}<small>{{ t('scope') }}</small></span></button>
           <button v-for="item in state.devices.value" :key="item.id" type="button" @click="state.selectObject(item.id,item.name)"><AIcon :type="objectIcon" /><span>{{ item.name }}<small>{{ item.id }}</small></span><AIcon type="RightOutlined" /></button>
           <a-empty v-if="!state.loading.value && !state.error.value && !state.devices.value.length" :description="t('noObjects')" :image-style="{height:'36px'}" />
         </div></a-spin>

@@ -10,7 +10,8 @@ import type { MetricApi, MetricConfig, MetricContext, MetricSourceDescription, M
 
 export function useMetricEditor(
   context: Ref<MetricContext>, initial: Ref<MetricConfig | undefined>,
-  picker: Ref<MetricSourcePicker | undefined>, api: MetricApi = metricApi
+  picker: Ref<MetricSourcePicker | undefined>, api: MetricApi = metricApi, draftTemplate?: Ref<import('./types').MetricTemplate | undefined>,
+  beforeSave?:(configuration:MetricConfig,activate:boolean)=>Promise<boolean>
 ) {
   const draft = ref<MetricConfig>(copy(initial.value || createConfig(context.value)))
   const templates = ref<MetricTemplateEntity[]>([])
@@ -101,14 +102,14 @@ export function useMetricEditor(
       if (token !== generation) return
       if (config.id) { draft.value = copy(config); clean.value = JSON.stringify(draft.value) }
       const [catalog, fixed, dictionary] = await Promise.allSettled([
-        api.selectable(), config.id ? api.configTemplate(config.id) : Promise.resolve(undefined), api.templateCategories?.() || Promise.resolve([])
+        api.selectable(), config.id ? api.configTemplate(config.id) : Promise.resolve(draftTemplate?.value), api.templateCategories?.() || Promise.resolve([])
       ])
       const list = catalog.status === 'fulfilled' ? catalog.value : []
       if (config.id && fixed.status === 'rejected') throw fixed.reason
       if (fixed.status === 'fulfilled' && fixed.value) {
         // 编辑已有配置始终使用固定快照；目录的同版本最新修订不能替换它。
         const index = list.findIndex(item => item.template.id === config.templateId && item.template.version === config.templateVersion)
-        const fixedEntity = { id: config.id!, name: fixed.value.name, available: false, released: true, template: fixed.value, revision: config.templateRevision ?? 1 }
+        const fixedEntity = { id: config.id || fixed.value.id, name: fixed.value.name, available: false, released: true, template: fixed.value, revision: config.templateRevision ?? 1 }
         if (index >= 0) list.splice(index, 1, fixedEntity)
         else list.unshift(fixedEntity)
       }
@@ -173,19 +174,23 @@ export function useMetricEditor(
     errorKind.value = ''
     return true
   }
-  async function save(activate: boolean): Promise<MetricConfig | undefined> {
+  function prepare(): MetricConfig | undefined {
     if (!context.value.editable || saving.value || loading.value || errorKind.value === 'load') return
     const template = selectedTemplate.value
     if (!template || !ready()) return
     if (sourcesLoading.value || Object.values(sourceDescriptions.value).some(item => item.error)) { errorKind.value = 'binding'; return }
     if (presentation.missing.value || extensionFailed.value) { errorKind.value = 'presentation'; return }
+    return { ...copy(draft.value), parameters: parameterOverrides(template, draft.value.parameters), presentation: normalizePresentation(draft.value.presentation) }
+  }
+  async function save(activate: boolean): Promise<MetricConfig | undefined> {
+    const prepared = prepare()
+    if (!prepared) return
     saving.value = true
     error.value = ''
     errorKind.value = ''
     try {
-      const saved = await saveAndActivate(api, {
-        ...copy(draft.value), parameters: parameterOverrides(template, draft.value.parameters), presentation: normalizePresentation(draft.value.presentation)
-      }, activate)
+      if (beforeSave && !await beforeSave(prepared,activate)) return
+      const saved = await saveAndActivate(api, prepared, activate)
       draft.value = saved
       clean.value = JSON.stringify(saved)
       return saved
@@ -207,6 +212,6 @@ export function useMetricEditor(
   watch(() => context.value.editable, editable => { if (!editable) cancelChoice() })
   onScopeDispose(() => { generation++; sourceVersion++; storageGeneration++; cancelChoice() })
   return { draft, dirty, templates, categories, selectedTemplate, templateSelection, parameters, missingInputs, loading, saving, choosing,
-    error, errorKind, sourceLabels, sourceDescriptions, sourcesLoading, refreshSources, cancelChoice, savedSnapshot, snapshotLoading, presentation, extensionFailed, load, choose, ready, save, readSaved, useSaved, setScope,
+    error, errorKind, sourceLabels, sourceDescriptions, sourcesLoading, refreshSources, cancelChoice, savedSnapshot, snapshotLoading, presentation, extensionFailed, load, choose, ready, prepare, save, readSaved, useSaved, setScope,
     storageConstraints, storageLoading, storageError, loadStorageConstraints }
 }

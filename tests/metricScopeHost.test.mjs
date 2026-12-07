@@ -17,6 +17,7 @@ test('the installed metric host owns source lifetime and restores only the match
     [resolve(sourceRoot, 'components/Metric/source-picker/useMetricSourceAdapter.ts')]: {
       useMetricSourceAdapter: () => { created++; onScopeDispose(() => closed++); return { pickSource, host: () => h('source-host') } }
     },
+    [resolve(sourceRoot,'components/Metric/configuration/MetricObjectConfiguration.vue')]: {__esModule:true,default:defineComponent({setup:()=>()=>null})},
     [resolve(sourceRoot, 'components/Metric/collection/MetricScopePanel.vue')]: {
       __esModule: true,
       default: defineComponent({ props: ['context', 'pickSource', 'initialReference', 'detailLinkLabel'], emits: ['openDetailLink'], setup(props, { emit }) { panel = props; panelEmit = emit; return () => null } })

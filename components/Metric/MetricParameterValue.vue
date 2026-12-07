@@ -36,7 +36,7 @@
   </div>
   <a-date-picker v-else-if="type === 'date'" :value="dateValue" show-time :disabled="disabled" :aria-label="parameter.name || parameter.id" style="width:100%" @change="change($event?.valueOf())" />
   <a-switch v-else-if="parameter.valueType?.type === 'boolean'" :checked="modelValue === true" :disabled="disabled"
-    @update:checked="change" />
+    :aria-label="parameter.name || parameter.id" @update:checked="change" />
   <a-input-number v-else-if="numeric" :value="modelValue as number | string | undefined" :precision="precision"
     :min="parameterNumber(parameter.valueType?.min)" :max="parameterNumber(parameter.valueType?.max)" :disabled="disabled"
     :formatter="formatNumber" :aria-label="parameter.name || parameter.id" style="width:100%"

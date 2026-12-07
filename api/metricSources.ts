@@ -2,7 +2,7 @@ import { queryMetricBusinessObjects } from './metricBusinessSources'
 import { metricSourceTerms, type MetricDeviceOption, type MetricPropertyOption } from '../components/Metric/source-picker/metricSources'
 import type { MetricContext } from '../components/Metric/types'
 import { metricApi } from '../components/Metric/api'
-import { metricOutputHasCompleteHistory, metricTemplateWithStorage } from '../components/Metric/outputStorage'
+import { metricTemplateWithStorage } from '../components/Metric/outputStorage'
 import { request } from '@jetlinks-web/core'
 
 export const readMetricProvider = (source:Parameters<NonNullable<typeof metricApi.readSource>>[0]) => metricApi.readSource!(source)
@@ -10,6 +10,7 @@ export const readMetricLatest = (ids:string[],target:{targetType:string;targetId
 
 /** 内置项目由来源业务模块描述，不在前端维护产品／空间／分组统计清单。 */
 export const loadMetricBuiltins = (type:string, id:string) => metricApi.builtinSources(type, id)
+export const loadMetricStatisticsCapabilities = (type:string,id:string,source?:{configId:string;metricId:string}) => metricApi.statisticsCapabilities!(type,id,source)
 export const describeMetricProvider = (spec:Parameters<NonNullable<typeof metricApi.describeSource>>[0]) => metricApi.describeSource!(spec)
 
 const requireSourceSuccess = <T extends { status?: number; message?: string }>(response: T): T => {
@@ -55,9 +56,9 @@ async function objectMetadata(type:string, id:string) {
 }
 function sourceProperties(metadata:unknown):MetricPropertyOption[] {
   return metricProperties(parseMetadata(metadata).properties).filter(property => {
-    // 有显式读取命令的数据项沿能力引用选择，避免旁路读取底层缓存包装。
+    // 查询结果和显式读取命令沿能力目录选择，不能套用物消息属性的历史/订阅能力。
     const access = property.expands?.dataAccess as {current?:unknown} | undefined
-    return typeof access?.current !== 'string'
+    return property.expands?.functionKind !== 'query' && typeof access?.current !== 'string'
   }).map(property => {
     const source = property.expands?.metricSource as {platform?:boolean;history?:boolean;icon?:string;group?:string} | undefined
     return source ? {...property,...source} : property
@@ -67,6 +68,10 @@ function sourceProperties(metadata:unknown):MetricPropertyOption[] {
 export async function loadMetricObjectSources(type:string,id:string) {
   const metadata = await objectMetadata(type,id)
   return {properties:sourceProperties(metadata),events:metricEvents(metadata)}
+}
+export async function loadMetricTypeSources(type:string) {
+  const response = requireSourceSuccess(await request.get(`/metric/configs/type/${encodeURIComponent(type)}/metadata`, undefined, {hiddenError:true}))
+  return {properties:sourceProperties(response.result),events:metricEvents(response.result)}
 }
 export async function loadMetricDevice(id:string) {
   const [device, metadata] = await Promise.all([sourceObject('device',id), objectMetadata('device', id)])
@@ -80,8 +85,9 @@ export async function loadMetricProductSources(id:string) {
 
 /** 重开来源配置时按实际身份恢复名称，不把候选分页当作对象存在性或显示名依据。 */
 export async function loadMetricProductName(id:string) {
-  return (await sourceObject('product',id)).name || id
+  return loadMetricSourceObjectName('product',id)
 }
+export async function loadMetricSourceObjectName(type:string,id:string) { return (await sourceObject(type,id)).name || id }
 
 async function sourceObject(type:string,id:string):Promise<MetricDeviceOption> {
   const page = await queryMetricBusinessObjects(type,'',0,[{column:'id',termType:'eq',value:id}])
@@ -94,14 +100,14 @@ async function sourceObject(type:string,id:string):Promise<MetricDeviceOption> {
 export async function loadMetricOutputs(type:string, id:string) {
   const configs = await metricApi.byOwner(type, id)
   const eligible=configs.filter(config=>config.id && config.state==='enabled'
-    && (config.scope!=='children' || config.targetType===type && (config.ownerType!==type || config.ownerId!==id)))
+    && (!['children','type'].includes(config.scope || '') || config.targetType===type && (config.ownerType!==type || config.ownerId!==id)))
   const snapshots:Array<{config:typeof eligible[number];template:Awaited<ReturnType<typeof metricApi.configTemplate>>}>=[]
   let index=0
   // 固定快照按候选顺序展示；大量配置也只保留四个并发读取。
   await Promise.all(Array.from({length:Math.min(4,eligible.length)},async()=>{
     while(index<eligible.length){const position=index++,config=eligible[position]
-      snapshots[position]={config:config.scope==='children' ? {...config,targetType:type,targetId:id} : config,
-        template:await metricApi.configTemplate(config.id!,config.scope==='children' ? {targetType:type,targetId:id} : undefined)}
+      snapshots[position]={config:['children','type'].includes(config.scope || '') ? {...config,targetType:type,targetId:id} : config,
+        template:await metricApi.configTemplate(config.id!,['children','type'].includes(config.scope || '') ? {targetType:type,targetId:id} : undefined)}
     }
   }))
   return snapshots.flatMap(({config,template:raw})=>{
@@ -110,12 +116,12 @@ export async function loadMetricOutputs(type:string, id:string) {
   })
 }
 
-/** 成员统计只引用产品下逐设备执行的已启用配置及其持久化公开输出。 */
-export async function loadMetricInheritedOutputs(productId:string) {
-  const configs = await metricApi.byOwner('product', productId)
+/** 候选保留公开输出，具体操作和时间语义由原对象命令描述，不以存储策略推断。 */
+export async function loadMetricInheritedOutputs(sourceType:string,sourceId:string,memberType:string) {
+  const configs = await metricApi.byOwner(sourceType, sourceId)
   return (await Promise.all(configs.filter(config => config.id && config.state === 'enabled' && config.scope === 'children'
-    && config.targetType === 'device').map(async config => ({ config, template:metricTemplateWithStorage(await metricApi.configTemplate(config.id!),config.outputStorage || {}) }))))
-    .flatMap(({ config, template }) => template.outputs.filter(metricOutputHasCompleteHistory).map(output => ({ config, template, output })))
+    && config.targetType === memberType).map(async config => ({ config, template:metricTemplateWithStorage(await metricApi.configTemplate(config.id!),config.outputStorage || {}) }))))
+    .flatMap(({ config, template }) => template.outputs.map(output => ({ config, template, output })))
 }
 
 export async function queryMetricProducts(keyword:string, pageIndex:number) {

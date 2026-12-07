@@ -2,9 +2,11 @@
   <div class="metric-config-editor">
     <header class="config-head">
       <div class="config-head__title"><AIcon :type="metricConfigurationIcon(selectedTemplate, draft)" /><InputEditable v-if="selectedTemplate" :value="draft.name || selectedTemplate.name" :disabled="saving || !context.editable" @change="draft.name = $event" /><b v-else>{{ configuration ? draft.name || t('edit') : t('selectTemplate') }}</b><a-tag v-if="dirty">{{ t('unsavedChanges') }}</a-tag><a-button class="config-head__close" type="text" :aria-label="t('cancel')" :disabled="saving" @click="cancel"><AIcon type="CloseOutlined" /></a-button></div>
-      <div class="config-head__context"><span><AIcon type="EnvironmentOutlined" />{{ context.label || context.ownerId }}</span><button v-if="selectedTemplate && !selecting" type="button" :disabled="saving" @click="selecting = true">{{ selectedTemplate.name }} · v{{ selectedTemplate.version }}<AIcon type="SwapOutlined" /></button><a-button v-if="selecting && selectedTemplate" type="text" size="small" @click="selecting = false">{{ t('returnToDiagram') }}</a-button></div>
+      <div class="config-head__context"><span><AIcon :type="context.scope==='type' ? 'GlobalOutlined' : 'EnvironmentOutlined'" />{{ context.scope==='type' ? t('typeConfiguration.typeScope',{type:context.label || context.ownerType}) : context.label || context.ownerId }}</span><template v-if="selectedTemplate && !selecting"><button v-if="!adjustment && !draftTemplate" type="button" :disabled="saving" @click="selecting = true">{{ selectedTemplate.name }} · v{{ selectedTemplate.version }}<AIcon type="SwapOutlined" /></button><span v-else>{{ selectedTemplate.name }} · v{{ selectedTemplate.version }}</span></template><a-button v-if="selecting && selectedTemplate" type="text" size="small" @click="selecting = false">{{ t('returnToDiagram') }}</a-button></div>
       <div v-if="context.inheritance && !selecting" class="config-head__scope" role="group" :aria-label="t('appliesTo')"><button type="button" :aria-pressed="draft.scope === 'children'" :disabled="saving" @click="changeScope('children')"><AIcon type="ClusterOutlined" />{{ context.inheritance.label }}</button><button type="button" :aria-pressed="draft.scope !== 'children'" :disabled="saving" @click="changeScope('single')"><AIcon type="PieChartOutlined" />{{ t('singleTarget') }}</button></div>
     </header>
+    <a-alert v-if="context.scope === 'type' && !configuration" type="info" show-icon :message="t('typeConfiguration.typeHint',{type:context.label || context.ownerType})" />
+    <a-alert v-else-if="!configuration && draft.scope!=='children'" type="info" show-icon :message="t('singleConfigurationHint',{name:context.label || context.ownerId})" />
     <a-alert v-if="error || errorKind" type="error" show-icon :message="errorHeading" :description="error || undefined"><template v-if="errorKind === 'load'" #action><a-button type="link" size="small" @click="load">{{ t('retry') }}</a-button></template></a-alert>
     <div v-if="errorKind === 'save' && draft.id" class="config-conflict"><a-button type="link" size="small" :loading="snapshotLoading" @click="readSaved">{{ t('reload') }}</a-button></div>
     <a-alert v-if="savedSnapshot" type="warning" show-icon :message="t('savedConfiguration')"><template #description><div>{{ savedSnapshot.name || selectedTemplate?.name }} · {{ savedSnapshot.templateVersion }}</div><a-popconfirm :title="t('replaceEdits')" @confirm="useSaved"><a-button size="small">{{ t('useSaved') }}</a-button></a-popconfirm></template></a-alert>
@@ -76,8 +78,11 @@
         <a-button v-if="configTrial.active.value" :disabled="trial.invalid || unresolvedInputs.length > 0 || sourcesLoading || !context.editable" :loading="trial.loading" @click="configTrial.run">
           <AIcon type="PlayCircleOutlined" />{{ t('configRunTrial') }}
         </a-button>
-        <a-button :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(false)">{{ t(draft.id && draft.state === 'enabled' ? 'saveDisable' : 'save') }}</a-button>
-        <a-button type="primary" :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(true)">{{ t('saveEnable') }}</a-button>
+        <a-button v-if="prepareOnly" type="primary" :disabled="!context.editable || presentationMissing || extensionFailed || sourcesLoading" @click="prepareDraft">{{ t('batchApplySettings') }}</a-button>
+        <template v-else>
+          <a-button :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(false)">{{ t(draft.id && draft.state === 'enabled' ? 'saveDisable' : 'save') }}</a-button>
+          <a-button type="primary" :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(true)">{{ t('saveEnable') }}</a-button>
+        </template>
       </template>
     </StickyActionBar>
   </div>
@@ -109,15 +114,21 @@ import { nodeKey, nodeList, type TemplateNode, type TemplateRule } from './templ
 import { templateParameterReferences } from './template/parameters'
 import { localizedTemplate } from './template/text'
 import { useMetricEditor } from './useMetricEditor'
+import { configurationEditorApi } from './configuration/api'
+import { configurationMessages } from './configuration/messages'
+import { useTypeActivation } from './configuration/useTypeActivation'
 import { useMetricConfigTrial } from './useMetricConfigTrial'
 import { metricOutputName } from './presentation'
 import { metricMessages } from './messages'
 import { applyMetricConfigFields, metricConfigurationIcon, normalizePresentation } from './extensions/presentationSettings'
-import type { MetricConfig, MetricConfigFieldsPatch, MetricContext, MetricSourcePicker, MetricTemplateInput, MetricTemplateReference } from './types'
-const props = defineProps<{ context:MetricContext; configuration?:MetricConfig; initialTemplate?:MetricTemplateReference; pickSource?:MetricSourcePicker }>()
-const emit = defineEmits<{ (event:'saved', configuration:MetricConfig):void; (event:'cancel'):void }>()
-const { t, locale } = useI18n({ useScope:'local', messages:metricMessages })
-const editor = useMetricEditor(toRef(props,'context'), toRef(props,'configuration'), toRef(props,'pickSource'))
+import type { MetricConfig, MetricConfigFieldsPatch, MetricContext, MetricSourcePicker, MetricTemplate, MetricTemplateInput, MetricTemplateReference } from './types'
+const props = defineProps<{ context:MetricContext; configuration?:MetricConfig; initialTemplate?:MetricTemplateReference; pickSource?:MetricSourcePicker; prepareOnly?:boolean; draftTemplate?:MetricTemplate; adjustment?:{id:string;revision:number} }>()
+const emit = defineEmits<{ (event:'saved', configuration:MetricConfig):void; (event:'cancel'):void; (event:'prepared', configuration:MetricConfig, template:MetricTemplate):void }>()
+const composer = useI18n({ useScope:'local', messages:metricMessages })
+const { t, locale } = composer
+for(const [language,messages] of Object.entries(configurationMessages))composer.mergeLocaleMessage(language,{typeConfiguration:messages})
+const confirmTypeActivation=useTypeActivation((key,values)=>t(`typeConfiguration.${key}`,values || {}))
+const editor = useMetricEditor(toRef(props,'context'), toRef(props,'configuration'), toRef(props,'pickSource'), configurationEditorApi(()=>props.adjustment), toRef(props,'draftTemplate'),confirmTypeActivation)
 const { draft, dirty, templates:rawTemplates, categories, selectedTemplate:rawTemplate, parameters:rawParameters, loading, saving, choosing, error, errorKind, sourceLabels, sourceDescriptions, sourcesLoading, refreshSources, cancelChoice, savedSnapshot, snapshotLoading, extensionFailed, load, choose, save, readSaved, useSaved, setScope } = editor
 const { provider:presentationProvider, missing:presentationMissing } = editor.presentation
 const selectedTemplate = computed(() => rawTemplate.value && localizedTemplate(rawTemplate.value, String(locale.value)))
@@ -192,6 +203,7 @@ async function cancel() { if (await canLeave()) emit('cancel') }
 async function selectTemplate(key:string) { if (key !== editor.templateSelection.value && await confirmDiscard()) { editor.templateSelection.value = key; selected.value = undefined } selecting.value = false }
 async function changeScope(value:'single'|'children') { if ((draft.value.scope || 'single') === value || saving.value) return; if (!Object.keys(draft.value.inputMappings).length || await confirmDiscard()) { setScope(value); selected.value = undefined } }
 async function submit(activate:boolean) { const saved = await save(activate); if (saved) emit('saved',saved); else if (errorKind.value === 'binding') selectMissing() }
+function prepareDraft() { const config = editor.prepare(); if (config && rawTemplate.value) emit('prepared', config, rawTemplate.value); else if (errorKind.value === 'binding') selectMissing() }
 defineExpose({ canLeave, locate })
 </script>
 <style scoped>

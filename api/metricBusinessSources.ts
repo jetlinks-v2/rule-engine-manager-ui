@@ -25,6 +25,7 @@ async function read<T>(url:string):Promise<T> {
 }
 const objectPath=(type:string,id:string)=>`/metric/configs/sources/objects/${encodeURIComponent(type)}/${encodeURIComponent(id)}`
 export const loadObjectSourceCapabilities=(type:string,id:string)=>read<ObjectSourceCapability[]>(`${objectPath(type,id)}/capabilities`)
+export const loadTypeSourceCapabilities=(type:string)=>read<ObjectSourceCapability[]>(`/metric/configs/type/${encodeURIComponent(type)}/capabilities`)
 /** 原对象目录提供默认入口，业务注册增强展示；明确不可用的注册不回退为默认入口。 */
 export async function loadMetricObjectTypes():Promise<SourceObjectType[]> {
   const types = await loadDeclaredObjectTypes()
@@ -42,10 +43,13 @@ export async function loadMetricObjectTypes():Promise<SourceObjectType[]> {
 }
 export async function queryMetricBusinessObjects(type:string,keyword:string,pageIndex=0,
   scopeTerms:{column:string;termType:string;value:unknown}[] = [], signal?:AbortSignal) {
-  const response:{status?:number;message?:string;result?:{data:{id:string;name?:string;productId?:string}[];total:number}} = await request.post(`/metric/configs/sources/objects/${encodeURIComponent(type)}/_query`,{
-    pageIndex,pageSize:20,sorts:[{name:'name',order:'asc'}],terms:[...scopeTerms,
+  return queryMetricNavigationObjects(type, {
+    pageIndex,pageSize:20,sorts:[{name:'name',order:'asc'},{name:'id',order:'asc'}],terms:[...scopeTerms,
       ...(keyword.trim() ? [{column:'name',termType:'like',value:`%${keyword.trim()}%`}] : [])],
-  },signal ? {...options,signal} : options)
+  }, signal)
+}
+export async function queryMetricNavigationObjects(type:string,query:Record<string,unknown>,signal?:AbortSignal) {
+  const response:{status?:number;message?:string;result?:{data:{id:string;name?:string;productId?:string}[];total:number}} = await request.post(`/metric/configs/sources/objects/${encodeURIComponent(type)}/_query`,query,signal ? {...options,signal} : options)
   if (response.status && response.status >= 400) throw new Error(response.message || String(response.status))
   return {data:(response.result?.data || []).map(item=>({...item,name:item.name || item.id})),total:response.result?.total || 0}
 }

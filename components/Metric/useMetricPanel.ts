@@ -9,7 +9,7 @@ import type { MetricApi, MetricConfig, MetricContext, MetricLatest, MetricRefere
 const templateRevisionKey = (config: MetricConfig) => JSON.stringify([config.templateId, config.templateVersion, config.templateRevision || 1])
 
 /** 一个面板管理一个对象；旧请求不得回填切换后的对象。轮询随页面可见性暂停。 */
-export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = metricApi, initialReference?: Ref<MetricReference | undefined>) {
+export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = metricApi, initialReference?: Ref<MetricReference | undefined>, manage?:(config:MetricConfig)=>boolean) {
   const configurations = ref<MetricConfig[]>([])
   const templates = ref<Record<string, MetricTemplate>>({})
   const outputs = ref<Record<string, Record<string, MetricValue>>>({})
@@ -40,12 +40,12 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
   let inFlight: Promise<void> | undefined
   let scheduleGeneration = 0
   const selected = computed(() => configurations.value.find(config => config.id === selectedId.value))
-  const canManage = (config: MetricConfig) => Boolean(context.value.editable && config.ownerType === context.value.ownerType && config.ownerId === context.value.ownerId)
+  const canManage = (config: MetricConfig) => Boolean(context.value.editable && (manage ? manage(config) : config.ownerType === context.value.ownerType && config.ownerId === context.value.ownerId))
   const selectedOutput = computed(() => templates.value[selectedId.value]?.outputs.find(output => outputId(output) === selectedOutputId.value))
   // 临时读取失败不撤销已打开的结果；只有成功确认的权限/配置变化清理查看作用域。
   const reference = computed<MetricReference | undefined>(() => selected.value?.id && selectedOutput.value && !inaccessibleIds.value.includes(selected.value.id)
     ? { configId: selected.value.id, outputId: outputId(selectedOutput.value),
-      ...(selected.value.scope === 'children' ? metricDataTarget(selected.value, context.value) : {}) } : undefined)
+      ...(['children','type'].includes(selected.value.scope || '') ? metricDataTarget(selected.value, context.value) : {}) } : undefined)
   const selectedLatest = computed<MetricLatest | undefined>(() => reference.value ? {
     configId: reference.value.configId, outputs: outputs.value[reference.value.configId] || {}, runtime: runtimes.value[reference.value.configId]
   } : undefined)
@@ -189,6 +189,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
     void task.finally(() => { if (inFlight === task) inFlight = undefined })
     return task
   }
+  async function refreshQueued(){if(inFlight)await inFlight;return refresh()}
   async function readSnapshot(readValues: boolean) {
     const token = ++generation
     const owner = copy(context.value)
@@ -401,5 +402,5 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
     await writeConfig(config, id => api.getConfig(id).then(saved => api.saveConfig({ ...saved, name })))
   }
   return { configurations, templates, outputs, runtimes, selectedLatest, itemErrors, inaccessibleIds, latestErrors, actionError, loading, error, busyId, busyAction, selectedId, selectedOutputId,
-    selected, selectedOutput, reference, cards, cardGroups, select, closeDetail, editorOpen, editing, openEditor, closeDrawer, dismissDrawer, takeFocusReference, saved, refresh, resetPresentationOrder, setEnabled, rename, remove, canManage, canFeature, canOrder, orderGroup, setFeatured, reorder, refreshInterval, receiveResult }
+    selected, selectedOutput, reference, cards, cardGroups, select, closeDetail, editorOpen, editing, openEditor, closeDrawer, dismissDrawer, takeFocusReference, saved, refresh, refreshQueued, resetPresentationOrder, setEnabled, rename, remove, canManage, canFeature, canOrder, orderGroup, setFeatured, reorder, refreshInterval, receiveResult }
 }

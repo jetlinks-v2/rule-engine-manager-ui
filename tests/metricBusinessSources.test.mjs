@@ -12,7 +12,7 @@ const load=createMetricLoader({
   [fileURLToPath(new URL('../components/Metric/extensions/registry.ts',import.meta.url))]:{collectMetricResources:()=>({dimensions,declaredDimensions:dimensions.map(item=>item.provider.ownerType)})},
   [fileURLToPath(new URL('../components/Metric/readApi.ts',import.meta.url))]:{loadMetricObjectTypes:async()=>{calls.push({url:'/metric/configs/sources/types'});return types}},
 })
-const {loadMetricObjectTypes,queryMetricBusinessObjects,loadObjectSourceCapabilities}=load(fileURLToPath(new URL('../api/metricBusinessSources.ts',import.meta.url)))
+const {loadMetricObjectTypes,queryMetricBusinessObjects,loadObjectSourceCapabilities,loadTypeSourceCapabilities}=load(fileURLToPath(new URL('../api/metricBusinessSources.ts',import.meta.url)))
 
 test('来源对象沿通用目录发现，注册维度增强名称和图标且不要求业务类型注册',async()=>{
   dimensions=[{provider:{ownerType:'device',label:()=> '设备',icon:'DesktopOutlined'}},{provider:{ownerType:'space',label:'空间',icon:'EnvironmentOutlined'}}]
@@ -36,9 +36,11 @@ test('声明导入按原对象授权查询，来源目录不执行业务查询',
   assert.equal(calls[0].url,'/metric/configs/sources/objects/notificationAttempt/_query')
   assert.equal(calls[0].body.terms[0].value,'%历史%')
   calls=[];await queryMetricBusinessObjects('device',' 泵 ',2,[{column:'id',termType:'dev-group',value:'G1'}])
-  assert.deepEqual(calls[0].body,{pageIndex:2,pageSize:20,sorts:[{name:'name',order:'asc'}],terms:[
+  assert.deepEqual(calls[0].body,{pageIndex:2,pageSize:20,sorts:[{name:'name',order:'asc'},{name:'id',order:'asc'}],terms:[
     {column:'id',termType:'dev-group',value:'G1'},{column:'name',termType:'like',value:'%泵%'},
   ]})
   calls=[];await loadObjectSourceCapabilities('machine','M/1')
   assert.deepEqual(calls,[{url:'/metric/configs/sources/objects/machine/M%2F1/capabilities'}])
+  calls=[];await loadTypeSourceCapabilities('machine/type')
+  assert.deepEqual(calls,[{url:'/metric/configs/type/machine%2Ftype/capabilities'}])
 })

@@ -8,6 +8,7 @@ export function createConfig(context: MetricContext): MetricConfig {
     ownerType: context.ownerType, ownerId: context.ownerId,
     targetType: context.targetType || context.ownerType, targetId: context.targetId || context.ownerId,
     ...(context.inheritance ? { scope: 'children', targetType: context.inheritance.targetType, targetId: '*' } : {}),
+    ...(context.scope === 'type' ? { scope: 'type', targetId: '*' } : {}),
     slot: crypto.randomUUID(), templateId: '', templateVersion: '',
     inputMappings: {}, parameters: {}, state: 'disabled', revision: 0
   }
