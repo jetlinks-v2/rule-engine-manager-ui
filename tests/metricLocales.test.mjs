@@ -14,6 +14,7 @@ const catalogs=[
   ['collection/messages.ts','collectionMessages'],
   ['source-picker/messages.ts','metricHostMessages'],
   ['bindings/messages.ts','bindingMessages'],
+  ['configuration/messages.ts','configurationMessages'],
   ['template/algorithmGuideMessages.ts','algorithmGuideMessages'],
   ['statisticPresentation.ts','statisticMessages'],
   ['template/windowPresentation.ts','windowMessages'],
