@@ -86,6 +86,25 @@ test('部分失败保留成功项，启用失败重试使用已保存身份，�
   } finally {scope.stop()}
 })
 
+test('启用失败后仅保存保留停用状态，复用已保存身份且不重建成功项',async()=>{
+  const calls=[]
+  const api={byOwner:async()=>[],saveConfig:async value=>{
+    calls.push(structuredClone(value))
+    if(value.ownerId==='b' && value.state==='enabled')throw new Error('enable failed')
+    return {...structuredClone(value),id:value.id || `config-${value.ownerId}`,revision:value.revision+1}
+  }}
+  const {scope,state,prepare}=setup(api)
+  try {
+    await prepare();await state.save(true)
+    const row=state.rows.value.find(row=>row.context.ownerId==='b'),slot=row.configuration.slot
+    assert.equal(row.status,'activationFailed');assert.equal(row.configuration.state,'disabled')
+    const before=calls.length;await state.save(false)
+    assert.deepEqual(calls.slice(before).map(value=>({id:value.id,state:value.state})),[{id:'config-b',state:'disabled'}])
+    assert.equal(row.status,'saved');assert.equal(row.activate,false);assert.equal(row.configuration.slot,slot)
+    assert.equal(state.completed.value,3)
+  }finally{scope.stop()}
+})
+
 test('保存超时保留未知状态，经稳定slot读取完整配置核实，不重新新增',async()=>{
   const records = new Map();let writes = 0
   const api = {byOwner:async(_type,id)=>records.has(id) ? [records.get(id)] : [],getConfig:async id=>[...records.values()].find(row=>row.id === id),saveConfig:async value=>{
@@ -190,6 +209,11 @@ test('选择模板立即生成字段草稿，单元格与选中填写不写接�
     await flush();await flush()
     assert.deepEqual(state.rows.value.map(row=>row.configuration.inputMappings.reading.thingId),['a','b','a'])
     assert.equal(state.incomplete.value,0);assert.equal(writes,0)
+    state.resetRow(b)
+    assert.deepEqual(b.configuration.parameters,{})
+    assert.deepEqual(b.configuration.inputMappings,{})
+    assert.equal(a.configuration.parameters.limit,0);assert.equal(a.configuration.inputMappings.reading.thingId,'a')
+    assert.equal(writes,0,'恢复整行只修改草稿，统一填写和单独设置均被替换')
     state.objects.value.push({ownerId:'d',label:'d'});await flush();await flush()
     assert.deepEqual(state.rows.value.slice(0,3).map(row=>row.configuration.slot),slots)
     assert.equal(state.rows.value[0].configuration.parameters.limit,0)

@@ -21,7 +21,8 @@ const load = createMetricLoader({
 function mount(component,props) {
   const view = createMetricRenderer(), app = view.renderer.createApp({render:()=>h(component,props)})
   for (const name of ['a-button','a-select','a-checkbox','a-form','a-form-item','a-tooltip','a-tag','a-dropdown','a-menu','a-menu-item','AIcon']) app.component(name,control(name))
-  app.component('a-table',control('table-control'))
+  app.component('a-table',defineComponent({inheritAttrs:false,setup:(_props,{attrs,slots})=>()=>h('table-control',attrs,
+    (attrs['data-source'] || []).flatMap(record=>(attrs.columns || []).flatMap(column=>slots.bodyCell?.({record,column}) || [])))}))
   app.config.warnHandler = ()=>{}
   app.mount(view.root)
   return {...view,close:()=>app.unmount()}
@@ -77,6 +78,29 @@ test('同字段排除其他对象或重渲染分组不重置尚未应用的统�
   editor().props['onUpdate:modelValue'](null);await flush()
   props.group={...props.group};await flush()
   assert.equal(editor().props['model-value'],null)
+})
+
+test('已保存行区分启用、未启用和未知状态，不把保存当作启用',async t=>{
+  const Table=load('components/Metric/batch/MetricBatchTable.vue').default
+  const rows=['enabled','disabled',undefined].map((state,index)=>({...row(String(index)),status:'saved',configuration:{inputMappings:{},parameters:{},state}}))
+  rows.push({...row('unknown'),status:'unknown'})
+  const view=mount(Table,{group:{key:'group',template,configuration:{}},rows,editable:()=>false,issues:()=>({}),busy:false,checking:false,started:true});t.after(view.close)
+  assert.deepEqual(walk(view.root,node=>node.type==='a-tag').map(textContent),['batchStatus_enabled','batchStatus_savedDisabled','batchStatus_saved','batchStatus_unknown'])
+})
+
+test('统一填写就近说明自身或固定来源，切换只改变本次填入方式',async t=>{
+  const Fill=load('components/Metric/batch/MetricBatchFill.vue').default,a=row('a'),b=row('b'),applied=[]
+  const mapping={kind:'property',thingType:'device',thingId:'a',id:'temperature'}
+  a.configuration.inputMappings.reading=mapping
+  const spec={...template,inputDefinitions:[{id:'reading',name:'温度'}],parameterDefinitions:[]}
+  const view=mount(Fill,{group:{key:'group',template:spec,context:a.context},targets:[a,b],onApply:value=>applied.push(value)});t.after(view.close)
+  const own=()=>walk(view.root,node=>node.type==='a-checkbox' && textContent(node)==='batchOwnSource')[0]
+  assert.match(textContent(view.root),/batchOwnSourceHint/)
+  own().props['onUpdate:checked'](false);await flush()
+  assert.match(textContent(view.root),/batchFixedSourceHint/)
+  walk(view.root,node=>node.type==='a-button' && node.props.type==='primary')[0].props.onClick()
+  assert.equal(applied[0].own,false);assert.equal(applied[0].value.thingId,'a')
+  assert.deepEqual(a.configuration.inputMappings.reading,mapping);assert.deepEqual(b.configuration.inputMappings,{})
 })
 
 test('复杂参数普通收起保留到批次草稿，取消、Esc和撤权不接受本格编辑',async t=>{

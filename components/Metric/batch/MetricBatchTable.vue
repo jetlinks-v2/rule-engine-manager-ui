@@ -27,7 +27,7 @@
               <a-menu-item v-if="['ready','failed','activationFailed'].includes(record.status)" @click="record.excluded = !record.excluded">{{ t(record.excluded ? 'batchInclude' : 'batchSkip') }}</a-menu-item>
               <a-menu-item v-if="['failed','unknown'].includes(record.status) && record.activate != null" @click="emit('reconcile',record)">{{ t('batchReconcile') }}</a-menu-item>
               <a-menu-item v-if="record.status === 'unknown'" @click="record.status = 'ready'">{{ t('batchRetryOriginal') }}</a-menu-item>
-              <a-menu-item v-if="record.individual && !started" @click="emit('reset',record)">{{ t('batchResetUniform') }}</a-menu-item>
+              <a-menu-item v-if="record.individual && !started" @click="emit('reset',record)"><SelectOption icon="UndoOutlined" :label="t('batchResetUniform')" :description="t('batchResetRowHint')" /></a-menu-item>
             </a-menu></template>
           </a-dropdown>
         </template>
@@ -37,6 +37,7 @@
 </template>
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import SelectOption from '@jetlinks-web-core/components/SelectOption/index.vue'
 import { useI18n } from 'vue-i18n'
 import MetricBatchFill from './MetricBatchFill.vue'
 import MetricBatchParameterCell from './MetricBatchParameterCell.vue'
@@ -61,12 +62,13 @@ const columns = computed(()=>[
   {key:'object',title:t('batchObject'),fixed:'left' as const,width:180},
   ...template.value.inputDefinitions.map(input=>({key:JSON.stringify(['input',input.id]),title:t('batchInputColumn',{name:input.name || input.id}),width:280,input})),
   ...template.value.parameterDefinitions.filter(parameter=>parameter.expands?.editable).map(parameter=>({key:JSON.stringify(['parameter',parameter.id]),title:`${parameter.name || parameter.id}${parameter.valueType?.unit ? ` (${parameter.valueType.unit})` : ''}`,width:['object','array','date'].includes(parameter.valueType?.type || '') ? 220 : 160,parameter})),
-  {key:'status',title:t('batchState'),width:160},{key:'actions',title:t('batchActions'),width:64},
+  {key:'status',title:t('batchState'),fixed:'right' as const,width:160},{key:'actions',title:t('batchActions'),fixed:'right' as const,width:64},
 ])
 const tableWidth = computed(()=>columns.value.reduce((width,column)=>width + column.width,canFillTogether.value ? 48 : 0))
 function tableContainer() {return props.scrollContainer || document.body}
 function status(row:MetricBatchRow) {
   if (row.excluded) return t('batchStatus_skipped')
+  if (row.status === 'saved') return t(row.configuration.state === 'enabled' ? 'batchStatus_enabled' : row.configuration.state === 'disabled' ? 'batchStatus_savedDisabled' : 'batchStatus_saved')
   const count = Object.keys(props.issues(row)).length
   return row.status === 'ready' && count ? t('batchIncompleteInputs',{count}) : t(`batchStatus_${row.status}`)
 }

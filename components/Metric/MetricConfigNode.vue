@@ -31,7 +31,7 @@
     <template v-else-if="output">
       <p class="config-node__fixed"><AIcon type="FontSizeOutlined" />{{ output.unit || t('noUnit') }}</p>
       <MetricOutputStorageFields :template="template" :model-value="configuration.outputStorage" :output-id="output.metricId" :constraints="storageConstraints" :loading="storageLoading" :error="storageError" :disabled="disabled" @update:model-value="emit('storage',$event)" @retry="emit('retryStorage')" />
-      <p><AIcon type="ThunderboltOutlined" />{{ t(output.publish ? 'outputEvents' : 'configNoEvent') }}</p>
+      <p><AIcon type="ThunderboltOutlined" />{{ t(output.publish ? 'configPublishEvent' : 'configNoEvent') }}</p>
     </template>
   </section>
 </template>

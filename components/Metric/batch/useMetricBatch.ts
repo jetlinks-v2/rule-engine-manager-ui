@@ -173,8 +173,7 @@ export function useMetricBatch(context:Ref<MetricContext>, picker:Ref<MetricSour
       return api.saveConfig(value)
     }}
     await runMetricBatch([...pending.value],async row=>{
-      const activationOnly = row.status === 'activationFailed'
-      row.activate = activationOnly || activate
+      row.activate = activate
       row.status = 'saving'; row.error = undefined
       try {
         const descriptions = await picker.value?.describe?.(row.context,row.configuration.inputMappings)
@@ -183,7 +182,7 @@ export function useMetricBatch(context:Ref<MetricContext>, picker:Ref<MetricSour
         if (sourceError) throw new Error(sourceError)
         if (row.template.inputDefinitions.some(input=>!row.configuration.inputMappings[input.id]
           || sourceScheduleMissing(row.template,input,row.configuration.inputMappings[input.id]))) throw new Error(t('missingBindings'))
-        const saved = activationOnly ? await guardedApi.saveConfig({...copy(row.configuration),state:'enabled'}) : row.configuration.id
+        const saved = row.configuration.id
           ? await guardedApi.saveConfig({...copy(row.configuration),state:activate ? 'enabled' : row.configuration.state})
           : await saveAndActivate(guardedApi,copy(row.configuration),activate)
         if (!disposed) { row.configuration = saved; row.status = 'saved' }

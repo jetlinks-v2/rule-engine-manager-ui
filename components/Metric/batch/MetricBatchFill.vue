@@ -15,6 +15,7 @@
         <a-checkbox v-if="field?.kind === 'input' && mapping && canUseOwnInput(mapping,sourceContext)" v-model:checked="own" :disabled="disabled">{{ t('batchOwnSource') }}</a-checkbox>
         <a-checkbox v-model:checked="overwrite" :disabled="disabled">{{ t('batchOverwriteIndividual') }}</a-checkbox>
         <a-button v-if="field?.kind === 'parameter'" type="text" size="small" :disabled="disabled || !affected" @click="apply(true)">{{ t('parameterRestoreDefault') }}</a-button>
+        <small v-if="field?.kind === 'input' && mapping" class="batch-fill__source-hint">{{ t(own ? 'batchOwnSourceHint' : 'batchFixedSourceHint') }}</small>
       </div>
       <div class="batch-fill__actions"><a-button type="primary" :disabled="disabled || !affected || field?.kind === 'input' && !mapping" @click="apply()">{{ t('batchFillApply',{count:affected}) }}</a-button></div>
     </a-form>
@@ -65,6 +66,7 @@ function apply(reset = false) {
 .batch-fill__fields{display:grid;grid-template-columns:minmax(180px,280px) minmax(220px,360px) max-content;grid-template-areas:'field value action' 'options options options';justify-content:start;align-items:end;gap:12px}.batch-fill__fields>*{min-width:0}.batch-fill__field{grid-area:field}.batch-fill__value{grid-area:value}.batch-fill__actions{grid-area:action;display:flex;justify-content:flex-end}
 .batch-fill__item{margin-bottom:0}
 .batch-fill__options{grid-area:options;display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}.batch-fill__options>.ant-btn{margin-inline-start:auto}
+.batch-fill__source-hint{flex-basis:100%;color:var(--ink-3);font-size:12px}
 @container(max-width:600px){.batch-fill__fields{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);grid-template-areas:'field value' 'options options' 'action action'}}
 @container(max-width:400px){.batch-fill__fields{grid-template-columns:minmax(0,1fr);grid-template-areas:'field' 'value' 'options' 'action'}.batch-fill__actions>.ant-btn{width:100%}}
 </style>

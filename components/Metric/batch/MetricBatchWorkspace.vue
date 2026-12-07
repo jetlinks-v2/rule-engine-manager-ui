@@ -20,7 +20,7 @@
     <StickyActionBar v-if="!editing && groups.length">
       <template #hint><span v-if="rows.length" role="status" aria-live="polite">{{ incomplete ? t('batchIncompleteRows',{count:incomplete}) : t('batchProgress',{done:completed,total:rows.length,pending:pending.length}) }}</span></template>
       <a-button v-if="busy" @click="stop">{{ t('batchStop') }}</a-button>
-      <template v-else><a-button @click="close">{{ t('close') }}</a-button><a-button :disabled="!pending.length || checking || sourcesLoading || !!incomplete || !context.editable" @click="save(false)">{{ t('save') }}</a-button><a-button type="primary" :disabled="!pending.length || checking || sourcesLoading || !!incomplete || !context.editable" @click="save(true)">{{ t('saveEnable') }}</a-button></template>
+      <template v-else><a-button @click="close">{{ t('close') }}</a-button><a-button :disabled="!pending.length || checking || sourcesLoading || !!incomplete || !context.editable" @click="save(false)">{{ t('saveWithoutEnabling') }}</a-button><a-button type="primary" :disabled="!pending.length || checking || sourcesLoading || !!incomplete || !context.editable" @click="save(true)">{{ t('saveEnable') }}</a-button></template>
     </StickyActionBar>
     <component :is="binding.host" v-if="binding?.host" />
     <JlDrawerShell :open="catalogOpen" :title="t('selectTemplate')" :width="760" @update:open="catalogOpen = $event">
