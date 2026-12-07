@@ -36,6 +36,7 @@ export function useMetricSourceAdapter(context: Ref<MetricContext>) {
     const builtins = new Map<string, ReturnType<typeof loadMetricBuiltins>>()
     const sourceNames = new Map<string, Promise<string>>()
     let product:ReturnType<typeof loadMetricProductSources> | undefined
+    const memberLabel = t((owner.targetType || owner.ownerType) === 'device' ? 'currentDevice' : 'currentObject')
     const currentMember = (mapping:MetricInputMapping)=>['children','type'].includes(owner.scope || '') && !mapping.thingId && !mapping.providerSource?.configuration.thingId
     const productSource = ()=>product ||= owner.scope === 'type'
       ? loadMetricTypeSources(owner.targetType || owner.ownerType).then(value=>({...value,product:{id:'',name:owner.label || ''}}))
@@ -50,11 +51,11 @@ export function useMetricSourceAdapter(context: Ref<MetricContext>) {
             if (!member && !reads.has(thingId)) reads.set(thingId,loadMetricDevice(thingId))
             const device = member ? undefined : await reads.get(thingId)!
             const event = (member ? (await productSource()).events : device!.events).find(item=>item.id === mapping.id)
-            return [id,event ? { label:`${device?.device.name || t('currentDevice')} / ${event.name}`,valueType:event.valueType,capabilities:['subscribe','history'] } : {error:t('sourceMissing')}]
+            return [id,event ? { label:`${device?.device.name || memberLabel} / ${event.name}`,valueType:event.valueType,capabilities:['subscribe','history'] } : {error:t('sourceMissing')}]
           }
           const result = await describeMetricProvider({id:mapping.id,provider:reference.provider,thingType:mapping.thingType || owner.targetType || owner.ownerType,sourceType:reference.sourceType,configuration:{...reference.configuration,thingId}})
           const schema = metricSourceSchema(result.schema)
-          return [id,{label:result.name,detail:member ? t('currentDevice') : thingId,valueType:reference.provider === 'events' ? metricSourceField(schema,String(reference.configuration.valuePath || mapping.id)) : schema,capabilities:result.capabilities}]
+          return [id,{label:result.name,detail:member ? memberLabel : thingId,valueType:reference.provider === 'events' ? metricSourceField(schema,String(reference.configuration.valuePath || mapping.id)) : schema,capabilities:result.capabilities}]
         }
         if (mapping.kind === 'builtin') {
           const type = mapping.thingType || owner.targetType || owner.ownerType
@@ -107,8 +108,8 @@ export function useMetricSourceAdapter(context: Ref<MetricContext>) {
         const properties = member ? (await productSource()).properties : device!.properties
         const property = properties.find(item => item.id === mapping.id)
         if (!property && mapping.id !== '$online') return [id, { error:t('sourceMissing') }]
-        const label = mapping.id === '$online' ? t('online') : property!.name
-        return [id, { label:`${member ? t('currentDevice') : device!.device.name} / ${label}`, detail:mapping.id,
+        const label = property?.name || t('online')
+        return [id, { label:`${member ? memberLabel : device!.device.name} / ${label}`, detail:mapping.id,
           unit:property?.unit, valueType:property?.valueType }]
       } catch { return [id, { error:t('failed') }] }
     }))

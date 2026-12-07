@@ -2,7 +2,7 @@ import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { metricApi } from './api'
 import { errorText, metricResultKey, metricValueMatches, newerMetricValue } from './service'
 import { metricChartPoints } from './presentation'
-import { metricHistoryRequest, useMetricTrends, type MetricHistoryScope } from './useMetricTrends'
+import { metricHistoryRequest, METRIC_DETAIL_HISTORY_LIMIT, useMetricTrends, type MetricHistoryScope } from './useMetricTrends'
 import type { MetricReadApi, MetricConfig, MetricLatest, MetricReference, MetricRuntime, MetricValue, MetricTemplateOutput } from './types'
 import {metricRecordingOutputIds} from './outputStorage'
 
@@ -53,7 +53,7 @@ export function useMetricResult(reference: Ref<MetricReference | undefined>, api
       // 历史准入以已接受的快照为准，不能让过期响应的省略抹掉趋势或阻断合法读取。
       if (inaccessible.value) return
       historyRequested = true
-      const response = await api.history(configId, { ...metricHistoryRequest([outputId], [from, to], intervalsOnly?.value), ...target })
+      const response = await api.history(configId, { ...metricHistoryRequest([outputId], [from, to], intervalsOnly?.value, METRIC_DETAIL_HISTORY_LIMIT), ...target })
       if (token === generation && !inaccessible.value) values.value = response
     } catch (cause) {
       if (token === generation && (liveToken === liveGeneration || historyRequested)) {
@@ -85,7 +85,7 @@ export function useMetricResult(reference: Ref<MetricReference | undefined>, api
   }, { immediate: true })
   onScopeDispose(() => { generation++ })
   const bounds = computed<[number, number]>(() => customRange.value || [Date.now() - range.value, Date.now()])
-  const limited = computed(() => values.value.length >= 200)
+  const limited = computed(() => values.value.length >= METRIC_DETAIL_HISTORY_LIMIT)
   return { values, current, runtime, configuration, inaccessible, points, latest, loading, error, range, customRange, refresh, bounds, limited }
 }
 
@@ -138,7 +138,7 @@ function streamingResult(reference: Ref<MetricReference | undefined>, api: Metri
     points: computed(() => metricChartPoints(values.value)), latest: computed(() => values.value[0]),
     loading: computed(() => reading.value || history.value?.loading || false), error: computed(() => readError.value || history.value?.error || ''),
     bounds: computed<[number, number]>(() => history.value?.bounds || trends.customRange.value || [Date.now() - trends.range.value, Date.now()]),
-    limited: computed(() => values.value.length >= 200), async refresh() { await loadConfiguration(); trends.refresh() } }
+    limited: computed(() => values.value.length >= (history.value?.limit || METRIC_DETAIL_HISTORY_LIMIT)), async refresh() { await loadConfiguration(); trends.refresh() } }
 }
 
 /** 面板已持有授权配置和批量最新值，详情只订阅同一历史状态，不重复 latest/getConfig/history。 */
@@ -154,7 +154,7 @@ function sharedResult(reference: Ref<MetricReference | undefined>, snapshot: Ref
   const points = computed(() => metricChartPoints(values.value))
   const latest = computed(() => values.value[0])
   const bounds = computed(() => history.value?.bounds)
-  const limited = computed(() => (history.value?.values.length || 0) >= 200)
+  const limited = computed(() => (history.value?.values.length || 0) >= (history.value?.limit || 200))
   async function refresh() { await shared.refreshLatest(); shared.refresh(reference.value?.configId) }
   return { configuration, inaccessible, values, current, runtime, loading, error, points, latest, bounds, limited, range: shared.range, customRange: shared.customRange, refresh }
 }

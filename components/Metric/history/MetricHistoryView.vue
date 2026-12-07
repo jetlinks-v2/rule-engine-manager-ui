@@ -2,7 +2,8 @@
   <div ref="element" class="metric-history-view">
     <div class="metric-history-view__tools">
       <slot name="tools" />
-      <a-select v-if="available && (!aggregate.operation.value || aggregate.operations.value.length)" :value="aggregate.operation.value" :aria-label="t('historyAggregation')" :loading="aggregate.loading.value" option-label-prop="label" :bordered="false" :dropdown-match-select-width="false" :virtual="false" :list-height="320" size="small" @keydown.esc.stop @dropdownVisibleChange="($event:boolean) => $event && aggregate.describe()" @change="aggregate.operation.value = $event">
+      <a-select v-if="available && (!aggregate.operation.value || aggregate.operations.value.length)" :value="automatic && numeric ? 'auto' : aggregate.operation.value" :aria-label="t('historyAggregation')" :loading="aggregate.loading.value" option-label-prop="label" :bordered="false" :dropdown-match-select-width="false" :virtual="false" :list-height="320" size="small" @keydown.esc.stop @dropdownVisibleChange="($event:boolean) => $event && aggregate.describe()" @change="chooseOperation">
+        <a-select-option v-if="numeric" value="auto" :label="t(limited ? 'historyAutoBuckets' : 'historyAutoRecords')"><SelectOption icon="ThunderboltOutlined" :label="t('historyAutomatic')" :description="t('historyAutomaticHint')" /></a-select-option>
         <a-select-option value="" :label="t('historyRaw')"><SelectOption icon="HistoryOutlined" :label="t('historyRaw')" :description="t('historyRawHint')" /></a-select-option>
         <a-select-option v-for="option in aggregate.operations.value" :key="option.id" :value="option.id" :label="option.name"><SelectOption :icon="option.icon" :label="option.name" :description="t('historyOperationHint_'+option.id)" /></a-select-option>
       </a-select>
@@ -25,7 +26,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, provide, ref, shallowRef, toRef } from 'vue'
+import { computed, provide, ref, shallowRef, toRef, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import MetricTrend from '../MetricTrend.vue'
@@ -37,7 +38,7 @@ import { useMetricHistoryAggregate } from './useMetricHistoryAggregate'
 import MetricChartTools from './MetricChartTools.vue'
 import { metricChartToolsKey, type MetricChartToolsState } from './chartTools'
 import type { MetricReference, MetricTemplateOutput, MetricStateLabel, MetricHistoryOperation } from '../types'
-const props = defineProps<{reference:MetricReference;output?:MetricTemplateOutput;bounds?:[number,number];inaccessible?:boolean;stateOutput?:boolean;intervals?:boolean;labels?:MetricStateLabel[];dataVersion?:string;queryKey?:string}>()
+const props = defineProps<{reference:MetricReference;output?:MetricTemplateOutput;bounds?:[number,number];inaccessible?:boolean;stateOutput?:boolean;intervals?:boolean;labels?:MetricStateLabel[];dataVersion?:string;queryKey?:string;limited?:boolean;loading?:boolean}>()
 const emit=defineEmits<{(event:'drilldown',range:[number,number]):void}>()
 const {t} = useI18n({useScope:'local',messages:metricMessages})
 const chartTools=shallowRef<MetricChartToolsState>()
@@ -45,9 +46,19 @@ provide(metricChartToolsKey,chartTools)
 const element=ref<HTMLElement>(),{width}=useElementSize(element)
 const states=computed(()=>!props.intervals && (props.stateOutput || ['state','boolean'].includes(metricOutputPresentation(props.output).history)))
 const available = computed(() => !props.inaccessible && !props.intervals && (states.value || ['number','auto'].includes(metricOutputPresentation(props.output).history)) && props.output?.aggregatable !== false)
+const numeric=computed(()=>metricOutputPresentation(props.output).history === 'number')
+const automatic=ref(true)
 const initialOperation=computed<MetricHistoryOperation | ''>(()=>states.value ? 'distribution' : '')
 const bucketCount=computed(()=>states.value ? Math.max(8,Math.min(128,Math.floor(width.value/12) || 64)) : 200)
 const aggregate = useMetricHistoryAggregate(toRef(props,'reference'),toRef(props,'bounds'),available,undefined,toRef(props,'dataVersion'),toRef(props,'queryKey'),initialOperation,bucketCount)
+watch(() => JSON.stringify([props.reference,props.dataVersion]),()=>{automatic.value=true})
+watch([automatic,available,() => props.loading,() => props.limited],()=>{
+  if (automatic.value && numeric.value && available.value && !props.loading) aggregate.operation.value=props.limited ? 'last' : ''
+},{immediate:true})
+function chooseOperation(value:MetricHistoryOperation | '' | 'auto'){
+  automatic.value=value==='auto'
+  if (value!=='auto') aggregate.operation.value=value
+}
 const records=computed(()=>aggregate.response.value?.buckets.reduce((total,bucket)=>total+(bucket.states || []).reduce((sum,state)=>sum+state.count,0),0) || 0)
 function drilldown(range:[number,number]){aggregate.operation.value='';emit('drilldown',range)}
 const intervals = [{value:60000,label:'historyOneMinute'},{value:300000,label:'historyFiveMinutes'},{value:3600000,label:'historyOneHour'}]

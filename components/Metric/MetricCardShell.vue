@@ -1,5 +1,5 @@
 <template>
-  <article class="metric-card-shell">
+  <article class="metric-card-shell" :class="{'has-footer':!!$slots.footer}">
     <slot name="drag" />
     <header class="metric-card-shell__head">
       <span class="metric-card-shell__icon"><AIcon :type="icon || 'DashboardOutlined'" /></span>
@@ -14,7 +14,8 @@
 defineProps<{title:string;icon?:string}>()
 </script>
 <style scoped>
-.metric-card-shell{position:relative;display:flex;flex-direction:column;min-width:0;height:100%;border:1px solid var(--line);border-radius:var(--r-3,8px);background:var(--panel-background);overflow:hidden}
+.metric-card-shell{position:relative;display:flex;flex-direction:column;min-width:0;height:auto;align-self:start;border:1px solid var(--line);border-radius:var(--r-3,8px);background:var(--panel-background);overflow:hidden}
+.metric-card-shell.has-footer{align-self:stretch}
 .metric-card-shell:hover{border-color:var(--accent)}
 .metric-card-shell__head{display:flex;align-items:center;gap:6px;padding:12px 12px 0 16px;min-width:0;min-height:44px}
 .metric-card-shell__icon{display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);width:26px;height:26px;border-radius:6px;flex:none}

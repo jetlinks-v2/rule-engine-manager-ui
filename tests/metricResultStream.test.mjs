@@ -19,14 +19,14 @@ function fixture(ids = ['a','b','c','d'], render = () => null) {
   let intersect, model
   globalThis.document = { hidden: false, addEventListener: (event, fn) => { listeners[event] = fn }, removeEventListener() {} }
   globalThis.IntersectionObserver = class { constructor(callback) { intersect = callback } observe() {} unobserve() {} disconnect() {} }
-  const targets = ref(ids.map(target)), snapshot = ref({}), interval = ref(1000)
+  const targets = ref(ids.map(target)), snapshot = ref({}), interval = ref(1000), selected = ref()
   const api = { watchResults(id, request, frame, error) { const call = { id, request, frame, error, stopped: false }; calls.push(call); return () => { call.stopped = true } } }
   const view = createMetricRenderer()
-  const app = view.renderer.createApp({ setup() { model = useMetricTrends(targets, ref(), api, undefined, { interval, onFrame: (id,frame) => received.push([id,frame]) }); return () => render(model) } })
+  const app = view.renderer.createApp({ setup() { model = useMetricTrends(targets, selected, api, undefined, { interval, onFrame: (id,frame) => received.push([id,frame]) }); return () => render(model) } })
   app.mount(view.root)
   const elements = Object.fromEntries(targets.value.map(item => [item.id, {}]))
   for (const [id, element] of Object.entries(elements)) model.observe(id, element)
-  return { model, targets, snapshot, interval, calls, received, listeners,
+  return { model, targets, snapshot, interval, selected, calls, received, listeners,
     visible(ids) { intersect(Object.entries(elements).map(([id,element]) => ({ target: element, isIntersecting: ids.includes(id) }))) },
     close() { app.unmount(); globalThis.document = priorDocument; globalThis.IntersectionObserver = priorObserver } }
 }
@@ -49,6 +49,27 @@ test('只加载可视卡片，历史逐条展示；最新变化不重读历史�
     a.frame({ kind: 'history', value: value(99) }); assert.equal(f.model.entries.value.a, undefined)
     f.visible(['a','c']); await flush(); assert.equal(f.calls.at(-1).id, 'a')
   } finally { f.close() }
+})
+
+test('打开详情扩展同一目标的明细流，完整保留超过卡片上限的记录，关闭恢复轻量预算',async()=>{
+  const f=fixture(['a'])
+  try {
+    f.visible(['a']);await flush();const card=f.calls[0]
+    assert.equal(card.request.query.pageSize,200)
+    card.frame({kind:'ready'});await flush()
+    f.selected.value={configId:'a',outputId:'value'};await flush()
+    assert.equal(card.stopped,true)
+    const detail=f.calls.at(-1);assert.equal(detail.request.query.pageSize,1000)
+    for(let i=0;i<600;i++)detail.frame({kind:'history',value:{...value(i),resultId:String(i)}})
+    await flush();assert.equal(f.model.entries.value.a.values.length,600)
+    assert.equal(f.model.entries.value.a.loading,true)
+    detail.frame({kind:'ready'});await flush()
+    assert.equal(f.model.entries.value.a.loading,false);assert.equal(f.model.entries.value.a.limit,1000)
+    f.selected.value=undefined;await flush()
+    assert.equal(detail.stopped,true);assert.equal(f.calls.at(-1).request.query.pageSize,200)
+    detail.frame({kind:'history',value:value(999)});await flush()
+    assert.equal(f.model.entries.value.a.values.some(item=>item.value===999),false)
+  }finally{f.close()}
 })
 
 test('首帧重置只延迟同一查询的刷新，目标版本变化仍立即清空',async()=>{

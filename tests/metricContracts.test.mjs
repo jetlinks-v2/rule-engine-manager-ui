@@ -450,6 +450,35 @@ test('重新打开配置恢复授权来源名称，映射修改后旧名称与�
   } finally { scope.stop() }
 })
 
+test('同一来源重查保留名称和说明，新选择立即回填，换目标与撤权隔离旧内容', async () => {
+  const scope=effectScope(),pending=[]
+  const context=ref({ownerType:'space',ownerId:'floor2',targetType:'space',targetId:'floor2',editable:true})
+  const picker=Object.assign(async()=>({mapping:{...config().inputMappings.meter,id:'power'},label:'电表 / 功率'}),
+    {describe:()=>new Promise(resolve=>pending.push(resolve))})
+  const view=scope.run(()=>useMetricEditor(context,ref(config()),ref(picker),{
+    getConfig:async()=>config(),selectable:async()=>[],configTemplate:async()=>template(),
+  }))
+  try {
+    await flush();pending.shift()({meter:{label:'电表 / 电量',detail:'电量说明',capabilities:['current']}});await flush()
+    const refresh=view.refreshSources()
+    assert.equal(view.sourceLabels.value.meter,'电表 / 电量')
+    assert.equal(view.sourceDescriptions.value.meter.detail,'电量说明')
+    assert.equal(view.prepare(),undefined,'重查完成前不能保存')
+    pending.shift()({meter:{label:'电表 / 电量',detail:'电量说明'}});await refresh
+    await view.choose(template().inputDefinitions[0]);await flush()
+    assert.equal(view.sourceLabels.value.meter,'电表 / 功率','刚选中的名称不被异步重查清空')
+    assert.equal(view.sourceDescriptions.value.meter,undefined,'新来源不沿用旧说明')
+    pending.shift()({meter:{label:'电表 / 功率'}});await flush()
+    context.value.targetId='floor3';await flush()
+    assert.equal(view.sourceLabels.value.meter,undefined)
+    assert.deepEqual(view.sourceDescriptions.value,{})
+    context.value.editable=false;await flush()
+    pending.shift()({meter:{label:'迟到来源'}});await flush()
+    assert.deepEqual(view.sourceLabels.value,{})
+    assert.deepEqual(view.sourceDescriptions.value,{})
+  } finally {scope.stop()}
+})
+
 test('未发起来源选择的编辑器初始化和销毁不取消其他入口的选择', async () => {
   const scope = effectScope(); let cancelled = 0
   const picker = Object.assign(async () => undefined, { cancel:() => cancelled++ })

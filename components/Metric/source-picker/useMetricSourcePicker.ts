@@ -11,13 +11,18 @@ import type { MetricDeviceOption, MetricPropertyOption } from './metricSources'
 import { useMetricOutputSources } from './useMetricOutputSources'
 import { useMetricMemberStatistics } from './useMetricMemberStatistics'
 import { useBusinessSources } from './sources/useBusinessSources'
+import { metricHostMessages } from './messages'
 import { mappingSourceKind, propertyMethod, sourceItems, sourceGroups, type SourceItem, type SourceMethod } from './sources/catalog'
 
 /** 一个宿主只有一个选择生命周期；对象、目录、参数与迟到响应在同一代内归属。 */
 export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const request = shallowRef<Parameters<MetricSourcePicker>[0]>()
   const objectType = ref('device'), objectId = ref(''), objectName = ref('')
-  const object = computed(()=>({type:objectType.value,id:objectId.value,name:objectName.value || objectId.value}))
+  const object = computed(()=>{
+    const messages = metricHostMessages[locale.value as keyof typeof metricHostMessages] || metricHostMessages.en
+    return {type:objectType.value,id:objectId.value,name:currentMember.value
+      ? messages[targetType.value === 'device' ? 'currentDevice' : 'currentObject'] : objectName.value || objectId.value}
+  })
   const objectTypes = ref<SourceObjectType[]>([]), devices = ref<MetricDeviceOption[]>([])
   const properties = ref<MetricPropertyOption[]>([]), events = ref<MetricPropertyOption[]>([])
   const builtins = ref<Awaited<ReturnType<typeof loadMetricBuiltins>>>([])

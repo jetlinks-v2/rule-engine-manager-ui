@@ -67,6 +67,10 @@ export function useMetricEditor(
   let generation = 0
   let sourceVersion = 0
   let choiceVersion = 0
+  let sourceKeys: Record<string, string> = {}
+  let sourcePicker = picker.value
+  const sourceKey = (id:string) => JSON.stringify([context.value.ownerType, context.value.ownerId, context.value.targetType,
+    context.value.targetId, draft.value.scope, draft.value.targetType, draft.value.targetId, draft.value.inputMappings[id]])
   function cancelChoice() {
     choiceVersion++
     // 抽屉退出动画期间，其他入口可能已开始选择；只取消当前编辑器发起的选择。
@@ -76,10 +80,15 @@ export function useMetricEditor(
   async function refreshSources() {
     const token = ++sourceVersion
     const describe = picker.value?.describe
-    sourceDescriptions.value = {}
-    if (!context.value.editable || loading.value || errorKind.value === 'load') { sourceLabels.value = {}; sourcesLoading.value = false; return }
+    if (sourcePicker !== picker.value) { sourceKeys = {}; sourcePicker = picker.value }
+    // 同一绑定重查保留已显示名称；换对象、来源或适配器时立即隔离旧名称。
+    sourceLabels.value = Object.fromEntries(Object.entries(sourceLabels.value).filter(([id]) =>
+      draft.value.inputMappings[id] && sourceKeys[id] === sourceKey(id)))
+    sourceDescriptions.value = Object.fromEntries(Object.entries(sourceDescriptions.value).filter(([id]) =>
+      draft.value.inputMappings[id] && sourceKeys[id] === sourceKey(id)))
+    sourceKeys = Object.fromEntries(Object.keys(draft.value.inputMappings).map(id => [id, sourceKey(id)]))
+    if (!context.value.editable || loading.value || errorKind.value === 'load') { sourceLabels.value = {}; sourceDescriptions.value = {}; sourcesLoading.value = false; return }
     if (!describe || !Object.keys(draft.value.inputMappings).length) { sourcesLoading.value = false; return }
-    sourceLabels.value = {}
     sourcesLoading.value = true
     try {
       const descriptions = await describe({ ...context.value, scope:draft.value.scope, targetType:draft.value.targetType, targetId:draft.value.targetId }, copy(draft.value.inputMappings))
@@ -135,7 +144,9 @@ export function useMetricEditor(
         hint:selectedTemplate.value?.options?.inputHints?.[input.id], scheduled:!!selectedTemplate.value && supportsSnapshotSource(selectedTemplate.value, input), inline:inline && !!picker.value.editor })
       if (context.value.editable && selection && choice === choiceVersion && token === generation && version === templateKey({ id: draft.value.templateId, version: draft.value.templateVersion })) {
         draft.value.inputMappings[input.id] = copy(selection.mapping)
+        if (sourceKeys[input.id] !== sourceKey(input.id)) delete sourceDescriptions.value[input.id]
         sourceLabels.value[input.id] = selection.label || ''
+        sourceKeys[input.id] = sourceKey(input.id)
       }
     } catch (cause) { if (choice === choiceVersion) error.value = errorText(cause) }
     finally { if (choice === choiceVersion) choosing.value = '' }
@@ -204,7 +215,8 @@ export function useMetricEditor(
     } finally { saving.value = false }
   }
   watch(initial, value => { cancelChoice(); draft.value = copy(value || createConfig(context.value)); clean.value = JSON.stringify(draft.value); void load() }, { immediate: true })
-  watch(() => [context.value.ownerType, context.value.ownerId, context.value.editable, loading.value, draft.value.scope, JSON.stringify(draft.value.inputMappings), picker.value], refreshSources, { immediate:true })
+  watch(() => [context.value.ownerType, context.value.ownerId, context.value.targetType, context.value.targetId, context.value.editable,
+    loading.value, draft.value.scope, draft.value.targetType, draft.value.targetId, JSON.stringify(draft.value.inputMappings), picker.value], refreshSources, { immediate:true })
   watch(() => errorKind.value === 'binding' && !sourcesLoading.value && bindingsReady()
     && !Object.values(sourceDescriptions.value).some(item => item.error), resolved => {
     if (resolved) { errorKind.value = ''; error.value = '' }

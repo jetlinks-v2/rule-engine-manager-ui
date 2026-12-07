@@ -12,6 +12,7 @@ export interface MetricHistoryState {
   loading: boolean
   error: string
   latestLoading?: boolean
+  limit?: number
 }
 export interface MetricHistoryScope {
   configurations: Ref<MetricConfig[]>
@@ -22,10 +23,11 @@ export interface MetricHistoryScope {
   refreshLatest: () => Promise<void>
 }
 export const metricHistoryKey: InjectionKey<MetricHistoryScope> = Symbol('metric-history')
+export const METRIC_DETAIL_HISTORY_LIMIT = 1000
 
 /** 概览与独立详情使用同一有界查询口径；一次配置查询覆盖其全部输出。 */
-export function metricHistoryRequest(outputs: string[], bounds: [number, number], intervalsOnly = false): MetricHistoryRequest {
-  return { outputs, ...(intervalsOnly ? { intervalsOnly: true } : {}), query: { paging: true, pageSize: 200, pageIndex: 0,
+export function metricHistoryRequest(outputs: string[], bounds: [number, number], intervalsOnly = false, limit = 200): MetricHistoryRequest {
+  return { outputs, ...(intervalsOnly ? { intervalsOnly: true } : {}), query: { paging: true, pageSize: limit, pageIndex: 0,
     sorts: [{ name: 'timestamp', order: 'desc' }], terms: intervalsOnly
       ? [{ column: 'intervalStart', termType: 'lt', value: bounds[1] }, { column: 'intervalEnd', termType: 'gt', value: bounds[0] }]
       : [{ column: 'timestamp', termType: 'between', value: bounds }] } }
@@ -47,6 +49,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   let running = 0
   let bounds: [number, number] = customRange.value || [Date.now() - range.value, Date.now()]
   const admitted = computed(() => new Set([...visible.value, ...(selected.value ? [selected.value.configId] : [])]))
+  const historyLimit = (id:string) => selected.value?.configId === id ? METRIC_DETAIL_HISTORY_LIMIT : 200
   const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(changes => {
     for (const change of changes) {
       if (owners.has(change.target)) change.isIntersecting ? intersections.add(change.target) : intersections.delete(change.target)
@@ -87,14 +90,15 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   function stopStream(id: string) { const current = streams.get(id); streams.delete(id); current?.stop(); current?.release() }
   function readStream(target: MetricTrendTarget, initial: MetricHistoryState) {
     const id = target.id
+    const capacity = Math.max(400, initial.limit || 200)
     let released = false
     let historyStarted = false
     let firstFrame = true, pendingReset = false
     const job = { stop: () => {}, release: () => { if (!released) { released = true; running--; queueMicrotask(drain) } } }
     streams.set(id, job)
     const scope = target.targetType && target.targetId ? { targetType: target.targetType, targetId: target.targetId } : {}
-    const source = new Observable<MetricResultFrame>(subscriber => api.watchResults!(target.configId || id, { ...metricHistoryRequest(target.outputs, initial.bounds), ...scope,
-      intervalOutputs: target.intervalOutputs, intervalQuery: metricHistoryRequest(target.intervalOutputs || [], initial.bounds, true).query,
+    const source = new Observable<MetricResultFrame>(subscriber => api.watchResults!(target.configId || id, { ...metricHistoryRequest(target.outputs, initial.bounds, false, initial.limit), ...scope,
+      intervalOutputs: target.intervalOutputs, intervalQuery: metricHistoryRequest(target.intervalOutputs || [], initial.bounds, true, initial.limit).query,
       interval: stream?.interval.value ?? 1000 }, frame => subscriber.next(frame), cause => subscriber.error(cause)))
     const subscription = source.pipe(bufferOnFrame()).subscribe({ next(frames) {
       if (!active || streams.get(id) !== job) return
@@ -110,7 +114,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
         else if (frame.kind === 'history' && frame.value) {
           if (!historyStarted) state.values = []
           state.values.push(frame.value)
-          if (state.values.length > 400) state.values.splice(0, state.values.length - 400)
+          if (state.values.length > capacity) state.values.splice(capacity)
           historyStarted = true
         }
         else if (frame.kind === 'ready') { patch({ loading: false, ...(!historyStarted ? { values: [] } : {}) }); job.release() }
@@ -126,7 +130,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
             const key = value.resultId || JSON.stringify([value.metricId, value.evaluationTime, value.eventTime])
             values.set(key, newerMetricValue(values.get(key), value))
           }
-          patch({ values: [...values.values()].sort((a,b) => (b.evaluationTime || b.eventTime || 0) - (a.evaluationTime || a.eventTime || 0)).slice(0,400), bounds: nextBounds, latestLoading: false })
+          patch({ values: [...values.values()].sort((a,b) => (b.evaluationTime || b.eventTime || 0) - (a.evaluationTime || a.eventTime || 0)).slice(0,capacity), bounds: nextBounds, latestLoading: false })
           historyStarted = true
         }
         // 新订阅的首个 reset 与 latest 一起替换读数；后续授权重置仍立即清空。
@@ -153,10 +157,10 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     const normal = target.outputs.filter(output => !intervalOutputs.includes(output))
     const configId = target.configId || target.id
     const scope = target.targetType && target.targetId ? { targetType: target.targetType, targetId: target.targetId } : {}
-    const values = normal.length ? await api.history(configId, { ...metricHistoryRequest(normal, state.bounds), ...scope }) : []
+    const values = normal.length ? await api.history(configId, { ...metricHistoryRequest(normal, state.bounds, false, state.limit), ...scope }) : []
     // Serial subqueries retain the panel's three-request limit and discard obsolete follow-ups.
     if (!active || entries.value[target.id] !== state || !intervalOutputs.length) return values
-    return [...values, ...await api.history(configId, { ...metricHistoryRequest(intervalOutputs, state.bounds, true), ...scope })]
+    return [...values, ...await api.history(configId, { ...metricHistoryRequest(intervalOutputs, state.bounds, true, state.limit), ...scope })]
   }
   function reconcile() {
     const current = new Map(targets.value.map(target => [target.id, target]))
@@ -171,7 +175,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     for (const id of admitted.value) {
       const target = current.get(id)
       if (!target || entries.value[id]) continue
-      const state: MetricHistoryState = { values: [], bounds: [...bounds], loading: true, latestLoading: Boolean(api.watchResults), error: '' }
+      const state: MetricHistoryState = { values: [], bounds: [...bounds], loading: true, latestLoading: Boolean(api.watchResults), error: '', limit:historyLimit(id) }
       entries.value = { ...entries.value, [id]: state }
       keys.set(id, target.key)
       queued.set(id, { target, state })
@@ -187,7 +191,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       if (restart && !admitted.value.has(key)) { delete next[key]; continue }
       if ((!id || id === key) && admitted.value.has(key) && previous && (restart || !previous.loading)) {
         stopStream(key)
-        const state = { ...previous, bounds: [...bounds] as [number, number], loading: true, error: '' }
+        const state = { ...previous, bounds: [...bounds] as [number, number], loading: true, error: '', limit:historyLimit(key) }
         next[key] = state
         queued.set(key, { target, state })
       }
@@ -197,6 +201,9 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   }
   watch(targets, reconcile, { immediate: true })
   watch(admitted, reconcile)
+  watch(() => selected.value?.configId, (id,previous) => {
+    for (const key of new Set([id,previous])) if (key && entries.value[key] && entries.value[key].limit !== historyLimit(key)) refresh(key,true)
+  })
   // 最新值变化由结果流更新；不能把一次快照赋值转换为整轮历史查询。
   if (stream) watch(stream.interval, () => refresh(undefined, true))
   // 同一对象切换查询时保留已显示的样本；新状态身份隔离旧请求，避免清空图表造成页面跳变。

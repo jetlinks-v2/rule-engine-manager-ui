@@ -25,6 +25,8 @@ const business={
 }
 let catalogReply
 let typeCatalogReply=async()=>[]
+let typeSourcesReply=async()=>({properties:[],events:[]})
+api.loadMetricTypeSources=type=>typeSourcesReply(type)
 const catalogSnapshot=business.loadObjectSourceCapabilities
 business.loadObjectSourceCapabilities=(...args)=>catalogReply ? catalogReply(...args) : catalogSnapshot(...args)
 const load=createMetricLoader({
@@ -36,6 +38,28 @@ const {useMetricSourcePicker}=load(fileURLToPath(new URL('../components/Metric/s
 const {sourceItems,propertyMethod,mappingSourceKind}=load(fileURLToPath(new URL('../components/Metric/source-picker/sources/catalog.ts',import.meta.url)))
 const context={ownerType:'device',ownerId:'D1',targetType:'device',targetId:'D1',label:'当前设备'}
 function fixture(){const scope=effectScope();return {scope,state:scope.run(useMetricSourcePicker)}}
+
+test('整类对象按类型模型绑定历史平台属性，不固定到样例对象',async()=>{
+  const {scope,state}=fixture(),types=[]
+  const property={id:'$connection',name:'连接状态',platform:true,history:true,valueType:{type:'int'},
+    expands:{metricSource:{capabilities:['current','subscribe','history']}}}
+  typeSourcesReply=async type=>{types.push(type);return {properties:[property],events:[]}}
+  const request={context:{ownerType:'asset',ownerId:'',targetType:'asset',targetId:'*',scope:'type'},
+    input:{id:'connection',valueType:{type:'int'},source:{lookback:'PT1H'}}}
+  try{
+    const pending=state.pickSource(request);await flush();await flush()
+    const method=state.items.value.flatMap(item=>item.methods).find(item=>item.id===property.id)
+    assert.ok(method);state.chooseMethod(method)
+    const selection=await pending
+    assert.deepEqual(types,['asset']);assert.equal(selection.mapping.thingType,'asset')
+    assert.equal(selection.mapping.thingId,undefined);assert.equal(selection.mapping.id,'$connection')
+    assert.equal(selection.label,'当前对象 / 连接状态')
+    typeSourcesReply=async()=>({properties:[{...property,history:false,expands:{metricSource:{capabilities:['current']}}}],events:[]})
+    const unsupported=state.pickSource(request);await flush();await flush()
+    assert.equal(state.items.value.some(item=>item.methods.some(method=>method.id===property.id)),false)
+    state.cancel();await unsupported
+  }finally{state.cancel();scope.stop();typeSourcesReply=async()=>({properties:[],events:[]})}
+})
 
 test('全部对象从类型目录选择告警摘要，保存相对目标并可重开，不查询样例对象',async()=>{
   const {scope,state}=fixture(),typeCalls=[]

@@ -1618,7 +1618,8 @@ test('模板筛选空集不显示空库引导，编辑后返回保留分类和�
 
 test('真实Panel组合模块卡片和详情；共享单位质量时间保留；卸载/渲染失败回退并可删除跳转', async () => {
   defaults(); moduleRegistry.clear(); let histories = 0; let failedDelete = true
-  api.history = async () => { histories++; return [value] }
+  const historyLimits=[]
+  api.history = async (_id,request) => { histories++; historyLimits.push(request.query.pageSize); return [value] }
   api.removeConfig = async () => { if (failedDelete) throw new Error('Referenced'); api.byOwner = async () => [] }
   const card = defineComponent({ props: ['settings'], setup: props => () => h('custom-card', `custom:${props.settings.decimals}:${props.settings.warning}`) })
   const detail = defineComponent({ props: ['values'], setup: props => () => h('custom-detail', `points:${props.values.length}`) })
@@ -1631,7 +1632,8 @@ test('真实Panel组合模块卡片和详情；共享单位质量时间保留；
     assert.ok(textContent(view.root).includes('kW')); assert.ok(nodes(view.root, 'a-tooltip').some(node => node.props.title?.includes('sourceTimeHint') && node.props.title.includes('valid'))); assert.ok(textContent(view.root).includes('sourceTime'))
     assert.equal(histories, 1, 'visible overview loads one shared history')
     await click(nodes(view.root, 'button').find(node => node.props.class?.includes('metric-panel__card')))
-    assert.equal(textContent(nodes(view.root, 'custom-detail')[0]), 'points:1'); assert.equal(histories, 1)
+    assert.equal(textContent(nodes(view.root, 'custom-detail')[0]), 'points:1'); assert.equal(histories, 2)
+    assert.deepEqual(historyLimits,[200,1000],'详情按需扩展共享历史，卡片保持轻量查询')
     await click(findText(view.root, 'a-button', 'openWorkspace')); assert.equal(jumps[0].configId, 'c')
     assert.equal(findText(view.root, 'a-button', 'createAlarm'), undefined)
     await click(findText(view.root, 'a-menu-item', 'deleteMetric')); assert.equal(confirmations.at(-1).content,'deleteInheritanceHint'); await assert.rejects(confirmations.at(-1).onOk()); await flush()
