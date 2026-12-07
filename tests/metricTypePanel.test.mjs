@@ -48,7 +48,7 @@ test('全部卡片的编辑归属、业务能力和批量上下文沿真实对�
     assert.equal(panel.configurationContext(single).ownerId,'A');assert.equal(panel.configurationContext(single).label,'设备A')
     assert.equal(panel.configurationContext(inherited).scope,'type');assert.equal(panel.configurationContext(inherited).ownerId,'')
     assert.equal(panel.canEdit(children),false);assert.equal(panel.batchContext.value.scope,undefined);assert.equal(panel.batchContext.value.targetId,undefined)
-    panel.work.refresh();await flush();assert.equal(queries.length,1)
+    assert.equal(queries.length,1,'配置动作不维护另一套自动目录查询')
     activeProvider.value={ownerType:'space',canEdit:()=>true};await flush()
     await panel.api.byOwner('space','')
     assert.deepEqual(queries.at(-1).types,['space'],'切换页签仅查询当前类型，不发送全部类型集合')

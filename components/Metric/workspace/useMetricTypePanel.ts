@@ -11,7 +11,7 @@ import { useMetricConfigurationFeed } from './useMetricConfigurationFeed'
 
 export function useMetricTypePanel(types:Ref<MetricObjectType[]>, provider:Ref<MetricDimensionProvider>, providers:Ref<MetricDimensionProvider[]>, editable:Ref<boolean>, scopeKey:Ref<string>) {
   const type=computed(()=>provider.value.ownerType)
-  const work=useConfigurationWorkbench(types,editable,scopeKey,type,ref(undefined),()=>{},undefined,false)
+  const work=useConfigurationWorkbench(types,editable,scopeKey,type)
   const keyword=ref('')
   const feed=useMetricConfigurationFeed(computed(()=>({type:type.value,keyword:keyword.value})),scopeKey)
   const canEdit=(config?:MetricConfig)=>{

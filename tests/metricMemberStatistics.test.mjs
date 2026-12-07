@@ -38,6 +38,15 @@ test('declared non-device owners and members drive object queries, operations an
       statistics:{memberType:'member',sourceType:'fleet',sourceId:'p',operation:'count',operator:'eq',value:'repair',maxAge:'PT10M',period:'current',readMode:'current',zone:Intl.DateTimeFormat().resolvedOptions().timeZone}})
   } finally {lifetime.stop()}
 })
+test('positive source validity is not capped by an undeclared frontend day limit',async()=>{
+  const {state,lifetime}=setup()
+  try{
+    await state.open();await state.selectSource('p');await state.selectOutput(candidates[0])
+    state.spec.value.maxAge='PT48H';assert.equal(state.canConfirm.value,true)
+    state.spec.value.maxAge='PT0S';assert.equal(state.canConfirm.value,false)
+    assert.ok(state.problems.value.includes('statisticsInvalidAge'))
+  }finally{lifetime.stop()}
+})
 test('legacy cutoff and calendar remain visible but cannot be confirmed with a current-only source',async()=>{
   const {state,lifetime}=setup()
   try {

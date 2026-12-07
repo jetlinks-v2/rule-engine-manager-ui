@@ -49,7 +49,7 @@ export function useMetricMemberStatistics(request:ShallowRef<MetricSourceRequest
         else if (!periods.value.includes(value.period)) issues.push('statisticsUnsupportedPeriod')
       }
     }
-    if (!age || age > 86400) issues.push('statisticsInvalidAge')
+    if (!age) issues.push('statisticsInvalidAge')
     if (!validZone(value.zone)) issues.push('statisticsInvalidZone')
     if (value.operation === 'count' && !value.operator || value.operator && (value.value === undefined || value.value === ''
       || typeof value.value === 'number' && !Number.isFinite(value.value)
