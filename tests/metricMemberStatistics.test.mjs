@@ -61,6 +61,21 @@ test('legacy cutoff and calendar remain visible but cannot be confirmed with a c
     assert.equal(mapping.statistics.readMode,undefined);assert.equal(mapping.statistics.period,'day')
   } finally {lifetime.stop()}
 })
+test('current statistics ignore hidden calendar zones while calendar periods validate them',async()=>{
+  const {state,lifetime}=setup()
+  globalThis.__memberCapabilities=async()=>[{...capability,periods:['current','day']}]
+  try {
+    await state.open();await state.selectSource('p');await state.selectOutput(candidates[0])
+    state.spec.value.periodMetricId='period';state.spec.value.coverageMetricId='coverage'
+    for(const zone of [undefined,'not-a-zone']) {
+      state.spec.value.zone=zone;state.spec.value.period='current'
+      assert.equal(state.canConfirm.value,true)
+      state.spec.value.period='day'
+      assert.ok(state.problems.value.includes('statisticsInvalidZone'));assert.equal(state.canConfirm.value,false)
+    }
+    state.spec.value.zone='UTC';assert.equal(state.canConfirm.value,true)
+  } finally {lifetime.stop()}
+})
 test('calendar is offered only when declared and requires distinct public coverage and start outputs',async()=>{
   const {state,lifetime}=setup()
   globalThis.__memberCapabilities=async()=>[{...capability,periods:['current','day'],readModes:['current','asOf']}]

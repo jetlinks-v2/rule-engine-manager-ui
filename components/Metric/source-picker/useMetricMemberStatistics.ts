@@ -6,7 +6,7 @@ import { durationSeconds } from '../template/window'
 
 const numeric = (item:MetricOutputSource) => !item.output.valueType || ['number', 'int', 'long', 'float', 'double', 'decimal'].includes(item.output.valueType)
 const outputKey = (item:MetricOutputSource) => item.config.id + '/' + item.output.metricId
-const validZone = (zone:string) => { try { new Intl.DateTimeFormat('en', { timeZone:zone }); return !!zone } catch { return false } }
+const validZone = (zone?:string) => { try { new Intl.DateTimeFormat('en', { timeZone:zone }); return !!zone } catch { return false } }
 const defaults = ():MetricScopeStatistics => ({ memberType:'', sourceType:'', sourceId:'', operation:'count', operator:'gt',
   value:0, maxAge:'PT10M', period:'current', readMode:'current', zone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' })
 const choiceKey = (memberType:string,sourceType:string) => JSON.stringify([memberType,sourceType])
@@ -50,11 +50,11 @@ export function useMetricMemberStatistics(request:ShallowRef<MetricSourceRequest
       }
     }
     if (!age) issues.push('statisticsInvalidAge')
-    if (!validZone(value.zone)) issues.push('statisticsInvalidZone')
     if (value.operation === 'count' && !value.operator || value.operator && (value.value === undefined || value.value === ''
       || typeof value.value === 'number' && !Number.isFinite(value.value)
       || !['eq','ne'].includes(value.operator) && typeof value.value !== 'number')) issues.push('statisticsMissingCondition')
     if (value.period !== 'current') {
+      if (!validZone(value.zone)) issues.push('statisticsInvalidZone')
       if (!auxiliary.value.some(item => item.output.metricId === value.periodMetricId)) issues.push('statisticsMissingStart')
       if (!auxiliary.value.some(item => item.output.metricId === value.coverageMetricId)) issues.push('statisticsMissingCoverage')
       if (value.periodMetricId && value.periodMetricId === value.coverageMetricId) issues.push('statisticsDistinctOutputs')

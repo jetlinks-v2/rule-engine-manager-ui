@@ -40,7 +40,8 @@ export interface MetricScopeStatistics {
   value?: string | number | boolean
   maxAge: string
   period: 'current' | 'day' | 'week' | 'month'
-  zone: string
+  /** 日历周期必填；不限定周期时不使用时区。 */
+  zone?: string
   periodMetricId?: string
   coverageMetricId?: string
 }
