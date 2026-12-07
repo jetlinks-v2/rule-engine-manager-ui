@@ -5,6 +5,7 @@ import { overviewMessages } from './overview/messages'
 export const metricMessages = {
   ja: {...metricJapaneseMessages,...metricBatchMessages.ja},
   zh: {
+    configCheckParameters:'检查计算参数',configNoSourcesRequired:'此模板无需选择数据来源',returnToConfiguration:'返回配置',saveChanges:'保存修改',saveWithoutEnabling:'仅保存，不启用',
     searchMetrics:'搜索指标名称',singleConfigurationHint:'仅为 {name} 配置指标，其他对象不受影响。',
     loadingMore:'正在加载更多指标…',allLoaded:'已显示全部指标',
     configurationSource:'配置来源',
@@ -268,6 +269,7 @@ export const metricMessages = {
     discardEdits: '离开后将放弃未保存的修改，是否继续？', continue: '继续', rangeStart: '开始时间', rangeEnd: '结束时间'
   },
   en: {
+    configCheckParameters:'Review calculation parameters',configNoSourcesRequired:'This template does not need a data source',returnToConfiguration:'Back to configuration',saveChanges:'Save changes',saveWithoutEnabling:'Save without enabling',
     templateSearchText:'Name or purpose', discardChanges:'Discard changes', keepEditing:'Keep editing',
     templateReferenceSamples:'Reference samples', templateReferenceSamplesHint:'These samples illustrate the template and are not used to try your current metric.',
     searchMetrics:'Search metrics',singleConfigurationHint:'This metric applies only to {name}. Other objects are unaffected.',

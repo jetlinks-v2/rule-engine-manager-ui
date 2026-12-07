@@ -1716,7 +1716,7 @@ test('已有配置读取失败保留编辑身份和重试，不能落入新建�
   }finally{view.close();moduleRegistry.clear()}
 })
 
-test('配置空白区返回指标设置并取消来源选择，试算及定位都打开计算关系',async()=>{
+test('配置空白区取消来源选择，试算打开计算关系，待配置入口直接选择来源',async()=>{
   defaults();moduleRegistry.clear();let cancelled=0
   api.configTemplate=async()=>({...template,inputDefinitions:[{id:'reading',name:'Reading',valueType:{type:'double'}}],options:{}})
   const picker=Object.assign(()=>new Promise(()=>{}),{cancel:()=>cancelled++,editor:defineComponent({setup:()=>()=>h('source-picker')})})
@@ -1732,14 +1732,9 @@ test('配置空白区返回指标设置并取消来源选择，试算及定位�
     await click(findText(view.root,'a-button','simulate'))
     assert.equal(findText(view.root,'button','bindingGraph').props['aria-pressed'],true)
     await click(findText(view.root,'button','bindingList'))
-    const viewport=walk(view.root,node=>String(node.props.class).split(' ').includes('template-graph'))[0]
-    viewport.getBoundingClientRect=()=>({left:0,top:0,width:600,height:400})
-    viewport.scrollBy=()=>{}
-    const graphNode=walk(viewport,node=>node.props['data-node']==='input-0')[0]
-    graphNode.getBoundingClientRect=()=>({left:20,top:20,width:160,height:60})
-    viewport.querySelector=()=>graphNode
     await click(findText(view.root,'button','configMissingSources'))
-    assert.equal(findText(view.root,'button','bindingGraph').props['aria-pressed'],true)
+    assert.equal(findText(view.root,'button','bindingList').props['aria-pressed'],true)
+    assert.equal(nodes(view.root,'source-picker').length,1)
   }finally{view.close()}
 })
 
@@ -1753,9 +1748,51 @@ test('配置属性按钮展开同时切换到属性内容，返回后能再次�
     await flush();await click(action('configCollapse'));assert.equal(walk(view.root,node=>node.type==='aside' && node.props.class==='config-properties').length,0)
     editorNarrow.value=true;await flush()
     await click(action('configExpand'));assert.ok(String(workspace().props.class).includes('show-properties'))
-    await click(findText(view.root,'a-button','returnToDiagram'));assert.ok(action('configExpand'))
+    await click(findText(view.root,'a-button','returnToConfiguration'));assert.ok(action('configExpand'))
     await click(action('configExpand'));assert.ok(String(workspace().props.class).includes('show-properties'))
   }finally{view.close();editorNarrow.value=false}
+})
+
+test('窄屏可从待办直接检查参数，常用参数先于卡片展示设置且保留填写值',async()=>{
+  defaults();moduleRegistry.clear();editorNarrow.value=true
+  api.configTemplate=async()=>({...template,parameterDefinitions:[{id:'factor',name:'系数',valueType:{type:'double'},expands:{editable:true}}],options:{}})
+  const current={...config,parameters:{factor:0},presentation:{}}
+  api.getConfig=async()=>current
+  const view=mount(Editor,{context:{ownerType:'line',ownerId:'a',editable:true},configuration:current})
+  const workspace=()=>walk(view.root,node=>String(node.props.class).split(' ').includes('config-workspace'))[0]
+  try {
+    await flush();await click(findText(view.root,'a-button','historyRecording'))
+    assert.equal(walk(view.root,node=>node.props.class==='config-properties__parameters').length,0)
+    await click(findText(view.root,'button','configCheckParameters'))
+    assert.ok(String(workspace().props.class).includes('show-properties'))
+    const aside=nodes(view.root,'aside')[0], order=walk(aside,()=>true)
+    const parameters=walk(aside,node=>node.props.class==='config-properties__parameters')[0]
+    const display=walk(aside,node=>node.props.class==='config-properties__display')[0]
+    assert.ok(order.indexOf(parameters)<order.indexOf(display))
+    const factor=walk(parameters,node=>node.props['data-parameter']==='factor')[0]
+    assert.ok(factor);assert.match(textContent(factor),/0/)
+  }finally{view.close();editorNarrow.value=false}
+})
+
+test('保存入口按当前状态说明后果，已启用指标保存修改不经过停用',async()=>{
+  for(const enabled of [false,true]) {
+    defaults();moduleRegistry.clear();const states=[]
+    const candidate={...template,options:{}}
+    api.configTemplate=async()=>candidate
+    api.selectable=async()=>[{id:'t',available:true,released:true,template:candidate}]
+    api.saveConfig=async next=>{states.push(next.state);return {...next,id:next.id || 'new',revision:next.revision+1}}
+    const current={...config,id:enabled?'c':undefined,state:enabled?'enabled':'disabled',presentation:{}}
+    api.getConfig=async()=>current
+    const view=mount(Editor,{context:{ownerType:'line',ownerId:'a',editable:true},configuration:current})
+    try {
+      await flush()
+      assert.ok(findText(view.root,'a-button',enabled?'saveDisable':'saveWithoutEnabling'))
+      const primary=findText(view.root,'a-button',enabled?'saveChanges':'saveEnable')
+      assert.equal(primary.props.type,'primary');assert.equal(primary.props.disabled,false)
+      await click(primary)
+      assert.deepEqual(states,enabled?['enabled']:['disabled','enabled'])
+    }finally{view.close()}
+  }
 })
 
 test('真实Editor恢复参数默认值后保存不携带覆盖，继续跟随绑定模板', async () => {
