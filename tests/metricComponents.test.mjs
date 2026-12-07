@@ -37,6 +37,7 @@ const componentStubs = {
     useMetricSourceAdapter: () => ({ pickSource: async () => undefined })
   },
   '@jetlinks-web-core/components': {
+    AutoFitText:defineComponent({props:['text','minSize','maxSize'],setup:props=>()=>h('span',{class:'auto-fit-text'},props.text)}),
     PageChrome:defineComponent({setup:(_props,{slots})=>()=>h('page-chrome',slots.default?.())}),
     SlantedTabs:defineComponent({props:['activeKey','options'],inheritAttrs:false,setup:(props,{attrs})=>()=>h('slanted-tabs',{...attrs,activeKey:props.activeKey,options:props.options},(props.options || []).map(option=>h('span',option.label)))}),
     ResponsiveSplitter: splitBoundary,

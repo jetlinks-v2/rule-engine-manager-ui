@@ -89,6 +89,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     const id = target.id
     let released = false
     let historyStarted = false
+    let firstFrame = true, pendingReset = false
     const job = { stop: () => {}, release: () => { if (!released) { released = true; running--; queueMicrotask(drain) } } }
     streams.set(id, job)
     const scope = target.targetType && target.targetId ? { targetType: target.targetType, targetId: target.targetId } : {}
@@ -101,6 +102,9 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       const patch = (value: Partial<MetricHistoryState>) => { state = { ...state, ...value } }
       for (const frame of frames) {
         if (!active || streams.get(id) !== job) return
+        const initialReset = firstFrame && frame.kind === 'reset' && initial.latestLoading === false
+        firstFrame = false
+        if (initialReset) pendingReset = true
         if (frame.kind === 'reset') { historyStarted = false; patch({ values: [], loading: true, latestLoading: true, error: '' }) }
         else if (frame.kind === 'inaccessible') { patch({ values: [], loading: false, latestLoading: false }); job.release() }
         else if (frame.kind === 'history' && frame.value) {
@@ -125,11 +129,19 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
           patch({ values: [...values.values()].sort((a,b) => (b.evaluationTime || b.eventTime || 0) - (a.evaluationTime || a.eventTime || 0)).slice(0,400), bounds: nextBounds, latestLoading: false })
           historyStarted = true
         }
-        stream?.onFrame(id, frame)
+        // 新订阅的首个 reset 与 latest 一起替换读数；后续授权重置仍立即清空。
+        if (!initialReset) {
+          if (pendingReset && (frame.kind === 'latest' || frame.kind === 'changed')) {
+            stream?.onFrame(id, { kind:'reset' }); pendingReset = false
+          }
+          if (frame.kind === 'inaccessible' || frame.kind === 'reset') pendingReset = false
+          stream?.onFrame(id, frame)
+        }
       }
       if (active && streams.get(id) === job) entries.value = { ...entries.value, [id]: state }
     }, error(cause) {
       if (streams.get(id) !== job) return
+      if (pendingReset) stream?.onFrame(id, { kind:'reset' })
       entries.value = { ...entries.value, [id]: { ...entries.value[id], error: errorText(cause), loading: false, latestLoading: false } }
       stopStream(id)
     } })

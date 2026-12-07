@@ -68,12 +68,12 @@ const timeHint = computed(() => `${fullTime.value} · ${t(`${timeLabel.value}Hin
 .metric-card-empty { display:flex; align-items:center; min-height:46px; font-size:var(--fs-32,32px) }
 .metric-card-content { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; gap:var(--space-1,4px) }
 .metric-card-content :deep(.metric-value--summary .metric-value__main) { min-height:46px }
-.metric-card-content__trend { min-height:64px; flex:none; margin-top:auto }
+.metric-card-content__trend { min-height:64px; flex:none }
 .metric-card-content__skeleton { min-height:46px; padding:4px 0 }
 .metric-card-content__skeleton :deep(.ant-skeleton-paragraph) { margin:0 }
 .metric-card-content__pending,.metric-card-content__error { display:flex; align-items:center; justify-content:center; height:100%; font-size:var(--fs-12,12px); color:var(--ink-2) }
 .metric-card-content__error { color:var(--jet-theme-error-color,var(--ink-2)) }
-.metric-card-content__footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; color:var(--ink-3); font-size:11px; padding-top:6px }
+.metric-card-content__footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px; color:var(--ink-3); font-size:11px; padding-top:6px; margin-top:auto }
 .metric-card-content__footer time { cursor:help }
 .metric-card-content__inspect { display:inline-flex; align-items:center; gap:4px; color:var(--ink-2) }
 </style>

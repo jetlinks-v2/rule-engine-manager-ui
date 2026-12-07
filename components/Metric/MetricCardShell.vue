@@ -7,6 +7,7 @@
       <slot name="actions" />
     </header>
     <slot />
+    <div v-if="$slots.footer" class="metric-card-shell__footer"><slot name="footer" /></div>
   </article>
 </template>
 <script setup lang="ts">
@@ -18,6 +19,7 @@ defineProps<{title:string;icon?:string}>()
 .metric-card-shell__head{display:flex;align-items:center;gap:6px;padding:12px 12px 0 16px;min-width:0;min-height:44px}
 .metric-card-shell__icon{display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);width:26px;height:26px;border-radius:6px;flex:none}
 .metric-card-shell__title{min-width:0;flex:1;font-size:var(--fs-14,14px);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.metric-card-shell__footer{margin-top:auto;flex:none;min-width:0}
 .metric-card-shell__head :deep(.ant-btn-text){display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;min-width:28px;height:28px;padding:0;border-radius:6px}
 .metric-card-shell__head :deep(.ant-btn-text:not(:disabled)){color:var(--ink-3)}
 .metric-card-shell__head :deep(.ant-btn-text:not(:disabled):hover),.metric-card-shell__head :deep(.ant-dropdown-open){color:var(--ink-1);background:var(--bg-sunken)}

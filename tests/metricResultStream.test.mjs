@@ -51,6 +51,23 @@ test('只加载可视卡片，历史逐条展示；最新变化不重读历史�
   } finally { f.close() }
 })
 
+test('首帧重置只延迟同一查询的刷新，目标版本变化仍立即清空',async()=>{
+  const f=fixture(['a'])
+  try {
+    f.visible(['a']);await flush()
+    f.calls[0].frame({kind:'reset'});await flush()
+    assert.equal(f.received.at(-1)[1].kind,'reset','initial reads have no previous authorized result to retain')
+    f.calls[0].frame({kind:'ready'});f.calls[0].frame({kind:'latest',latest:{configId:'a',outputs:{value:value(1)}}});await flush()
+    f.model.refresh();await flush()
+    const before=f.received.length
+    f.calls.at(-1).frame({kind:'reset'});await flush();assert.equal(f.received.length,before)
+    f.targets.value=[{...target('a'),key:'a-version-two'}];await flush()
+    f.calls.at(-1).frame({kind:'reset'});await flush()
+    assert.equal(f.received.at(-1)[1].kind,'reset')
+    assert.equal(f.received.length,before+1,'a new query identity must not retain values from its predecessor')
+  }finally{f.close()}
+})
+
 test('停录后保留已读取的历史，实时读数继续到达且不再累积为历史点', async () => {
   const f = fixture(['a'])
   try {
@@ -149,6 +166,13 @@ test('独立详情走同一结果流，切换时段保留当前值，卸载释�
     assert.equal(model.current.value.value,3);assert.equal(model.values.value[0].value,3)
     model.customRange.value=[10,20];await flush();assert.equal(calls[0].stopped,true);assert.equal(calls.length,2)
     assert.equal(model.current.value.value,3);assert.deepEqual(calls[1].request.query.terms[0].value,[10,20])
+    calls[1].frame({kind:'reset'});await flush()
+    assert.equal(model.current.value.value,3,'subscription startup retains the previous reading until its replacement arrives')
+    calls[1].frame({kind:'latest',latest:{configId:'one',outputs:{}}});await flush()
+    assert.equal(model.current.value,undefined,'an empty replacement clears the previous reading')
+    calls[1].frame({kind:'latest',latest:{configId:'one',outputs:{value:current}}});await flush()
+    calls[1].frame({kind:'reset'});await flush()
+    assert.equal(model.current.value,undefined,'a later authorization reset still clears immediately')
   }finally{app.unmount();assert.ok(calls.every(call=>call.stopped))}
 })
 

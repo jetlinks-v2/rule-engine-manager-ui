@@ -56,7 +56,8 @@
           </div>
           <MetricCardContent v-else :context="configurationContext ? configurationContext(card.config) : context" :configuration="card.config" :template="templates[card.reference.configId]" :output="card.output" :value="outputs[card.reference.configId]?.[card.reference.outputId]" :runtime="runtimes[card.reference.configId]" />
         </button>
-        <div v-if="templates[card.reference.configId] && !scopeDefinition(card.config)" class="metric-panel__secondary-outputs" :class="{ 'is-link': card.config.state === 'disabled' || !card.secondary.length }">
+        <template v-if="templates[card.reference.configId] && !scopeDefinition(card.config)" #footer>
+        <div class="metric-panel__secondary-outputs" :class="{ 'is-link': card.config.state === 'disabled' || !card.secondary.length }">
           <button v-for="secondary in card.config.state === 'disabled' ? [] : card.secondary" :key="secondary.reference.outputId" type="button" class="metric-panel__secondary" :class="{ 'is-score':secondary.output.metricKind === 'score' || secondary.output.options?.readAggregation?.semantic === 'score' }"
             :ref="element => setCardElement(secondary.reference, element)"
             :disabled="inaccessibleIds.includes(card.reference.configId) || !!error || !!latestErrors[card.reference.configId]"
@@ -68,6 +69,7 @@
           </button>
           <button v-if="card.config.state === 'disabled' || !card.secondary.length" type="button" class="metric-panel__details" :disabled="inaccessibleIds.includes(card.reference.configId) || !!error || !!latestErrors[card.reference.configId]" @click="select(card.reference.configId, card.reference.outputId)">{{ t(tracksStateIntervals(templates[card.reference.configId], card.reference.outputId) ? 'viewRecords' : 'viewTrend') }}<AIcon type="RightOutlined" /></button>
         </div>
+        </template>
         </MetricCardShell>
         <a-alert v-for="config in matchingConfigurations.filter(item => item.id && itemErrors[item.id])" :key="config.id" class="metric-panel__failure"
           type="error" show-icon :message="configName(config)" :description="t('missingTemplate') + ': ' + itemErrors[config.id!]">
@@ -251,7 +253,7 @@ defineExpose({create:()=>openEditor(),refresh:refreshAll,async canLeave(){if(edi
 .metric-panel__tools :deep(.metric-panel__search){flex:1 1 200px;max-width:280px;min-width:160px}
 .metric-panel__section-title { font-weight:600; font-size:var(--fs-14,14px) }
 .metric-panel__section-title small { color:var(--ink-2); font-size:var(--fs-12,12px); font-weight:400; margin-left:8px }
-.metric-panel__grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:var(--space-3,12px) }
+.metric-panel__grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:var(--space-3,12px) }
 .metric-panel__grid>.metric-panel__group { height:auto }
 .metric-panel__group { min-width:0 }
 .metric-panel__group.is-dragging{opacity:.45;border-style:dashed}.metric-panel__group.is-order-before{box-shadow:0 -3px 0 var(--accent)}.metric-panel__group.is-order-after{box-shadow:0 3px 0 var(--accent)}
