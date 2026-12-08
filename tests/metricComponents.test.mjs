@@ -13,10 +13,11 @@ const editorNarrow = ref(false)
 const navigationCollapsed = ref(false)
 const navigationCompact = ref(false)
 const navigationCloses = []
+const endObservers=[]
 const splitBoundary = defineComponent({
   setup(_props, { slots, expose }) {
     const close = target => navigationCloses.push(target)
-    expose({ close, toggle: () => { navigationCollapsed.value = !navigationCollapsed.value } })
+    expose({ close, collapsed:navigationCollapsed, toggle: () => { navigationCollapsed.value = !navigationCollapsed.value } })
     return () => h('splitter-layout', [
       slots.start?.({ close, compact: navigationCompact.value }),
       slots.end?.({ collapsed: navigationCollapsed.value, compact: navigationCompact.value, toggle: () => { navigationCollapsed.value = !navigationCollapsed.value }, startId: 'metric-navigation' }),
@@ -25,6 +26,7 @@ const splitBoundary = defineComponent({
 })
 let discoverObjectTypes=async()=>[...moduleRegistry.getAllModules().values()].flatMap(module=>Object.keys(module.metricDimensions || {}).map(id=>({id})))
 const componentStubs = {
+  '@jetlinks-web/core': { request: { post: async () => ({status:200,result:{data:[],total:0}}) } },
   [resolve(sourceRoot,'components/Metric/overview/api.ts')]: {
     RECORD_RESOLUTION:60000,RECORD_WINDOWS:{'1h':3600000,'24h':86400000,'7d':604800000,'31d':2678400000},
     queryRuntime:async()=>({readTime:1,complete:true,rows:[]}),
@@ -36,6 +38,7 @@ const componentStubs = {
     useMetricSourceAdapter: () => ({ pickSource: async () => undefined })
   },
   '@jetlinks-web-core/components': {
+    AutoFitText:defineComponent({props:['text','minSize','maxSize'],setup:props=>()=>h('span',{class:'auto-fit-text'},props.text)}),
     PageChrome:defineComponent({setup:(_props,{slots})=>()=>h('page-chrome',slots.default?.())}),
     SlantedTabs:defineComponent({props:['activeKey','options'],inheritAttrs:false,setup:(props,{attrs})=>()=>h('slanted-tabs',{...attrs,activeKey:props.activeKey,options:props.options},(props.options || []).map(option=>h('span',option.label)))}),
     ResponsiveSplitter: splitBoundary,
@@ -45,13 +48,13 @@ const componentStubs = {
         'aria-label': props.label || 'collapsePanel', onClick: () => emit('toggle') }),
     }),
   },
-  '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
+  '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, useIntersectionObserver:(_element,callback)=>{endObservers.push(callback);return{stop(){}}}, useDocumentVisibility:()=>ref('visible'), useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
   '@jetlinks-web/vite/dist/dynamic-remote': { dynamicRemoteManager: {} },
   '@jetlinks-web-core/utils/consts': { isSubApp: false },
-  'vue-i18n': { useI18n: () => ({ t: (key, values) => key === 'confirmDeleteTemplateVersion' ? `${key}:${values.name}:${values.version}` : key, locale: ref('zh') }) },
+  'vue-i18n': { useI18n: () => ({ t: (key, values) => key === 'confirmDeleteTemplateVersion' ? `${key}:${values.name}:${values.version}` : key, locale: ref('zh'), mergeLocaleMessage() {} }) },
   'ant-design-vue': { theme, Empty, Modal: { confirm: value => { confirmations.push(value);return { destroy() {} } } }, notification: { error: value => notifications.push(value) } },
   [resolve(sourceRoot, 'components/Editable/index.vue')]: { __esModule:true, default:defineComponent({ setup:(_, { attrs, slots, expose }) => { expose({ edit:async () => {} }); return () => h('external-shell', attrs, Object.entries(slots).flatMap(([key,slot]) => key === 'option' ? [] : slot?.())) } }) },
-  [resolve(sourceRoot, 'components/Metric/api.ts')]: { metricApi: api, loadMetricObjectTypes:()=>discoverObjectTypes() },
+  [resolve(sourceRoot, 'components/Metric/api.ts')]: { metricApi: api, loadMetricSubjectTypes:()=>discoverObjectTypes() },
   [resolve(sourceRoot, 'components/ConditionFilter/index.ts')]: { __esModule:true, default:defineComponent({ props:['modelValue','fields'], setup:(props,{emit})=>()=>h('condition-filter',{...props,'onUpdate:modelValue':value=>emit('update:modelValue',value)}) }) },
   [resolve(sourceRoot, 'components/Echarts/index.ts')]: { __esModule: true, default: defineComponent({ props: ['option','events'], setup: props => () => h('chart', { option: props.option, events:props.events }) }) },
 }
@@ -493,7 +496,7 @@ test('真实工作区在目录待定或缺少路由类型时不装配该对象�
   try{
     await flush();assert.equal(navigationMounts,0);assert.equal(pickerMounts,0);assert.equal(queries,0)
     release([{id:'device'}]);await flush()
-    const typeSelect=nodes(view.root,'slanted-tabs')[0]
+    const typeSelect=nodes(view.root,'slanted-tabs').find(node=>node.props.options.some(item=>item.key==='device'))
     assert.deepEqual(typeSelect.props.options.map(item=>item.key),['','device'])
     assert.equal(nodes(view.root,'splitter-layout').length,0,'overview uses the full content width')
     assert.equal(navigationMounts,0);assert.equal(pickerMounts,0);assert.equal(queries,0)
@@ -517,6 +520,156 @@ test('维度入口显示业务注册图标，旧扩展回退通用图标并保�
     assert.equal(tabs().props.options.find(item=>item.key==='area').label,'Area')
     assert.equal(tabs().props.activeKey,'area')
   } finally { view.close() }
+})
+
+test('全部固定在搜索框下方，与具体对象共用卡片和外层导航',async()=>{
+  defaults();moduleRegistry.clear();let mounts=0,choose
+  api.byOwner=async()=>[]
+  moduleRegistry.register('unified',{metricDimensions:{line:{ownerType:'line',label:'Line',
+    navigator:defineComponent({setup:(_props,{emit,slots})=>{mounts++;choose=object=>emit('select',object);return()=>h('navigator',[h('search-input'),slots['after-search']?.(),h('object-list')])}}),
+    useSourcePicker:()=>({pickSource:async()=>undefined}),
+  }}})
+  const props=reactive({scopeKey:'unified-test',selection:{ownerType:'line',ownerId:'A'},editable:true,
+    'onUpdate:selection':value=>{props.selection=value}})
+  const view=mount(Workspace,props)
+  try{
+    await flush();choose({ownerId:'A',label:'Line A'});await flush()
+    assert.equal(nodes(view.root,'slanted-tabs').length,1)
+    assert.ok(textContent(view.root).includes('Line A'))
+    const all=nodes(view.root,'button').find(node=>node.props.class==='metric-workspace__all')
+    assert.ok(all);assert.equal(all.props['aria-pressed'],false)
+    const navigator=nodes(view.root,'navigator')[0]
+    assert.deepEqual(navigator.children.map(node=>node.type).filter(type=>type && !type.startsWith('#')),['search-input','button','object-list'])
+    const beforeAll=navigationCloses.length
+    await click(all)
+    assert.equal(navigationCloses.length,beforeAll+1,'选择全部后也将焦点交给结果区')
+    assert.equal(props.selection.ownerId,'');assert.equal(mounts,1)
+    assert.equal(nodes(view.root,'slanted-tabs').length,1)
+    assert.ok(walk(view.root,node=>node.props.class==='metric-type-panel').length)
+    assert.equal(nodes(view.root,'a-segmented').some(node=>node.props.options?.some(option=>option.value==='configuration')),false)
+    choose({ownerId:'B',label:'Line B'});await flush()
+    assert.equal(mounts,1);assert.ok(textContent(view.root).includes('Line B'))
+  }finally{view.close();moduleRegistry.clear()}
+})
+test('全部添加入口明确范围，单个对象复用原导航，取消选择不会自动打开编辑',async()=>{
+  defaults();moduleRegistry.clear();let choose,writes=0
+  api.byOwner=async()=>[];api.saveConfig=async next=>{writes++;return next}
+  const prior=discoverObjectTypes
+  discoverObjectTypes=async()=>[{id:'line',name:'产线',expands:{metricConfigurationScopes:['type']}}]
+  moduleRegistry.register('create-scope',{metricDimensions:{line:{ownerType:'line',label:'产线',
+    navigator:defineComponent({setup:(_p,{emit,slots})=>{choose=(object,origin='user')=>emit('select',object,origin);return()=>h('navigator',slots['after-search']?.())}}),useSourcePicker:()=>({pickSource:async()=>undefined})}}})
+  const props=reactive({scopeKey:'creation-guide',selection:{ownerType:'line',ownerId:''},editable:true,'onUpdate:selection':value=>{props.selection=value}})
+  const view=mount(Workspace,props)
+  const menu=()=>nodes(view.root,'a-menu').find(node=>node.props.class==='metric-type-panel__create')
+  const editor=()=>walk(view.root,node=>node.props.class==='metric-config-editor')
+  try{
+    await flush();assert.ok(nodes(menu(),'external-shell').some(node=>node.props.label==='configureAll'));assert.equal(editor().length,0)
+    menu().props.onClick({key:'single'});await flush()
+    const hint=nodes(view.root,'a-alert').find(node=>node.props.message==='metricCreation.chooseOneHint');assert.ok(hint)
+    hint.props.onClose();await flush();choose({ownerId:'A',label:'产线A'});await flush();assert.equal(editor().length,0)
+    await click(nodes(view.root,'button').find(node=>node.props.class==='metric-workspace__all'))
+    menu().props.onClick({key:'single'});await flush();choose({ownerId:'A',label:'产线A'});await flush()
+    assert.equal(editor().length,1);assert.ok(textContent(view.root).includes('产线A'))
+    assert.ok(nodes(view.root,'a-alert').some(node=>node.props.message==='singleConfigurationHint'))
+    assert.equal(writes,0)
+  }finally{view.close();moduleRegistry.clear();discoverObjectTypes=prior}
+})
+
+test('模板进入全部页仍先选范围，无类型范围能力时只提供单个对象入口',async()=>{
+  const TypePanel=load('components/Metric/workspace/MetricTypePanel.vue').default
+  for(const supported of [true,false]){
+    defaults();let applied=0,chosen=0
+    const provider={ownerType:'line',label:'产线',navigator:{}}
+    const props=reactive({types:[{id:'line',name:'产线',expands:{metricConfigurationScopes:supported ? ['type'] : []}}],provider,providers:[provider],editable:true,scopeKey:'template-range',initialTemplate:{id:'power',version:'1'},onApplyStarted:()=>{applied++;props.initialTemplate=undefined},onChooseObject:()=>chosen++})
+    const view=mount(TypePanel,props)
+    try{
+      await flush();assert.equal(walk(view.root,node=>node.props.class==='metric-config-editor').length,0)
+      const menu=nodes(view.root,'a-menu').find(node=>node.props.class==='metric-type-panel__create')
+      assert.equal(nodes(menu,'external-shell').some(node=>node.props.label==='configureAll'),supported)
+      assert.ok(nodes(view.root,'a-alert').some(node=>node.props.message==='pendingTemplateHint'))
+      menu.props.onClick({key:supported ? 'type' : 'single'});await flush()
+      if(supported){assert.equal(applied,1);assert.equal(walk(view.root,node=>node.props.class==='metric-config-editor').length,1);assert.ok(nodes(view.root,'a-alert').some(node=>node.props.message==='typeConfiguration.typeHint'))}
+      else{assert.equal(chosen,1);assert.equal(applied,0)}
+    }finally{view.close()}
+  }
+})
+
+test('单个配置等异步路由提交后才打开，模板也不提前应用，验证选中不重复创建',async()=>{
+  for(const fromTemplate of [false,true]){
+    defaults();moduleRegistry.clear();let choose,pending,applied=0
+    api.byOwner=async()=>[]
+    moduleRegistry.register('deferred-create',{metricDimensions:{line:{ownerType:'line',label:'产线',
+      navigator:defineComponent({setup:(_p,{emit,slots})=>{choose=(object,origin='user')=>emit('select',object,origin);return()=>h('navigator',slots['after-search']?.())}}),useSourcePicker:()=>({pickSource:async()=>undefined})}}})
+    const props=reactive({scopeKey:`deferred-create-${fromTemplate}`,selection:{ownerType:'line',ownerId:''},editable:true,
+      initialTemplate:fromTemplate ? {id:'power',version:'1'} : undefined,
+      onApplyStarted:()=>{applied++;props.initialTemplate=undefined},'onUpdate:selection':value=>{pending=value}})
+    const view=mount(Workspace,props)
+    const editor=()=>walk(view.root,node=>node.props.class==='metric-config-editor')
+    try{
+      await flush();navigationCollapsed.value=true;await flush()
+      nodes(view.root,'a-menu').find(node=>node.props.class==='metric-type-panel__create').props.onClick({key:'single'});await flush()
+      assert.equal(navigationCollapsed.value,false,'单个配置展开原对象导航')
+      choose({ownerId:'A',label:'产线A'});await flush()
+      assert.equal(pending.ownerId,'A');assert.equal(editor().length,0,'路由尚未提交时不打开编辑器')
+      assert.equal(applied,0)
+      props.selection=pending;await flush();await flush()
+      assert.equal(editor().length,1)
+      assert.equal(applied,fromTemplate ? 1 : 0)
+      choose({ownerId:'A',label:'产线A'},'validation');await flush()
+      assert.equal(editor().length,1);assert.equal(applied,fromTemplate ? 1 : 0)
+    }finally{view.close();moduleRegistry.clear();navigationCollapsed.value=false}
+  }
+})
+
+test('单对象同一搜索同时筛选自身和关联指标，不重复显示自身来源',async()=>{
+  defaults();moduleRegistry.clear()
+  const priorElement=globalThis.Element,priorBindings=api.objectBindings
+  globalThis.Element=Object
+  const link=(id,configId,targetId)=>({id,reference:{objectType:'line',objectId:'a',configId,outputId:'value',targetType:'line',targetId}})
+  api.objectBindings=async()=>({items:[link('own','c','a'),link('external','foreign','b')]})
+  api.getConfig=async id=>id==='foreign' ? {...config,id:'foreign',name:'External',ownerId:'b',targetId:'b'} : config
+  const Scope=load('components/Metric/collection/MetricScopePanel.vue').default
+  const view=mount(Scope,{fill:true,context:{ownerType:'line',ownerId:'a',label:'产线A',editable:true}})
+  try{
+    await flush();await flush();assert.equal(nodes(view.root,'article').length,2)
+    assert.equal(nodes(view.root,'header').filter(node=>String(node.props.class).includes('metric-panel-header')).length,1)
+    const search=nodes(view.root,'a-input-search').find(node=>node.props.placeholder==='metricCommon.searchMetrics');assert.ok(search)
+    search.props['onUpdate:value']('Room');await flush();assert.equal(nodes(view.root,'article').length,1);assert.ok(textContent(nodes(view.root,'article')[0]).includes('Room'))
+    search.props['onUpdate:value']('Consumption');await flush();assert.equal(nodes(view.root,'article').length,1);assert.ok(textContent(nodes(view.root,'article')[0]).includes('Consumption'))
+    search.props['onUpdate:value']('missing');await flush();assert.equal(nodes(view.root,'article').length,0);assert.ok(nodes(view.root,'a-empty').some(node=>node.props.description==='noMatchingMetrics'))
+    search.props['onUpdate:value']('');await flush();assert.equal(nodes(view.root,'article').length,2)
+  }finally{view.close();globalThis.Element=priorElement;api.objectBindings=priorBindings}
+})
+
+test('切换概览不回写旧业务范围，路由尚未同步时只由范围导航发出更新',async()=>{
+  defaults();moduleRegistry.clear()
+  moduleRegistry.register('scope-race',{metricDimensions:{line:{ownerType:'line',label:'Line',navigator:defineComponent({setup:()=>()=>h('navigator')})}}})
+  const locations=[],selections=[]
+  const props=reactive({scopeKey:'scope-race',task:'configuration',selection:{ownerType:'line',ownerId:''},editable:true,
+    configurationLocation:{type:'line',view:'configuration',configurations:[]},onConfigurationLocation:value=>locations.push(value),'onUpdate:selection':value=>selections.push(value)})
+  const view=mount(Workspace,props)
+  try{
+    await flush();locations.length=0
+    nodes(view.root,'slanted-tabs')[0].props.onChange('');await flush()
+    assert.equal(selections.at(-1),undefined)
+    assert.equal(locations.length,0,'the unmounted type view cannot restore a stale route')
+    assert.equal(nodes(view.root,'splitter-layout').length,0)
+    props.selection=undefined;props.configurationLocation={view:'configuration',configurations:[]};await flush()
+    assert.equal(nodes(view.root,'slanted-tabs')[0].props.activeKey,'')
+    assert.ok(locations.every(value=>!value.type))
+  }finally{view.close();moduleRegistry.clear()}
+})
+
+test('卡片尾部已可见时，慢请求结束自动继续加载，同一批未增长不反复追读',async()=>{
+  defaults();let requests=0
+  const props=reactive({context:{ownerType:'line',ownerId:'a'},stream:{loading:true,hasMore:true},onLoadMore:()=>requests++})
+  const view=mount(Panel,props)
+  try{
+    await flush();endObservers.at(-1)([{isIntersecting:true}]);await flush();assert.equal(requests,0)
+    props.stream.loading=false;await flush();assert.equal(requests,1)
+    props.stream.loading=true;await flush();props.stream.loading=false;await flush();assert.equal(requests,1)
+    props.stream.hasMore=false;await flush();assert.ok(textContent(view.root).includes('allLoaded'))
+  }finally{view.close()}
 })
 
 test('相同对象上下文重新渲染保留结果、草稿与在途请求，仅对象身份变化重新加载', async () => {
@@ -1340,19 +1493,19 @@ test('真实Workspace等待授权对象、导航失败清理、同ID重试重建
     navigators.get('line')({ ownerId: 'a', label: 'Line A' }); await flush()
     assert.equal(queries, 1); assert.equal(sourceMounts, 1)
     assert.equal(findText(view.root, 'a-button', 'openBusiness'), undefined)
-    const select = nodes(view.root, 'slanted-tabs')[0]
+    const select = nodes(view.root, 'slanted-tabs').find(node=>node.props.options.some(item=>item.key==='area'))
     select.props.onChange('area'); await flush()
     assert.equal(sourceCloses, 1)
     navigators.get('area')(undefined); await flush(); assert.equal(queries, 1)
     navigators.get('area')({ ownerId: 'a', label: 'Area A' }); await flush()
-    assert.equal(queries, 2); assert.equal(sourceMounts, 2)
+    assert.equal(queries, 2); assert.equal(sourceMounts, 3, '全部与具体对象分别拥有来源会话')
     business = true
     navigators.get('area')({ ownerId: 'a', label: 'Area confirmed' }); await flush()
     await click(findText(view.root, 'a-button', 'openBusiness'))
     assert.deepEqual(routes, [{ name: 'line-detail', params: { id: 'a' } }])
     moduleRegistry.unregister('line-module'); await flush()
     assert.equal(nodes(view.root, 'source-host').length, 0)
-    assert.equal(sourceCloses, 2)
+    assert.equal(sourceCloses, 3)
   } finally { view.close(); moduleRegistry.clear() }
 })
 
@@ -1428,7 +1581,7 @@ test('聚合、成员和本级视图共享一个公共导航入口并保留对�
     assert.equal(nodes(view.root,'navigator')[0].props.selectedId,'a')
     const beforeSelection=navigationCloses.length
     await click(nodes(view.root,'a-button').find(node=>node.props['aria-label']==='selectObject'))
-    nodes(view.root,'slanted-tabs')[0].props.onChange('area');await flush()
+    nodes(view.root,'slanted-tabs').find(node=>node.props.options.some(item=>item.key==='area')).props.onChange('area');await flush()
     assert.equal(navigationCloses.length,beforeSelection)
     navigators.get('area')({ownerId:'b',label:'Area B'});await flush()
     assert.equal(navigationCloses.length,beforeSelection+1)
@@ -1465,7 +1618,8 @@ test('模板筛选空集不显示空库引导，编辑后返回保留分类和�
 
 test('真实Panel组合模块卡片和详情；共享单位质量时间保留；卸载/渲染失败回退并可删除跳转', async () => {
   defaults(); moduleRegistry.clear(); let histories = 0; let failedDelete = true
-  api.history = async () => { histories++; return [value] }
+  const historyLimits=[]
+  api.history = async (_id,request) => { histories++; historyLimits.push(request.query.paging ? request.query.pageSize : 'all'); return [value] }
   api.removeConfig = async () => { if (failedDelete) throw new Error('Referenced'); api.byOwner = async () => [] }
   const card = defineComponent({ props: ['settings'], setup: props => () => h('custom-card', `custom:${props.settings.decimals}:${props.settings.warning}`) })
   const detail = defineComponent({ props: ['values'], setup: props => () => h('custom-detail', `points:${props.values.length}`) })
@@ -1478,7 +1632,8 @@ test('真实Panel组合模块卡片和详情；共享单位质量时间保留；
     assert.ok(textContent(view.root).includes('kW')); assert.ok(nodes(view.root, 'a-tooltip').some(node => node.props.title?.includes('sourceTimeHint') && node.props.title.includes('valid'))); assert.ok(textContent(view.root).includes('sourceTime'))
     assert.equal(histories, 1, 'visible overview loads one shared history')
     await click(nodes(view.root, 'button').find(node => node.props.class?.includes('metric-panel__card')))
-    assert.equal(textContent(nodes(view.root, 'custom-detail')[0]), 'points:1'); assert.equal(histories, 1)
+    assert.equal(textContent(nodes(view.root, 'custom-detail')[0]), 'points:1'); assert.equal(histories, 2)
+    assert.deepEqual(historyLimits,[200,'all'],'详情按需读取完整历史，卡片保持轻量查询')
     await click(findText(view.root, 'a-button', 'openWorkspace')); assert.equal(jumps[0].configId, 'c')
     assert.equal(findText(view.root, 'a-button', 'createAlarm'), undefined)
     await click(findText(view.root, 'a-menu-item', 'deleteMetric')); assert.equal(confirmations.at(-1).content,'deleteInheritanceHint'); await assert.rejects(confirmations.at(-1).onOk()); await flush()
@@ -1493,6 +1648,22 @@ test('真实Panel组合模块卡片和详情；共享单位质量时间保留；
     await click(findText(view.root, 'a-menu-item', 'deleteMetric')); await confirmations.at(-1).onOk(); await flush()
     assert.equal(nodes(view.root, 'button').filter(node => node.props.class?.includes('metric-panel__card')).length, 0)
   } finally { view.close(); moduleRegistry.clear() }
+})
+
+test('单独调整和批量草稿保留来源模板名称，不提供切换模板入口', async () => {
+  defaults(); moduleRegistry.clear()
+  const fixed = {...template,options:{}}
+  for (const options of [{}, {adjustment:{id:'parent',revision:2}}, {prepareOnly:true}]) {
+    const view = mount(Editor, {context:{ownerType:'line',ownerId:'a',editable:true},
+      configuration:{...config,id:undefined,state:'disabled',revision:0},draftTemplate:fixed,...options})
+    try {
+      await flush()
+      const heading = walk(view.root,node=>node.props.class === 'config-head__context')[0]
+      assert.match(textContent(heading),/Power · v1/)
+      assert.equal(nodes(heading,'button').length,0)
+      assert.equal(walk(view.root,node=>node.props.class === 'metric-config-catalog').length,0)
+    } finally {view.close()}
+  }
 })
 
 test('真实Editor专用表单只改绑定和可编辑参数；显示覆盖单独保存且缺模块/渲染错误禁止保存', async () => {
@@ -1545,7 +1716,7 @@ test('已有配置读取失败保留编辑身份和重试，不能落入新建�
   }finally{view.close();moduleRegistry.clear()}
 })
 
-test('配置空白区返回指标设置并取消来源选择，试算及定位都打开计算关系',async()=>{
+test('配置空白区取消来源选择，试算打开计算关系，待配置入口直接选择来源',async()=>{
   defaults();moduleRegistry.clear();let cancelled=0
   api.configTemplate=async()=>({...template,inputDefinitions:[{id:'reading',name:'Reading',valueType:{type:'double'}}],options:{}})
   const picker=Object.assign(()=>new Promise(()=>{}),{cancel:()=>cancelled++,editor:defineComponent({setup:()=>()=>h('source-picker')})})
@@ -1561,14 +1732,9 @@ test('配置空白区返回指标设置并取消来源选择，试算及定位�
     await click(findText(view.root,'a-button','simulate'))
     assert.equal(findText(view.root,'button','bindingGraph').props['aria-pressed'],true)
     await click(findText(view.root,'button','bindingList'))
-    const viewport=walk(view.root,node=>String(node.props.class).split(' ').includes('template-graph'))[0]
-    viewport.getBoundingClientRect=()=>({left:0,top:0,width:600,height:400})
-    viewport.scrollBy=()=>{}
-    const graphNode=walk(viewport,node=>node.props['data-node']==='input-0')[0]
-    graphNode.getBoundingClientRect=()=>({left:20,top:20,width:160,height:60})
-    viewport.querySelector=()=>graphNode
     await click(findText(view.root,'button','configMissingSources'))
-    assert.equal(findText(view.root,'button','bindingGraph').props['aria-pressed'],true)
+    assert.equal(findText(view.root,'button','bindingList').props['aria-pressed'],true)
+    assert.equal(nodes(view.root,'source-picker').length,1)
   }finally{view.close()}
 })
 
@@ -1582,9 +1748,51 @@ test('配置属性按钮展开同时切换到属性内容，返回后能再次�
     await flush();await click(action('configCollapse'));assert.equal(walk(view.root,node=>node.type==='aside' && node.props.class==='config-properties').length,0)
     editorNarrow.value=true;await flush()
     await click(action('configExpand'));assert.ok(String(workspace().props.class).includes('show-properties'))
-    await click(findText(view.root,'a-button','returnToDiagram'));assert.ok(action('configExpand'))
+    await click(findText(view.root,'a-button','returnToConfiguration'));assert.ok(action('configExpand'))
     await click(action('configExpand'));assert.ok(String(workspace().props.class).includes('show-properties'))
   }finally{view.close();editorNarrow.value=false}
+})
+
+test('窄屏可从待办直接检查参数，常用参数先于卡片展示设置且保留填写值',async()=>{
+  defaults();moduleRegistry.clear();editorNarrow.value=true
+  api.configTemplate=async()=>({...template,parameterDefinitions:[{id:'factor',name:'系数',valueType:{type:'double'},expands:{editable:true}}],options:{}})
+  const current={...config,parameters:{factor:0},presentation:{}}
+  api.getConfig=async()=>current
+  const view=mount(Editor,{context:{ownerType:'line',ownerId:'a',editable:true},configuration:current})
+  const workspace=()=>walk(view.root,node=>String(node.props.class).split(' ').includes('config-workspace'))[0]
+  try {
+    await flush();await click(findText(view.root,'a-button','historyRecording'))
+    assert.equal(walk(view.root,node=>node.props.class==='config-properties__parameters').length,0)
+    await click(findText(view.root,'button','configCheckParameters'))
+    assert.ok(String(workspace().props.class).includes('show-properties'))
+    const aside=nodes(view.root,'aside')[0], order=walk(aside,()=>true)
+    const parameters=walk(aside,node=>node.props.class==='config-properties__parameters')[0]
+    const display=walk(aside,node=>node.props.class==='config-properties__display')[0]
+    assert.ok(order.indexOf(parameters)<order.indexOf(display))
+    const factor=walk(parameters,node=>node.props['data-parameter']==='factor')[0]
+    assert.ok(factor);assert.match(textContent(factor),/0/)
+  }finally{view.close();editorNarrow.value=false}
+})
+
+test('保存入口按当前状态说明后果，已启用指标保存修改不经过停用',async()=>{
+  for(const enabled of [false,true]) {
+    defaults();moduleRegistry.clear();const states=[]
+    const candidate={...template,options:{}}
+    api.configTemplate=async()=>candidate
+    api.selectable=async()=>[{id:'t',available:true,released:true,template:candidate}]
+    api.saveConfig=async next=>{states.push(next.state);return {...next,id:next.id || 'new',revision:next.revision+1}}
+    const current={...config,id:enabled?'c':undefined,state:enabled?'enabled':'disabled',presentation:{}}
+    api.getConfig=async()=>current
+    const view=mount(Editor,{context:{ownerType:'line',ownerId:'a',editable:true},configuration:current})
+    try {
+      await flush()
+      assert.ok(findText(view.root,'a-button',enabled?'saveDisable':'saveWithoutEnabling'))
+      const primary=findText(view.root,'a-button',enabled?'saveChanges':'saveEnable')
+      assert.equal(primary.props.type,'primary');assert.equal(primary.props.disabled,false)
+      await click(primary)
+      assert.deepEqual(states,enabled?['enabled']:['disabled','enabled'])
+    }finally{view.close()}
+  }
 })
 
 test('真实Editor恢复参数默认值后保存不携带覆盖，继续跟随绑定模板', async () => {
@@ -1623,6 +1831,7 @@ test('对象切换卸载旧编辑器后，迟到保存事件不能关闭新对�
     await flush()
     await openEditor()
     const saving = findText(view.root, 'a-button', 'saveDisable').props.onClick()
+    await flush()
     assert.equal(typeof completeSave, 'function')
     props.context = { ...props.context, ownerId: 'b' }
     await flush()

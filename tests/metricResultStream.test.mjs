@@ -19,14 +19,14 @@ function fixture(ids = ['a','b','c','d'], render = () => null) {
   let intersect, model
   globalThis.document = { hidden: false, addEventListener: (event, fn) => { listeners[event] = fn }, removeEventListener() {} }
   globalThis.IntersectionObserver = class { constructor(callback) { intersect = callback } observe() {} unobserve() {} disconnect() {} }
-  const targets = ref(ids.map(target)), snapshot = ref({}), interval = ref(1000)
+  const targets = ref(ids.map(target)), snapshot = ref({}), interval = ref(1000), selected = ref()
   const api = { watchResults(id, request, frame, error) { const call = { id, request, frame, error, stopped: false }; calls.push(call); return () => { call.stopped = true } } }
   const view = createMetricRenderer()
-  const app = view.renderer.createApp({ setup() { model = useMetricTrends(targets, ref(), api, undefined, { interval, onFrame: (id,frame) => received.push([id,frame]) }); return () => render(model) } })
+  const app = view.renderer.createApp({ setup() { model = useMetricTrends(targets, selected, api, undefined, { interval, onFrame: (id,frame) => received.push([id,frame]) }); return () => render(model) } })
   app.mount(view.root)
   const elements = Object.fromEntries(targets.value.map(item => [item.id, {}]))
   for (const [id, element] of Object.entries(elements)) model.observe(id, element)
-  return { model, targets, snapshot, interval, calls, received, listeners,
+  return { model, targets, snapshot, interval, selected, calls, received, listeners,
     visible(ids) { intersect(Object.entries(elements).map(([id,element]) => ({ target: element, isIntersecting: ids.includes(id) }))) },
     close() { app.unmount(); globalThis.document = priorDocument; globalThis.IntersectionObserver = priorObserver } }
 }
@@ -49,6 +49,65 @@ test('只加载可视卡片，历史逐条展示；最新变化不重读历史�
     a.frame({ kind: 'history', value: value(99) }); assert.equal(f.model.entries.value.a, undefined)
     f.visible(['a','c']); await flush(); assert.equal(f.calls.at(-1).id, 'a')
   } finally { f.close() }
+})
+
+test('24小时详情不分页并保留全部10001条记录，关闭恢复轻量查询且隔离迟到帧',async()=>{
+  const f=fixture(['a'])
+  try {
+    f.model.customRange.value=[0,86400000]
+    f.visible(['a']);await flush();const card=f.calls[0]
+    assert.equal(card.request.query.pageSize,200)
+    card.frame({kind:'ready'});await flush()
+    f.selected.value={configId:'a',outputId:'value'};await flush()
+    assert.equal(card.stopped,true)
+    const detail=f.calls.at(-1);assert.equal(detail.request.query.paging,false)
+    assert.deepEqual(detail.request.query.terms[0].value,[0,86400000])
+    for(let i=0;i<10001;i++)detail.frame({kind:'history',value:{...value(i,86400000-i),resultId:String(i)}})
+    await flush();assert.equal(f.model.entries.value.a.values.length,10001)
+    assert.equal(f.model.entries.value.a.loading,true)
+    detail.frame({kind:'ready'});await flush()
+    assert.equal(f.model.entries.value.a.loading,false);assert.equal(f.model.entries.value.a.paging,false)
+    f.selected.value=undefined;await flush()
+    assert.equal(detail.stopped,true);assert.equal(f.calls.at(-1).request.query.paging,true)
+    assert.equal(f.calls.at(-1).request.query.pageSize,200)
+    detail.frame({kind:'history',value:value(90000)});await flush()
+    assert.equal(f.model.entries.value.a.values.some(item=>item.value===90000),false)
+  }finally{f.close()}
+})
+
+test('完整明细随滚动时段移出过期点，保留仍与范围相交的完整状态区间',async()=>{
+  const f=fixture(['a']),now=Date.now()
+  try {
+    f.targets.value[0].outputs=['value','state'];f.targets.value[0].intervalOutputs=['state']
+    f.selected.value={configId:'a',outputId:'value'};f.visible(['a']);await flush()
+    const request=f.calls.at(-1)
+    assert.equal(request.request.query.paging,false);assert.equal(request.request.intervalQuery.paging,false)
+    request.frame({kind:'history',value:{...value(1,now-7200000),resultId:'old'}})
+    request.frame({kind:'history',value:{...value(2,now-10000),resultId:'recent'}})
+    request.frame({kind:'history',value:{...value(0,now-7200000),metricId:'state',resultId:'state',state:{closedInterval:{
+      id:'run',startTime:now-7200000,endTime:now-10000,validUntil:now,startKnown:true,endKnown:true,value:0,
+    }}}})
+    request.frame({kind:'ready'});request.frame({kind:'latest',latest:{configId:'a',outputs:{value:{...value(3,now),resultId:'new'}}}})
+    await flush()
+    assert.deepEqual(new Set(f.model.entries.value.a.values.map(item=>item.resultId)),new Set(['state','recent','new']))
+  }finally{f.close()}
+})
+
+test('首帧重置只延迟同一查询的刷新，目标版本变化仍立即清空',async()=>{
+  const f=fixture(['a'])
+  try {
+    f.visible(['a']);await flush()
+    f.calls[0].frame({kind:'reset'});await flush()
+    assert.equal(f.received.at(-1)[1].kind,'reset','initial reads have no previous authorized result to retain')
+    f.calls[0].frame({kind:'ready'});f.calls[0].frame({kind:'latest',latest:{configId:'a',outputs:{value:value(1)}}});await flush()
+    f.model.refresh();await flush()
+    const before=f.received.length
+    f.calls.at(-1).frame({kind:'reset'});await flush();assert.equal(f.received.length,before)
+    f.targets.value=[{...target('a'),key:'a-version-two'}];await flush()
+    f.calls.at(-1).frame({kind:'reset'});await flush()
+    assert.equal(f.received.at(-1)[1].kind,'reset')
+    assert.equal(f.received.length,before+1,'a new query identity must not retain values from its predecessor')
+  }finally{f.close()}
 })
 
 test('停录后保留已读取的历史，实时读数继续到达且不再累积为历史点', async () => {
@@ -149,6 +208,13 @@ test('独立详情走同一结果流，切换时段保留当前值，卸载释�
     assert.equal(model.current.value.value,3);assert.equal(model.values.value[0].value,3)
     model.customRange.value=[10,20];await flush();assert.equal(calls[0].stopped,true);assert.equal(calls.length,2)
     assert.equal(model.current.value.value,3);assert.deepEqual(calls[1].request.query.terms[0].value,[10,20])
+    calls[1].frame({kind:'reset'});await flush()
+    assert.equal(model.current.value.value,3,'subscription startup retains the previous reading until its replacement arrives')
+    calls[1].frame({kind:'latest',latest:{configId:'one',outputs:{}}});await flush()
+    assert.equal(model.current.value,undefined,'an empty replacement clears the previous reading')
+    calls[1].frame({kind:'latest',latest:{configId:'one',outputs:{value:current}}});await flush()
+    calls[1].frame({kind:'reset'});await flush()
+    assert.equal(model.current.value,undefined,'a later authorization reset still clears immediately')
   }finally{app.unmount();assert.ok(calls.every(call=>call.stopped))}
 })
 

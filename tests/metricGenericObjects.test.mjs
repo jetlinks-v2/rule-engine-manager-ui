@@ -8,13 +8,13 @@ let types=[]
 const load=createMetricLoader({
   '@jetlinks-web/vite/dist/dynamic-remote':{dynamicRemoteManager:{}},
   '@jetlinks-web-core/utils/consts':{isSubApp:false},
-  [resolve(sourceRoot,'components/Metric/api.ts')]:{loadMetricObjectTypes:async()=>types},
+  [resolve(sourceRoot,'components/Metric/api.ts')]:{loadMetricSubjectTypes:async()=>types},
 })
 const {moduleRegistry}=load('utils/module-registry.ts')
 const {useMetricWorkspace}=load('components/Metric/workspace/useMetricWorkspace.ts')
 const dimension=id=>({ownerType:id,label:id,navigator:{render(){}}})
 
-test('通用对象仅由原目录声明即可成为指标归属，不注册专用维度',async()=>{
+test('业务主体目录提供原身份和语义名称，通用导航不需要专用维度',async()=>{
   moduleRegistry.clear()
   types=[{id:'machine',name:'产线对象',metricSource:{icon:'DatabaseOutlined'}}]
   const scope=effectScope()

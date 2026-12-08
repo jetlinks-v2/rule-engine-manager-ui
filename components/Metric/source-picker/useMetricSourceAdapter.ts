@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { MetricInputMapping, MetricSourceDescription } from '../types'
 import { metricSourceSchema, metricSourceField, metricSourceFields } from '../sourceSchema'
 import { resolveMetricResultType } from '../template/resultTypes'
-import { loadMetricDevice, loadMetricProductSources, loadMetricProductName, loadMetricOutput, loadMetricBuiltins, describeMetricProvider, readMetricProvider } from '../../../api/metricSources'
+import { loadMetricDevice, loadMetricTypeSources, loadMetricProductSources, loadMetricSourceObjectName, loadMetricOutput, loadMetricBuiltins, describeMetricProvider, readMetricProvider } from '../../../api/metricSources'
 import { localizedTemplate } from '../template/text'
 import { metricOutputName } from '../presentation'
 import { metricOutputHasCompleteHistory } from '../outputStorage'
@@ -34,10 +34,13 @@ export function useMetricSourceAdapter(context: Ref<MetricContext>) {
     const reads = new Map<string, ReturnType<typeof loadMetricDevice>>()
     const metrics = new Map<string, ReturnType<typeof loadMetricOutput>>()
     const builtins = new Map<string, ReturnType<typeof loadMetricBuiltins>>()
-    const productNames = new Map<string, Promise<string>>()
+    const sourceNames = new Map<string, Promise<string>>()
     let product:ReturnType<typeof loadMetricProductSources> | undefined
-    const currentMember = (mapping:MetricInputMapping)=>owner.scope === 'children' && !mapping.thingId && !mapping.providerSource?.configuration.thingId
-    const productSource = ()=>product ||= loadMetricProductSources(owner.ownerId)
+    const memberLabel = t((owner.targetType || owner.ownerType) === 'device' ? 'currentDevice' : 'currentObject')
+    const currentMember = (mapping:MetricInputMapping)=>['children','type'].includes(owner.scope || '') && !mapping.thingId && !mapping.providerSource?.configuration.thingId
+    const productSource = ()=>product ||= owner.scope === 'type'
+      ? loadMetricTypeSources(owner.targetType || owner.ownerType).then(value=>({...value,product:{id:'',name:owner.label || ''}}))
+      : loadMetricProductSources(owner.ownerId)
     const entries = await Promise.all(Object.entries(mappings).map(async ([id, mapping]):Promise<[string,MetricSourceDescription]> => {
       try {
         if (mapping.kind === 'provider' && mapping.providerSource) {
@@ -48,11 +51,11 @@ export function useMetricSourceAdapter(context: Ref<MetricContext>) {
             if (!member && !reads.has(thingId)) reads.set(thingId,loadMetricDevice(thingId))
             const device = member ? undefined : await reads.get(thingId)!
             const event = (member ? (await productSource()).events : device!.events).find(item=>item.id === mapping.id)
-            return [id,event ? { label:`${device?.device.name || t('currentDevice')} / ${event.name}`,valueType:event.valueType,capabilities:['subscribe','history'] } : {error:t('sourceMissing')}]
+            return [id,event ? { label:`${device?.device.name || memberLabel} / ${event.name}`,valueType:event.valueType,capabilities:['subscribe','history'] } : {error:t('sourceMissing')}]
           }
           const result = await describeMetricProvider({id:mapping.id,provider:reference.provider,thingType:mapping.thingType || owner.targetType || owner.ownerType,sourceType:reference.sourceType,configuration:{...reference.configuration,thingId}})
           const schema = metricSourceSchema(result.schema)
-          return [id,{label:result.name,detail:member ? t('currentDevice') : thingId,valueType:reference.provider === 'events' ? metricSourceField(schema,String(reference.configuration.valuePath || mapping.id)) : schema,capabilities:result.capabilities}]
+          return [id,{label:result.name,detail:member ? memberLabel : thingId,valueType:reference.provider === 'events' ? metricSourceField(schema,String(reference.configuration.valuePath || mapping.id)) : schema,capabilities:result.capabilities}]
         }
         if (mapping.kind === 'builtin') {
           const type = mapping.thingType || owner.targetType || owner.ownerType
@@ -67,7 +70,7 @@ export function useMetricSourceAdapter(context: Ref<MetricContext>) {
             unit:item.unit, valueType:{ type:item.valueType || 'long' } }]
         }
         if (mapping.kind === 'metric') {
-          if (!mapping.configId || owner.scope === 'children') return [id, { error:t('unsupported') }]
+          if (!mapping.configId || ['children','type'].includes(owner.scope || '')) return [id, { error:t('unsupported') }]
           if (!metrics.has(mapping.configId)) metrics.set(mapping.configId, loadMetricOutput(mapping.configId))
           const { config, template:raw } = await metrics.get(mapping.configId)!
           const template = localizedTemplate(raw, String(locale.value))
@@ -76,17 +79,18 @@ export function useMetricSourceAdapter(context: Ref<MetricContext>) {
             const spec = mapping.statistics
             const required = spec.period === 'current' ? [mapping.id] : [mapping.id, spec.periodMetricId, spec.coverageMetricId]
             if (!output || config.state !== 'enabled' || config.scope !== 'children' || config.ownerType !== spec.sourceType
-              || config.ownerId !== spec.sourceId || config.targetType !== spec.memberType || required.some(id => !template.outputs.some(item => item.metricId === id && metricOutputHasCompleteHistory(item)))) {
+              || config.ownerId !== spec.sourceId || config.targetType !== spec.memberType || required.some(id => !template.outputs.some(item => item.metricId === id))) {
               return [id, { error:t('metricMissing') }]
             }
             if (mapping.sourceDataVersion && mapping.sourceDataVersion !== config.dataVersion) return [id, { error:t('metricChanged') }]
             const age = durationParts(spec.maxAge)
             const conditionValue = typeof spec.value === 'boolean' ? t(spec.value ? 'statisticsTrue' : 'statisticsFalse') : spec.value
-            if (!productNames.has(spec.sourceId)) productNames.set(spec.sourceId, loadMetricProductName(spec.sourceId))
+            const sourceKey = JSON.stringify([spec.sourceType,spec.sourceId])
+            if (!sourceNames.has(sourceKey)) sourceNames.set(sourceKey, loadMetricSourceObjectName(spec.sourceType,spec.sourceId))
             return [id, { label:`${config.name || template.name} / ${metricOutputName(output, template) || output.metricId}`,
-              detail:t('statisticsReadDetail', { scope:t(mapping.includeChildren ? 'includeChildren' : 'directMembers'), product:await productNames.get(spec.sourceId)!,
+              detail:`${t(`statisticsRead_${spec.readMode || 'asOf'}`)} · ${t('statisticsReadDetail', { scope:t(mapping.includeChildren ? 'includeChildren' : 'directMembers'), source:await sourceNames.get(sourceKey)!,
                 operation:t(`statistics_${spec.operation}`), condition:spec.operator ? ` · ${t(`statistics_${spec.operator}`)} ${conditionValue}` : '',
-                period:t(`statistics_${spec.period}`), age:age ? t(`statisticsAge_${age.unit}`, { count:age.amount }) : spec.maxAge }),
+                period:t(`statistics_${spec.period}`), age:age ? t(`statisticsAge_${age.unit}`, { count:age.amount }) : spec.maxAge })}`,
               unit:spec.operation === 'count' ? undefined : output.unit, valueType:{ type:spec.operation === 'count' ? 'long' : 'double' } }]
           }
           if (!output || config.state !== 'enabled' || config.scope === 'children'
@@ -104,8 +108,8 @@ export function useMetricSourceAdapter(context: Ref<MetricContext>) {
         const properties = member ? (await productSource()).properties : device!.properties
         const property = properties.find(item => item.id === mapping.id)
         if (!property && mapping.id !== '$online') return [id, { error:t('sourceMissing') }]
-        const label = mapping.id === '$online' ? t('online') : property!.name
-        return [id, { label:`${member ? t('currentDevice') : device!.device.name} / ${label}`, detail:mapping.id,
+        const label = property?.name || t('online')
+        return [id, { label:`${member ? memberLabel : device!.device.name} / ${label}`, detail:mapping.id,
           unit:property?.unit, valueType:property?.valueType }]
       } catch { return [id, { error:t('failed') }] }
     }))

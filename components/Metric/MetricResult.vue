@@ -11,7 +11,7 @@
       </div>
       <p v-if="historyStopped" class="metric-result__storage"><AIcon type="HistoryOutlined" />{{ t('storageStopped') }}</p>
       <a-alert v-if="missing || extensionFailed" type="warning" show-icon :message="t(missing ? 'presentationMissing' : 'presentationFailed')" />
-      <MetricHistoryView ref="historyView" :reference="reference" :output="output" :bounds="bounds" :inaccessible="inaccessible || !configuration" :state-output="recordHistory" :intervals="intervals" :labels="labels" :data-version="configuration?.dataVersion" :query-key="historyQueryKey" @drilldown="customRange=$event">
+      <MetricHistoryView ref="historyView" :reference="reference" :output="output" :bounds="bounds" :limited="limited" :record-count="values.length" :loading="loading" :inaccessible="inaccessible || !configuration" :state-output="recordHistory" :intervals="intervals" :labels="labels" :data-version="configuration?.dataVersion" :query-key="historyQueryKey" @drilldown="customRange=$event">
       <template #tools><MetricTimeRange v-model:range="range" v-model:custom-range="customRange" /><a-button type="text" size="small" :aria-label="t('refresh')" @click="refresh"><AIcon type="ReloadOutlined" />{{ t('refresh') }}</a-button></template>
       <template #caption><MetricStatisticSummary :output="output" with-unit :unit="processValue?.unit" /></template>
       <a-spin :spinning="loading && !!values.length" :delay="150" :aria-busy="loading">

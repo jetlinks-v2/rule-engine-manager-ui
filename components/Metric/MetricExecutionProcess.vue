@@ -14,7 +14,7 @@
         <a-button type="text" size="small" :title="t('refresh')" :aria-label="t('refresh')" @click="observation?.refresh"><AIcon type="ReloadOutlined" /></a-button>
         </template>
         <template #node-summary="{node}">
-          <b class="metric-process__reading">{{ reading(node) }}</b>
+          <b class="metric-process__reading"><AutoFitText :text="reading(node)" max-size="inherit" /></b>
           <small>{{ caption(node) }}</small>
         </template>
         <template #node-action="{node}">
@@ -30,6 +30,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { AutoFitText } from '@jetlinks-web-core/components'
 import MetricExecutionEvidence from './MetricExecutionEvidence.vue'
 import MetricNodeInspect from './MetricNodeInspect.vue'
 import TemplateGraph from './template/TemplateGraph.vue'
@@ -119,5 +120,5 @@ function caption(node:TemplateNode) {
 .metric-process__tools time { margin-right:4px; font-variant-numeric:tabular-nums }
 .metric-process small,.metric-process time,.metric-process__loading { color:var(--ink-3); font-size:12px; line-height:1.7 }
 .metric-process > .template-graph-shell { flex:none }
-.metric-process__reading { font-size:15px; font-weight:500; overflow-wrap:anywhere; color:var(--ink-1); padding-right:24px; box-sizing:border-box; width:100% }
+.metric-process__reading { display:block; flex:none; min-width:0; font-size:15px; font-weight:500; line-height:1.2; font-variant-numeric:tabular-nums; color:var(--ink-1); padding-right:24px; box-sizing:border-box; width:100% }
 </style>

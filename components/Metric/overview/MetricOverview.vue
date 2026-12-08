@@ -1,7 +1,7 @@
 <template>
   <section class="metric-overview">
     <header class="metric-overview__heading">
-      <div class="metric-overview__identity"><slot name="navigation" /><h2>{{ t('overviewHeading') }}</h2></div>
+      <div class="metric-overview__identity"><h2>{{ t('overviewHeading') }}</h2><slot name="navigation" /></div>
       <div class="metric-overview__controls">
         <a-input-search v-model:value="searchText" class="metric-overview__search" allow-clear :placeholder="t('overviewSearch')" :aria-label="t('overviewSearchLabel')" @search="patch({keyword:searchText.trim()})" />
         <a-dropdown :trigger="['click']"><a-button type="text"><AIcon type="AppstoreOutlined" />{{ typeLabels[query.ownerType] || t('overviewAllTypes') }}<AIcon type="DownOutlined" /></a-button><template #overlay><a-menu :selected-keys="[query.ownerType]" style="max-height:50vh;overflow:auto" @click="patch({ownerType:String($event.key)})"><a-menu-item key=""><SelectOption :label="t('overviewAllTypes')" /></a-menu-item><a-menu-item v-for="dimension in dimensions" :key="dimension.provider.ownerType"><SelectOption :label="typeLabels[dimension.provider.ownerType]" /></a-menu-item></a-menu></template></a-dropdown>
@@ -88,7 +88,7 @@ import {formatCount,latencyMs,objectKey,recordLabel,observableCount,issueEmptyMe
 import OverviewBlock from './OverviewBlock.vue'
 import MetricFailures from './MetricFailures.vue'
 const props=defineProps<{dimensions:RegisteredMetricDimension[];scopeKey:string;query:OverviewQuery}>()
-const emit=defineEmits<{(event:'query',value:OverviewQuery):void;(event:'object',value:MetricWorkspaceSelection & Partial<MetricObjectSelection>):void;(event:'open',value:MetricWorkspaceSelection,reference:MetricReference):void;(event:'template',value:MetricTemplateEntity):void}>()
+const emit=defineEmits<{(event:'configuration',value:OverviewItem):void;(event:'query',value:OverviewQuery):void;(event:'object',value:MetricWorkspaceSelection & Partial<MetricObjectSelection>):void;(event:'open',value:MetricWorkspaceSelection,reference:MetricReference):void;(event:'template',value:MetricTemplateEntity):void}>()
 const {t,locale}=useI18n({useScope:'local',messages:{zh:{...metricMessages.zh,...overviewMessages.zh,...runtimeMessages.zh},en:{...metricMessages.en,...overviewMessages.en,...runtimeMessages.en},ja:{...metricMessages.ja,...overviewMessages.ja,...runtimeMessages.ja}}})
 const {current,issues,ranking,records,search,rankBy,recordGroup,retained,names,refresh,loadRanking,loadRecords,cancelRecords,retryBlock,loading,unavailable}=useMetricOverview(toRef(props,'dimensions'),toRef(props,'scopeKey'),toRef(props,'query'))
 const windows=['1h','24h','7d','31d'] as const,issueStates=['failed','waiting','expired'],recordGroups=['objectType','template','output','valueType']
@@ -115,8 +115,8 @@ function selectRecordWindow(value:string){
   else patch({window:value as HistoryWindow})
 }
 function locateFailure(row:FailureRow,label?:RuntimeLabel){failureSelection.value=undefined;openTarget(row,label?{[row.ruleId]:label}:undefined)}
-function openTarget(row:RuntimeIssue|RuntimeRow,labels?:Record<string,RuntimeLabel>){if(!row.objectType || !row.objectId)return;const owner={ownerType:row.objectType,ownerId:row.objectId},label=labels?.[row.ruleId||''];if(label?.outputId)emit('open',owner,{configId:label.configId,outputId:label.outputId});else emit('object',owner)}
-function openConfiguration(item:OverviewItem){const owner={ownerType:item.configuration.ownerType,ownerId:item.configuration.ownerId};if(item.outputs[0])emit('open',owner,{configId:item.configuration.id,outputId:item.outputs[0].metricId});else emit('object',owner)}
+function openTarget(row:RuntimeIssue|RuntimeRow|FailureRow,labels?:Record<string,RuntimeLabel>){if(!row.objectType || !row.objectId)return;const owner={ownerType:row.objectType,ownerId:row.objectId},label=labels?.[row.ruleId||''];if(label?.outputId)emit('open',owner,{configId:label.configId,outputId:label.outputId});else emit('object',owner)}
+function openConfiguration(item:OverviewItem){if(item.configuration.scope==='type'){emit('configuration',item);return}const owner={ownerType:item.configuration.ownerType,ownerId:item.configuration.ownerId};if(item.outputs[0])emit('open',owner,{configId:item.configuration.id,outputId:item.outputs[0].metricId});else emit('object',owner)}
 function recordName(row:RecordRow){return recordLabel(row,typeLabels.value,locale.value)}
 function recordWidth(value:string){const max=records.value.data?.groups.reduce((current,row)=>BigInt(row.records)>current?BigInt(row.records):current,0n) || 0n;return max?`${BigInt(value)*10000n/max/100n}%`:'0%'}
 </script>

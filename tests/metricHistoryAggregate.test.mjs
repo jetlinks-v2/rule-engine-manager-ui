@@ -1,11 +1,56 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {effectScope,ref} from 'vue'
+import {effectScope,ref,reactive,h} from 'vue'
 import {resolve} from 'node:path'
-import {createMetricLoader,flush,sourceRoot} from './helpers/metricRuntime.mjs'
+import {createMetricLoader,createMetricRenderer,passthrough,walk,flush,sourceRoot} from './helpers/metricRuntime.mjs'
 const load=createMetricLoader({[resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:{}}})
 const {useMetricHistoryAggregate}=load('components/Metric/history/useMetricHistoryAggregate.ts')
 const result={operations:[{id:'avg',name:'平均值',icon:'BarChartOutlined'}],operation:'avg',interval:1000,buckets:[{from:1000,to:2000,value:2},{from:2000,to:3000,value:null},{from:3000,to:4000}]}
+
+test('详情自动展示完整明细，密集记录切换整段汇总；用户明细选择不被范围刷新覆盖',async()=>{
+  const calls=[]
+  const loader=createMetricLoader({
+    [resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:{aggregateHistory:async(_id,query)=>{
+      calls.push(query);return {...result,operation:query.operation,operations:[{id:query.operation,name:query.operation}],buckets:[]}
+    }}},
+    '@vueuse/core':{useElementSize:()=>({width:ref(736),height:ref(400)})},
+    'vue-i18n':{useI18n:()=>({locale:ref('zh'),t:key=>key})},
+    [resolve(sourceRoot,'components/Metric/MetricTrend.vue')]:{__esModule:true,default:passthrough('trend')},
+    [resolve(sourceRoot,'components/Metric/history/MetricStateMatrix.vue')]:{__esModule:true,default:passthrough('matrix')},
+    [resolve(sourceRoot,'components/Metric/history/MetricChartTools.vue')]:{__esModule:true,default:passthrough('tools')},
+  })
+  const View=loader('components/Metric/history/MetricHistoryView.vue').default
+  for (const [output,operation] of [[{metricId:'v',valueType:'double'},'last'],[{metricId:'v',valueType:'boolean'},'distribution'],
+    [{metricId:'v',valueType:'double',aggregatable:false},undefined]]) {
+    calls.length=0
+    const props=reactive({reference:{configId:'C',outputId:'v'},output,bounds:[1000,3601000],queryKey:'hour',recordCount:0,loading:false})
+    const {renderer,root}=createMetricRenderer(),app=renderer.createApp({setup:()=>()=>h(View,props)})
+    for(const name of ['a-select','a-select-option','a-skeleton','a-alert','a-button','a-tooltip','AIcon'])app.component(name,passthrough(name))
+    app.mount(root)
+    try {
+      await flush()
+      if (operation==='last') {
+        assert.equal(calls.length,0,'适量记录直接显示完整明细')
+        props.loading=true;props.recordCount=10001;await flush();assert.equal(calls.length,0,'等待明细流完成')
+        props.loading=false;await flush()
+      }
+      assert.equal(calls[0]?.operation,operation)
+      if (!operation) {assert.equal(calls.length,0);continue}
+      assert.equal(calls[0].from,1000);assert.equal(calls[0].to,3601000)
+      assert.ok(Math.ceil(3600000/calls[0].interval)<=256)
+      walk(root,node=>node.type==='a-select')[0].props.onChange('');await flush()
+      props.queryKey='day';props.bounds=[1000,86401000];await flush()
+      assert.equal(calls.length,1,'用户选择明细后不自动切回汇总')
+      if (operation==='last') {
+        walk(root,node=>node.type==='a-select')[0].props.onChange('auto');await flush()
+        assert.equal(calls.at(-1).operation,'last')
+        props.recordCount=10;await flush()
+        assert.equal(walk(root,node=>node.type==='a-select')[0].props.value,'auto')
+        assert.equal(calls.length,2,'较小范围恢复明细，不继续聚合查询')
+      }
+    }finally{app.unmount()}
+  }
+})
 
 test('汇总按需读取完整范围，空桶保留缺口且不产生执行身份，刷新取消前次查询',async()=>{
   const scope=effectScope(),reference=ref({configId:'C',outputId:'O',targetType:'device',targetId:'D'}),bounds=ref([1000,10000]),available=ref(true),calls=[]

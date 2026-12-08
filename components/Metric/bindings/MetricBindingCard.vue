@@ -3,7 +3,7 @@
     <template #actions><MetricStar :featured="metricFeatured(card.config)" /><a-dropdown v-if="removable.length || inherited.length" :trigger="['click']"><a-button type="text" size="small" :disabled="busy" :aria-label="t('actions')"><AIcon type="MoreOutlined" /></a-button><template #overlay><a-menu><MetricBindingActions :links="[...removable,...inherited]" :context="context" :busy="busy" @remove="$emit('remove',$event)" @manage-location="$emit('manageLocation',$event)" /></a-menu></template></a-dropdown></template>
     <button type="button" class="binding-card__body" :disabled="card.failed || card.unavailable || !card.output" @click="card.links[0].reference && $emit('inspect',card.links[0].reference)">
       <span v-if="card.failed || card.unavailable" class="binding-card__unavailable">—<small>{{ t(card.unavailable ? 'unavailable' : 'failed') }}</small></span>
-      <MetricCardContent v-else-if="card.config && card.template && card.output" :context="sourceContext" :configuration="card.config" :template="card.template" :output="card.output" :value="card.value" :runtime="card.runtime" :history="history" />
+      <MetricCardContent v-else-if="card.config && card.template && card.output" :context="sourceContext" :configuration="card.config" :template="card.template" :output="card.output" :value="card.value" :result-facts="card.resultFacts" :runtime="card.runtime" :history="history" />
       <a-skeleton v-else active :title="false" :paragraph="{rows:3}" />
       <span v-if="!card.unavailable && !card.failed" class="binding-card__source">{{ t('from',{name:card.source || t('sourceObject')}) }}<AIcon type="RightOutlined" /></span>
     </button>

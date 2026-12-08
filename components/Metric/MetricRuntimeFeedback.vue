@@ -6,6 +6,7 @@
       <small v-if="runtime?.replicas != null && !compact" class="metric-runtime__replicas"><AIcon type="CopyOutlined" />{{ t(runtime.complete === false ? 'runtimeReplicasKnown' : 'runtimeReplicas', { count: runtime.replicas }) }}</small>
       <small v-if="hasValue && runtime?.state !== 'loaded'">{{ t('lastResult') }}</small>
     </div>
+    <small v-if="issue" role="status">{{ t(issue) }}</small>
     <dl v-if="runtime && !compact" class="metric-runtime__facts">
       <div v-if="runtime.lastCalculationTime != null"><dt>{{ t('runtimeLastCalculation') }}</dt><dd><time>{{ time(runtime.lastCalculationTime) }}</time></dd></div>
       <div v-if="runtime.lastCalculationFailureTime != null"><dt>{{ t('runtimeLastCalculationFailure') }}</dt><dd><time>{{ time(runtime.lastCalculationFailureTime) }}</time></dd></div>
@@ -21,6 +22,13 @@ import type { MetricRuntime } from './types'
 import { metricDateText as time } from './time'
 const props = defineProps<{ runtime?: MetricRuntime; disabled?: boolean; compact?: boolean; hasValue?: boolean }>()
 const { t } = useI18n({ useScope: 'local', messages: metricMessages })
+const issue = computed(() => ({
+  'error.metric_statistics_incompatible':'runtimeSourceIncompatible',
+  'error.metric_source_access_denied':'runtimeSourceDenied',
+  'error.metric_source_context_unavailable':'runtimeSourceFailed',
+  'error.metric_config_load_failed':'runtimeLoadFailed',
+  'error.metric_config_execution_failed':'runtimeExecutionFailed',
+} as Record<string,string>)[props.runtime?.errorCode || ''])
 // 就绪和执行事实独立于结果质量；未执行过不显示为计算成功。
 const stateKey = computed(() => props.runtime ? { pending: 'runtimePending', loaded: 'runtimeLoaded', failed: 'runtimeFailed', degraded: 'runtimeDegraded', unknown: 'runtimeUnknown' }[props.runtime.state] : 'runtimeUnknown')
 const stateIcon = computed(() => ({ loaded:'CheckCircleOutlined',pending:'ClockCircleOutlined',failed:'CloseCircleOutlined',degraded:'ExclamationCircleOutlined',unknown:'QuestionCircleOutlined' }[props.runtime?.state || 'unknown']))

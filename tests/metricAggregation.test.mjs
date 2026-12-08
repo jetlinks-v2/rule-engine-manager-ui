@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createMetricLoader, createMetricRenderer, walk, flush, sourceRoot, passthrough, textContent } from './helpers/metricRuntime.mjs'
 
-const load = createMetricLoader({ 'vue-i18n':{useI18n:()=>({t:key=>key,locale:ref('en')})},[resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:{}} })
+const load = createMetricLoader({ 'vue-i18n':{useI18n:()=>({t:key=>key,locale:ref('en')})},
+  '@jetlinks-web-core/components':{AutoFitText:defineComponent({props:['text'],setup:props=>()=>h('span',props.text)})},
+  [resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:{}} })
 const { aggregationOptions } = load('components/Metric/template/aggregationPresentation.ts')
 const { calculationKind } = load('components/Metric/template/window.ts')
 const { graphNodeSummary } = load('components/Metric/template/graphPresentation.ts')

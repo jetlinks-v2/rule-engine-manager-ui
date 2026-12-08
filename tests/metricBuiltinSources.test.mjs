@@ -7,13 +7,14 @@ const flush=async()=>{await new Promise(resolve=>setImmediate(resolve));await ne
 
 const { useMetricSourcePicker } = await loadMetricTestModule('../components/Metric/source-picker/useMetricSourcePicker.ts', {
   '../../../api/metricBusinessSources': 'export const loadMetricObjectTypes=async()=>[];export const queryMetricBusinessObjects=async()=>({data:[],total:0});',
-  '../../../../api/metricBusinessSources': 'export const loadObjectSourceCapabilities=async()=>[];export const loadObjectSourceMetadata=async()=>({});',
+  '../../../../api/metricBusinessSources': 'export const loadObjectSourceCapabilities=async()=>[];export const loadTypeSourceCapabilities=async()=>[];export const loadObjectSourceMetadata=async()=>({});',
   '../../../../api/metricSources': 'export const describeMetricProvider=async()=>({schema:{},capabilities:[]});',
   '../../../api/metricSources': `export const queryMetricDevices=()=>{throw new Error('must not enumerate devices')};
     export const loadMetricDevice=(...args)=>globalThis.__metricBuiltinDevice(...args);
     export const loadMetricObjectSources=async(type,id)=>type==='device' && globalThis.__metricBuiltinDevice ? loadMetricDevice(id) : ({properties:[],events:[]});
+    export const loadMetricTypeSources=async()=>{throw new Error('object builtin must not query type sources')};
     export const loadMetricProduct=async()=>[];export const loadMetricProductSources=async()=>({properties:[],events:[]});
-    export const loadMetricProductName=async id=>id;
+    export const loadMetricProductName=async id=>id; export const loadMetricSourceObjectName=async(type,id)=>id; export const loadMetricStatisticsCapabilities=async()=>[];
     export const loadMetricBuiltins=(...args)=>globalThis.__metricBuiltinApi(...args);
     export const loadMetricInheritedOutputs=async()=>[];
     export const queryMetricProducts=async()=>({data:[],total:0});`,

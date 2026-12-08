@@ -1,5 +1,6 @@
 export const bindingMessages={
   ja:{
+    noMatchingMetrics:'一致する指標がありません',
     linkedSources:'関連付けた参照元',actions:'指標の操作',removeNamed:'関連付けを解除：{name}',
     title:'既存の指標',add:'既存の指標を追加',hint:'元の計算結果を使用します。計算を変更するには元の指標を開いてください。',
     pending:'結果を更新中',remove:'ここから削除',removeConfirm:'ここから削除しますか？元の指標とデータは保持されます。',
@@ -10,6 +11,7 @@ export const bindingMessages={
     sourceObject:'参照元の対象',childObject:'下位の対象',unavailable:'この指標は利用できません',openLocation:'追加した場所を表示',
   },
   zh:{
+    noMatchingMetrics:'没有匹配的指标',
     linkedSources:'关联来源',actions:'指标操作',
     removeNamed:'解除关联：{name}',
     title:'已有指标',add:'添加已有指标',hint:'使用原来的计算结果。修改计算请前往原指标。',
@@ -21,6 +23,7 @@ export const bindingMessages={
     sourceObject:'来源对象',childObject:'下级对象',unavailable:'此指标暂不可访问',openLocation:'查看添加位置',
   },
   en:{
+    noMatchingMetrics:'No matching metrics',
     linkedSources:'Linked sources',actions:'Metric actions',
     removeNamed:'Unlink: {name}',
     title:'Existing metrics',add:'Add an existing metric',hint:'Uses the original results. Open the source metric to change its calculation.',

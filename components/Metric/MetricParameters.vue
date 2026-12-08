@@ -1,7 +1,7 @@
 <template>
   <div class="metric-parameters">
     <MetricParameterBlock v-for="parameter in editable" :key="parameter.id" :parameter="parameter" :value-label="t('parameterCurrentValue')" :disabled="disabled" :expanded="expandedId === parameter.id" @toggle="expandedId = expandedId === parameter.id ? null : parameter.id"
-      :value="values[parameter.id] ?? defaults[parameter.id] ?? parameter.expands?.defaultValue" @change="change(parameter.id, $event)">
+      :value="effectiveParameterValue(parameter,values,defaults)" @change="change(parameter.id, $event)">
       <template #state><span>{{ t(overridden(parameter.id) ? 'parameterOverridden' : 'parameterFollowing') }}</span></template>
       <div v-if="overridden(parameter.id)" class="metric-parameters__reset"><a-button type="text" size="small" :disabled="disabled" @click="reset(parameter.id)"><AIcon type="UndoOutlined" />{{ t('parameterRestoreDefault') }}</a-button></div>
     </MetricParameterBlock>
@@ -12,6 +12,7 @@
 import { useI18n } from 'vue-i18n'
 import { computed, ref, watch } from 'vue'
 import MetricParameterBlock from './MetricParameterBlock.vue'
+import { effectiveParameterValue } from './parameterPresentation'
 import { metricMessages } from './messages'
 import type { MetricParameter } from './types'
 const props = defineProps<{ definitions: MetricParameter[]; values: Record<string, unknown>; defaults: Record<string, unknown>; disabled?:boolean }>()
@@ -20,7 +21,7 @@ const { t } = useI18n({ useScope: 'local', messages: metricMessages })
 const editable = computed(() => props.definitions.filter(item => item.expands?.editable === true))
 const expandedId = ref<string | null>()
 watch(() => editable.value.map(item => item.id), ids => { if (expandedId.value === undefined || expandedId.value !== null && !ids.includes(expandedId.value)) expandedId.value = ids[0] }, { immediate:true })
-const overridden = (id:string) => Object.hasOwn(props.values, id) && props.values[id] != null
+const overridden = (id:string) => props.values[id] !== undefined
 function change(id:string, value:unknown) { if (!props.disabled) emit('change', id, value) }
 function reset(id:string) { if (!props.disabled) emit('reset', id) }
 </script>

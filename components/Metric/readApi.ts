@@ -1,6 +1,7 @@
 import { request, type Request } from '@jetlinks-web/core'
 import { subscribeSocketTopic } from '@jetlinks-web-core/utils/websocket-subscriptions'
 import { createRuntimeNdJson } from '@jetlinks-web-core/utils/ndjson'
+import { postRuntimeNdJson } from '@jetlinks-web-core/utils/ndjson-precision'
 import { parseJsonResponseWithPrecision } from '@jetlinks-web-core/utils/json'
 import { map } from 'rxjs'
 import { createMetricResultStreams, type MetricWatchFrame } from './resultStreams'
@@ -11,7 +12,7 @@ const options = { hiddenError: true, transformResponse: [parseJsonResponseWithPr
 const http: Pick<Request, 'get' | 'post' | 'put' | 'remove'> = request
 const id = encodeURIComponent
 export const metricNdjsonWatchResults = createMetricResultStreams((targets, next, error) => {
-  const subscription = createRuntimeNdJson().post('/metric/configs/_watch', { targets }).pipe(map((value: unknown) => {
+  const subscription = postRuntimeNdJson('/metric/configs/_watch', { targets }).pipe(map((value: unknown) => {
     const envelope = value as { result?: MetricWatchFrame; success?: boolean; status?: number; message?: string }
     if (envelope.success === false || envelope.status && envelope.status >= 400) throw new Error(envelope.message || String(envelope.status))
     return envelope.result || value as MetricWatchFrame
@@ -29,10 +30,12 @@ export interface MetricObjectType {
   metricSource?:{root:boolean;icon?:string}
   expands?:{metricSource?:MetricObjectType['metricSource'];[key:string]:unknown}
 }
-export const loadMetricObjectTypes = async ():Promise<MetricObjectType[]> => {
-  const types = result(await http.get<MetricObjectType[]>('/metric/configs/sources/types', undefined, options))
+const loadTypes = async (path:string):Promise<MetricObjectType[]> => {
+  const types = result(await http.get<MetricObjectType[]>(path, undefined, options))
   return types.map(type => type.metricSource || !type.expands?.metricSource ? type : {...type,metricSource:type.expands.metricSource})
 }
+export const loadMetricObjectTypes = () => loadTypes('/metric/configs/sources/types')
+export const loadMetricSubjectTypes = () => loadTypes('/metric/configs/subjects/types')
 
 export const metricApi: MetricReadApi = {
   objectBindings: async (type, objectId, cursor, includeDescendants) => result(await http.get<import('./types').MetricObjectBindingPage>(`/metric/bindings/${id(type)}/${id(objectId)}`, {cursor,includeDescendants}, options)),
@@ -43,6 +46,11 @@ export const metricApi: MetricReadApi = {
   collectionOverview: async query => result(await http.post<import('./collection/types').MetricScopeOverview>('/metric/configs/_collection/overview', query, options)),
   collection: async query => result(await http.post<import('./collection/types').MetricCollectionResult>('/metric/configs/_collection', query, options)),
   builtinSources: async (type, objectId) => result(await http.get<MetricBuiltinItem[]>(`/metric/configs/sources/builtin/${id(type)}/${id(objectId)}`, undefined, options)),
+  statisticsCapabilities: async (type, objectId, source) => {
+    const path = `/metric/configs/sources/objects/${id(type)}/${id(objectId)}/statistics`
+    return result(await (source ? http.post<import('./types').MetricStatisticsCapability[]>(path,source,options)
+      : http.get<import('./types').MetricStatisticsCapability[]>(path,undefined,options)))
+  },
   describeSource: async source => result(await http.post<import('./types').MetricProviderSourceDescription>('/metric/configs/sources/_describe', source, options)),
   readSource: async source => result(await http.post<MetricValue | undefined>('/metric/configs/sources/_read', source, options)),
   templateCategories: async () => {
@@ -58,6 +66,8 @@ export const metricApi: MetricReadApi = {
   configTemplate: async (configId, target) => result(await http.get<MetricTemplate>(`/metric/configs/${id(configId)}/template`, target, options)),
   latest: async (configIds, target) => result(await http.post<MetricLatest[]>('/metric/configs/_latest', { configIds, ...target }, options)),
   watchResults: (configId, query, next, error) => {
+    // 完整历史沿 HTTP 流的背压读取，分页概览继续使用轻量逻辑订阅。
+    if (query.query?.paging === false || query.intervalQuery?.paging === false) return metricNdjsonWatchResults(configId, query, next, error)
     const subscription = subscribeSocketTopic<MetricResultFrame>(`metric-watch-${crypto.randomUUID()}`,
       '/metric/configs/results', { configId, query, includeHistory: true })
       .subscribe({ next, error, complete: () => error(new Error('Metric stream closed')) })

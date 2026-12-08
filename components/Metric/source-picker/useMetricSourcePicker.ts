@@ -4,20 +4,25 @@ import { metricOutputName } from '../presentation'
 import { metricOutputHasCompleteHistory } from '../outputStorage'
 import { resolveMetricResultType } from '../template/resultTypes'
 import { metricSourceFields, metricSourceMatchesInput, metricSourceSemantics } from '../sourceSchema'
-import { queryMetricDevices, queryMetricProducts, loadMetricObjectSources, loadMetricBuiltins, type MetricOutputSource } from '../../../api/metricSources'
+import { queryMetricDevices, queryMetricProducts, loadMetricObjectSources, loadMetricTypeSources, loadMetricBuiltins, type MetricOutputSource } from '../../../api/metricSources'
 import { loadMetricObjectTypes, queryMetricBusinessObjects, type SourceObjectType } from '../../../api/metricBusinessSources'
 import type { MetricInputMapping, MetricSourcePicker, MetricSourceSelection } from '../types'
 import type { MetricDeviceOption, MetricPropertyOption } from './metricSources'
 import { useMetricOutputSources } from './useMetricOutputSources'
 import { useMetricMemberStatistics } from './useMetricMemberStatistics'
 import { useBusinessSources } from './sources/useBusinessSources'
+import { metricHostMessages } from './messages'
 import { mappingSourceKind, propertyMethod, sourceItems, sourceGroups, type SourceItem, type SourceMethod } from './sources/catalog'
 
 /** 一个宿主只有一个选择生命周期；对象、目录、参数与迟到响应在同一代内归属。 */
 export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const request = shallowRef<Parameters<MetricSourcePicker>[0]>()
   const objectType = ref('device'), objectId = ref(''), objectName = ref('')
-  const object = computed(()=>({type:objectType.value,id:objectId.value,name:objectName.value || objectId.value}))
+  const object = computed(()=>{
+    const messages = metricHostMessages[locale.value as keyof typeof metricHostMessages] || metricHostMessages.en
+    return {type:objectType.value,id:objectId.value,name:currentMember.value
+      ? messages[targetType.value === 'device' ? 'currentDevice' : 'currentObject'] : objectName.value || objectId.value}
+  })
   const objectTypes = ref<SourceObjectType[]>([]), devices = ref<MetricDeviceOption[]>([])
   const properties = ref<MetricPropertyOption[]>([]), events = ref<MetricPropertyOption[]>([])
   const builtins = ref<Awaited<ReturnType<typeof loadMetricBuiltins>>>([])
@@ -34,9 +39,9 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   let queryVersion = 0, propertyVersion = 0, builtinVersion = 0, objectTypesVersion = 0, restore = true
   let resolveSelection:((selection?:MetricSourceSelection)=>void) | undefined
   let lastDeclaration:{session:string;type:string;id:string;name:string} | undefined
-  const open = computed(()=>!!request.value), inherited = computed(()=>request.value?.purpose !== 'reference' && request.value?.context.scope === 'children')
+  const open = computed(()=>!!request.value), inherited = computed(()=>request.value?.purpose !== 'reference' && ['children','type'].includes(request.value?.context.scope || ''))
   const currentMember = computed(()=>objectType.value === 'member')
-  const canChangeObject = computed(()=>!!request.value)
+  const canChangeObject = computed(()=>!!request.value && request.value.context.scope !== 'type')
   const targetType = computed(()=>request.value?.context.targetType || request.value?.context.ownerType || objectType.value)
   const historyInput = computed(()=>request.value?.purpose !== 'declaration' && !!request.value?.input.source?.lookback)
   const deviceId = computed(()=>objectType.value === 'device' ? objectId.value : '')
@@ -44,7 +49,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const ownerBuiltin = computed(()=>category.value === 'builtin' && hasOwnerBuiltins.value)
   const suggestedSources = computed(()=>request.value?.hint?.sources || [])
   const error = computed(()=>queryError.value || propertyError.value)
-  const businessObject = computed(()=>currentMember.value && request.value ? {type:request.value.context.ownerType,id:request.value.context.ownerId,name:object.value.name} : object.value)
+  const businessObject = computed(()=>currentMember.value && request.value ? {type:request.value.context.ownerType,id:request.value.context.scope === 'type' ? '' : request.value.context.ownerId,name:object.value.name} : object.value)
   const queriesVisible = computed(()=>request.value?.purpose !== 'reference' && (showAllSources.value || !suggestedSources.value.length || suggestedSources.value.some(kind=>['businessQuery','businessEvent'].includes(kind)) || ['businessQuery','businessEvent'].includes(category.value)))
   const business = useBusinessSources(request,businessObject,queriesVisible)
   const metricSources = useMetricOutputSources(request,deviceId,computed(()=>open.value && !choosingObject.value && metricsExpanded.value),object)
@@ -77,7 +82,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const fieldOptions = computed(()=>metricSourceFields(method.value?.valueType).filter(field=>request.value?.purpose === 'declaration' || !!request.value && metricSourceMatchesInput(request.value.input,field)))
   const selectedField = computed(()=>fieldOptions.value.find(field=>JSON.stringify(field.path) === JSON.stringify(valuePath.value)))
   const selectedProperty = computed(()=>properties.value.find(item=>item.id === propertyId.value && (category.value === 'property' ? !item.platform : category.value === 'builtin' && item.platform)))
-  const propertyAllowed = computed(()=>objectType.value === 'device' || currentMember.value || objectType.value === 'product' && request.value?.purpose === 'declaration')
+  const propertyAllowed = computed(()=>!!objectId.value || currentMember.value)
   const canConfirm = computed(()=>{
     if (!request.value || choosingObject.value || statistics.active.value || category.value === 'unsupported') return false
     if (!method.value || method.value.kind !== category.value || method.value.id !== propertyId.value) return false
@@ -159,9 +164,9 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     propertyId.value = mapping?.id || ''
     category.value = mappingSourceKind(mapping)
     if (!mapping && suggestedSources.value.length) category.value = (['property','event','builtin','metric','businessEvent','businessQuery'] as const).find(item=>suggestedSources.value.includes(item)) || 'property'
-    choosingObject.value = !objectId.value
+    choosingObject.value = !objectId.value && !currentMember.value
     const pending = new Promise<MetricSourceSelection | undefined>(resolve=>{resolveSelection=resolve})
-    if (objectId.value) void loadObject(); else changeObject()
+    if (objectId.value || currentMember.value) void loadObject(); else changeObject()
     if (objectId.value && canChangeObject.value) void loadObjectTypes()
     if (mapping?.statistics) statistics.open(mapping)
     return pending
@@ -176,11 +181,13 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   async function loadObject() {
     const token = ++propertyVersion; properties.value = []; events.value = []; propertyError.value = false
     if (request.value?.purpose === 'reference') { propertyLoading.value = false; return }
-    propertyLoading.value = !!objectId.value
+    propertyLoading.value = !!objectId.value || currentMember.value
     void loadBuiltins()
     if (!propertyLoading.value) return
     try {
-      const result = await loadMetricObjectSources(currentMember.value ? request.value!.context.ownerType : objectType.value,objectId.value)
+      const result = currentMember.value && request.value?.context.scope === 'type'
+        ? await loadMetricTypeSources(targetType.value)
+        : await loadMetricObjectSources(currentMember.value ? request.value!.context.ownerType : objectType.value,objectId.value)
       if (token !== propertyVersion) return
       properties.value = result.properties; events.value = result.events || []
     } catch { if (token === propertyVersion) propertyError.value = true }
@@ -270,10 +277,10 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
       const item = events.value.find(item=>item.id === propertyId.value)!
       const original = request.value?.mapping
       const source = original && sameObject(original) && mappingSourceKind(original) === 'event' && original.id === item.id ? original.providerSource : undefined
-      finish({mapping:{kind:'provider',thingType:'device',...(objectType.value === 'device' ? {thingId:objectId.value} : {}),id:item.id,providerSource:{...source,provider:source?.provider || 'device-events',sourceType:'event',configuration:{...source?.configuration,...(objectType.value !== 'device' ? {templateId:objectId.value} : {})}}},label:`${object.value.name} / ${item.name}`,declaration:{id:item.id,name:item.name,valueType:item.valueType,semantics:metricSourceSemantics(item.expands)}}); return
+      finish({mapping:{kind:'provider',thingType:currentMember.value ? targetType.value : objectType.value,...(!currentMember.value ? {thingId:objectId.value} : {}),id:item.id,providerSource:{...source,provider:source?.provider || 'device-events',sourceType:'event',configuration:{...source?.configuration,...(currentMember.value && request.value?.context.scope === 'children' ? {templateId:objectId.value} : {})}}},label:`${object.value.name} / ${item.name}`,declaration:{id:item.id,name:item.name,valueType:item.valueType,semantics:metricSourceSemantics(item.expands)}}); return
     }
     const item = selectedProperty.value
-    if (item) { finish({mapping:{kind:'property',thingType:'device',...(objectType.value === 'device' ? {thingId:objectId.value} : {}),id:item.id},label:`${object.value.name} / ${item.name}`,declaration:{id:item.id,name:item.name,unit:item.unit,valueType:item.valueType,semantics:metricSourceSemantics(item.expands)}}); return }
+    if (item) { finish({mapping:{kind:'property',thingType:currentMember.value ? targetType.value : objectType.value,...(!currentMember.value ? {thingId:objectId.value} : {}),id:item.id},label:`${object.value.name} / ${item.name}`,declaration:{id:item.id,name:item.name,unit:item.unit,valueType:item.valueType,semantics:metricSourceSemantics(item.expands)}}); return }
     const builtin = builtins.value.find(item=>item.id === propertyId.value)!
     finish({mapping:{kind:'builtin',thingType:objectType.value,thingId:objectId.value,id:builtin.id,includeChildren:!!builtin.supportsChildren && includeChildren.value},label:`${object.value.name} / ${builtin.name}`,declaration:{id:builtin.id,name:builtin.name,unit:builtin.unit,valueType:{type:builtin.valueType || 'long'}}})
   }

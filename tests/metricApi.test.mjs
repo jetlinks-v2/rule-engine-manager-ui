@@ -16,14 +16,23 @@ const wsClient = { getWebSocket: (id, topic, parameter) => ({ subscribe: observe
   return { unsubscribe: () => { stream.stopped = true } }
 } }) }
 const sampled = []
-const createRuntimeNdJson = () => ({ post:(path, body) => new Observable(observer => {
-  const stream = { path, body, observer, stopped:false }; sampled.push(stream)
+const createRuntimeNdJson = (_onRequest,options) => ({ post:(path, body) => new Observable(observer => {
+  const stream = { path, body:typeof body==='string' ? JSON.parse(body) : body, options, observer, stopped:false }; sampled.push(stream)
   return () => { stream.stopped = true }
 }) })
 const load = createMetricLoader({ '@jetlinks-web/core': { request, wsClient }, [resolve(sourceRoot,'utils/json/index.ts')]:precision,
   [resolve(sourceRoot, 'utils/ndjson.ts')]: { createRuntimeNdJson } })
-const { metricApi, loadMetricObjectTypes, metricNdjsonWatchResults } = load('components/Metric/api.ts')
+const { metricApi, loadMetricObjectTypes, loadMetricSubjectTypes, metricNdjsonWatchResults } = load('components/Metric/api.ts')
 const { dispatchSocketSubscriptionError } = load('utils/websocket-subscriptions.ts')
+
+test('成员能力发现不发送空配置，选中输出才传公开引用',async()=>{
+  calls.length=0; status=200; payload=[]
+  await metricApi.statisticsCapabilities('fleet','root/one')
+  assert.deepEqual(calls.at(-1),['get','/metric/configs/sources/objects/fleet/root%2Fone/statistics',undefined,httpOptions])
+  const source={configId:'public',metricId:'reading'}
+  await metricApi.statisticsCapabilities('fleet','root/one',source)
+  assert.deepEqual(calls.at(-1),['post','/metric/configs/sources/objects/fleet/root%2Fone/statistics',source,httpOptions])
+})
 
 test('保留批量NDJSON请求消费同样的历史和实时帧，取消会释放传输',async()=>{
   const received=[],errors=[]
@@ -52,6 +61,20 @@ test('对象类型读取保留原expands内声明的指标根来源，不修改�
   const types=await loadMetricObjectTypes()
   assert.deepEqual(types[0].metricSource,{root:true,icon:'DatabaseOutlined'})
   assert.equal(payload[0].metricSource,undefined)
+})
+
+test('工作区主体目录与输入来源分开，空目录和故障不回退为全部类型',async()=>{
+  payload=[{id:'machine',name:'生产单元',expands:{metricSource:{icon:'DatabaseOutlined'}}}];status=200
+  const subjects=await loadMetricSubjectTypes()
+  assert.equal(subjects[0].name,'生产单元')
+  assert.deepEqual(subjects[0].metricSource,{icon:'DatabaseOutlined'})
+  assert.equal(payload[0].metricSource,undefined)
+  assert.deepEqual(calls.at(-1),['get','/metric/configs/subjects/types',undefined,httpOptions])
+  payload=[];assert.deepEqual(await loadMetricSubjectTypes(),[])
+  status=503;await assert.rejects(loadMetricSubjectTypes(),/Denied/)
+  assert.equal(calls.at(-1)[1],'/metric/configs/subjects/types')
+  status=200;payload=[{id:'alarmOccurrence',name:'告警发生'}]
+  assert.deepEqual(await loadMetricObjectTypes(),payload,'主体收敛不移除实际数据来源')
 })
 
 test('default template references do not depend on a backend discovery request',async()=>{
@@ -160,6 +183,21 @@ test('模板分类读取平台字典当前文案和顺序，业务失败不伪�
   status = 403
   await assert.rejects(metricApi.templateCategories(), /Denied/)
   status = 200; payload = []
+})
+
+test('完整历史自动复用NDJSON流，10001条历史不经过WebSocket缓冲且取消释放请求',async()=>{
+  const before=streams.length,received=[]
+  const query={outputs:['value'],query:{paging:false,terms:[{column:'timestamp',termType:'between',value:[0,86400000]}]},interval:1000}
+  const stop=metricApi.watchResults('full-day',query,frame=>received.push(frame),error=>assert.fail(error.message))
+  await new Promise(resolve=>queueMicrotask(resolve))
+  const stream=sampled.at(-1),subscriptionId=stream.body.targets[0].subscriptionId
+  assert.equal(stream.path,'/metric/configs/_watch');assert.deepEqual(stream.body.targets[0].query,query)
+  assert.equal(streams.length,before)
+  assert.equal(stream.options.deserializer('{"value":9007199254740993}').value,'9007199254740993')
+  for(let i=0;i<10001;i++)stream.observer.next({subscriptionId,frame:{kind:'history',value:{value:i}}})
+  stream.observer.next({subscriptionId,frame:{kind:'ready'}})
+  assert.equal(received.length,10002);assert.equal(received.at(-1).kind,'ready')
+  stop();await new Promise(resolve=>queueMicrotask(resolve));assert.equal(stream.stopped,true)
 })
 
 test('可见指标直接增删WebSocket逻辑订阅，其他指标不重建且不发起NDJSON',()=>{

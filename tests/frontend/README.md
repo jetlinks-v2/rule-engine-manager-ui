@@ -56,3 +56,7 @@ node modules/rule-engine-manager-ui/tests/frontend/baseline.mjs
 - 宿主优先复用当前 core Vite 的预打包依赖缓存以减少启动耗时。当前环境已验证有缓存路径；无缓存回退路径尚未单独冷启动验证。
 
 调试时可设 `SCENE_WATCH=1`；只监视 `cases.mjs`，修改生产源码、宿主或 fixtures 后必须重启。正式结果使用不带 watch 的一次性运行。
+
+## 指标批量配置验证入口
+
+在模块目录执行 `node tests/frontend/metric-batch-server.mjs`，打开输出的本地地址。该入口使用真实批量工作区、单项编辑器、来源选择及平台样式，HTTP 边界提供三个冷库对象和一个温度模板。第二个对象的首次保存会失败，可验证部分成功、单行修正与原 slot 重试。`GET /__api/fixture/results` 返回实际请求与保存内容，所有写入仅保存在该服务内存中；重启服务后清空。

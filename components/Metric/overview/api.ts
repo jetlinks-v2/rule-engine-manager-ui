@@ -25,6 +25,7 @@ export type RecordGroup = 'objectType' | 'template' | 'output' | 'valueType'
 export interface RecordRow {objectType:string;templateId?:string;templateVersion?:string;outputId?:string;valueType?:string;records:string;templateName?:string;outputName?:string;texts?:Record<string,Record<string,string>>}
 export interface RecordResult {readTime:number;from:number;to:number;retained:boolean;complete:boolean;total?:string|null;groups:RecordRow[]}
 export interface OverviewItem {
+  settings?:{id:string;name:string;value:unknown}[]
   configuration: MetricConfig & {id:string}
   templateName?: string
   texts: Record<string,Record<string,string>>

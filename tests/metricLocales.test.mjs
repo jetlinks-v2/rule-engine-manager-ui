@@ -14,6 +14,7 @@ const catalogs=[
   ['collection/messages.ts','collectionMessages'],
   ['source-picker/messages.ts','metricHostMessages'],
   ['bindings/messages.ts','bindingMessages'],
+  ['configuration/messages.ts','configurationMessages'],
   ['template/algorithmGuideMessages.ts','algorithmGuideMessages'],
   ['statisticPresentation.ts','statisticMessages'],
   ['template/windowPresentation.ts','windowMessages'],
@@ -34,7 +35,7 @@ for(const [file,name] of catalogs)test(`${file}: Japanese has all keys and prese
   }finally{i18n.dispose()}
 })
 
-test('inline metric locale combinations include Japanese',()=>{
+test('inline metric locale combinations include Japanese and have no duplicate keys',()=>{
   function visitFiles(directory){
     for(const entry of readdirSync(directory,{withFileTypes:true})){
       const file=resolve(directory,entry.name)
@@ -47,6 +48,11 @@ test('inline metric locale combinations include Japanese',()=>{
         if(ts.isObjectLiteralExpression(node)){
           const names=node.properties.filter(ts.isPropertyAssignment).map(item=>item.name.getText(tree))
           if(names.includes('zh')&&names.includes('en'))assert.ok(names.includes('ja'),file)
+          if(/(?:messages|ja)\.ts$/.test(file)){
+            const keys=node.properties.filter(ts.isPropertyAssignment).map(item=>item.name)
+              .filter(name=>ts.isIdentifier(name)||ts.isStringLiteral(name)).map(name=>name.text)
+            assert.equal(new Set(keys).size,keys.length,`${file}: duplicate locale key`)
+          }
         }
         ts.forEachChild(node,visit)
       }

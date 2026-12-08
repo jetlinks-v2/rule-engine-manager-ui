@@ -12,7 +12,7 @@ const Collection=defineComponent({props:['selection'],emits:['clearSelection'],s
 const Card=defineComponent({props:['groups','hideMembers'],emits:['members'],setup(props,{emit}){return()=>h('summary-card',{hideMembers:props.hideMembers,onClick:()=>emit('members')},props.groups[0].templateName)}})
 const load=createMetricLoader({
   'ant-design-vue':{Empty:{PRESENTED_IMAGE_SIMPLE:'simple'}},
-  'vue-i18n':{useI18n:()=>({t:(key,args)=>args ? `${key}:${JSON.stringify(args)}` : key,locale:ref('zh')})},
+  'vue-i18n':{useI18n:()=>({t:(key,args)=>args ? `${key}:${JSON.stringify(args)}` : key,locale:ref('zh'),mergeLocaleMessage(){}})},
   [resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:api},
   [resolve(sourceRoot,'components/Metric/MetricPanel.vue')]:{__esModule:true,default:Panel},
   [resolve(sourceRoot,'components/Metric/bindings/MetricObjectBindings.vue')]:{__esModule:true,default:defineComponent({setup:()=>()=>h('bindings')})},

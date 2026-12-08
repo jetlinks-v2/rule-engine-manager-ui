@@ -1,4 +1,5 @@
 import type { MetricOutputStorage, MetricTemplate, MetricTemplateOutput } from './types'
+import { durationText } from './template/durationPresentation'
 
 export function metricStorageMode(output:MetricTemplateOutput):MetricOutputStorage['mode'] {
   return output.persist === false || output.latestOnly ? 'latest' : output.history?.mode || 'all'
@@ -32,7 +33,7 @@ export function metricTemplateWithStorage(template:MetricTemplate, overrides:Rec
 
 export function metricStorageSummary(output:MetricTemplateOutput, t:(key:string, values?:Record<string,unknown>)=>string):string {
   const mode = metricStorageMode(output)
-  if (mode === 'interval') return t('storageIntervalSummary',{ seconds:(output.history?.intervalMillis || 0) / 1000 })
+  if (mode === 'interval') return t('storageIntervalSummary',{ duration:durationText(`PT${(output.history?.intervalMillis || 0) / 1000}S`,t) })
   if (mode === 'onChange') return t('storageChangeSummary',{ value:output.history?.deadband || 0, unit:output.unit || '' })
   return t(mode === 'latest' ? 'configLatestOnly' : 'historyAllResults')
 }

@@ -9,7 +9,7 @@ export const metricResultKey = (config: MetricConfig | undefined, outputId: stri
 
 /** 范围配置在所属对象上用于管理，在成员页读取该成员的结果，不能查询虚拟的 * 设备。 */
 export function metricDataTarget(config: MetricConfig, context: MetricContext): MetricDataTarget | undefined {
-  if (config.scope === 'children') {
+  if (config.scope === 'children' || config.scope === 'type') {
     if (config.ownerType === context.ownerType && config.ownerId === context.ownerId) return
     return { targetType: context.targetType || context.ownerType, targetId: context.targetId || context.ownerId }
   }

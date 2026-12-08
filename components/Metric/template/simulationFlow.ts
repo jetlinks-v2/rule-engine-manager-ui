@@ -1,9 +1,10 @@
 import type { MetricTemplate, MetricValue, MetricActionRecord, MetricAggregationDescriptor } from '../types'
 import { aggregationName } from './aggregationPresentation'
 import { templateGraph, ruleDependencies, ruleExpression, type TemplateRule } from './designer'
-import { calculationKind, durationParts } from './window'
+import { calculationKind } from './window'
 import { metricValueText } from '../presentation'
-import { durationUnitText } from './durationPresentation'
+import { durationText as simulationDuration } from './durationPresentation'
+export { simulationDuration }
 
 export const simulationShape = (index: number) => ['circle', 'square', 'diamond', 'triangle'][index % 4]
 export const evaluationTime = (value: MetricValue) => value.evaluationTime ?? value.eventTime ?? value.timestamp
@@ -42,11 +43,6 @@ export function simulationProcessForResult(records: MetricActionRecord[], index:
 export function simulationNodeRecords(records: MetricActionRecord[], definitionId: string) {
   return records.filter(record => record.action === 'metric.node' && record.attributes.definitionId === definitionId)
 }
-export function simulationDuration(value: string | undefined, t: Translate): string {
-  const duration = durationParts(value)
-  return duration ? `${duration.amount} ${durationUnitText(duration.unit, duration.amount, t)}` : value || '—'
-}
-
 /** 文案读取实际规则；不在前端复制公式、窗口或算法计算。 */
 export function simulationOperation(rule: TemplateRule, t: Translate, aggregations:MetricAggregationDescriptor[] = []): string {
   const kind = calculationKind(rule)
