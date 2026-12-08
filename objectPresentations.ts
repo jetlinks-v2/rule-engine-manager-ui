@@ -1,6 +1,7 @@
 import i18n from '@jetlinks-web-core/locales'
 import { defineAsyncComponent } from 'vue'
 import type { ObjectPresentation } from '@jetlinks-web-core/types/object-presentation'
+import { describeMetricOperation } from './components/Metric/objectOperationConfiguration'
 
 const alarmRecordPresentation = defineAsyncComponent(
   () => import('./views/Alarm/Log/components/AlarmRecordPresentation.vue')
@@ -30,10 +31,20 @@ export default {
       { providerId: 'metrics', kind: 'query', id: 'AggregateMetricResults' },
       { providerId: 'metrics', kind: 'query', id: 'AggregateObjectMetrics' }
     ] }],
-    members: ['AggregateMetricResults', 'AggregateObjectMetrics'].map(id => ({
-      ref: { providerId: 'metrics', kind: 'query' as const, id },
-      component: defineAsyncComponent(() => import('./components/Metric/ObjectAggregateResult.vue'))
-    }))
+    members: [
+      {
+        ref: { providerId: 'metrics', kind: 'query' as const, id: 'GetMetricLatestValueByTemplate' },
+        configuration: {
+          component: defineAsyncComponent(() => import('./components/Metric/MetricOutputConfiguration.vue')),
+          inputs: ['templateId', 'templateVersion', 'templateRevision', 'output'],
+          describe: describeMetricOperation
+        }
+      },
+      ...['AggregateMetricResults', 'AggregateObjectMetrics'].map(id => ({
+        ref: { providerId: 'metrics', kind: 'query' as const, id },
+        component: defineAsyncComponent(() => import('./components/Metric/ObjectAggregateResult.vue'))
+      }))
+    ]
   },
   alarmRecord: {
     typeId: 'alarmRecord',
