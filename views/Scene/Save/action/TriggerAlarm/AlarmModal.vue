@@ -188,7 +188,7 @@ const columns = [
         },
       ],
     },
-    width: 90,
+    width: 130,
   },
   {
     title: $t("TriggerAlarm.AlarmModal.966772-7"),
