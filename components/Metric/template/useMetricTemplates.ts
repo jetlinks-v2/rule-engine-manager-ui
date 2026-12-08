@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { metricApi } from '../api'
+import { createMetricUuid } from '../metricId'
 import { copy, errorText } from '../service'
 import { configurationObject, configurationSnapshot, encodeConfiguration, type ConfigurationFormat } from './configurationText'
 import type { ValueTranslate } from '../valueSemantics'
@@ -138,7 +139,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
     simulating.value = false
     selected.value = entity ? copy(entity) : undefined
     // 默认输入只属于空白新建，不推断已存模板、业务起点或只读内容。
-    draft.value = entity ? copy(entity.draft || entity.template) : starter ? { ...copy(starter.template), id: `${starter.template.id}-${crypto.randomUUID().slice(0, 8)}` } : emptyTemplate(editable.value)
+    draft.value = entity ? copy(entity.draft || entity.template) : starter ? { ...copy(starter.template), id: `${starter.template.id}-${createMetricUuid().slice(0, 8)}` } : emptyTemplate(editable.value)
     if (!entity && starter) draft.value.options = { ...draft.value.options, ...(starter.groupId ? { category:starter.groupId } : {}), ...(starter.icon ? { icon:starter.icon } : {}) }
     if (!entity && starter && !templateAuthoring(draft.value).reference) {
       draft.value.options = { ...draft.value.options,authoring:{ ...templateAuthoring(draft.value),reference:{ id:starter.template.id,version:starter.template.version,

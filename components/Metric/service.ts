@@ -1,4 +1,5 @@
 import type { MetricApi, MetricConfig, MetricContext } from './types'
+import { createMetricUuid } from './metricId'
 import { copy } from './resultService'
 export * from './resultService'
 
@@ -8,7 +9,7 @@ export function createConfig(context: MetricContext): MetricConfig {
     ownerType: context.ownerType, ownerId: context.ownerId,
     targetType: context.targetType || context.ownerType, targetId: context.targetId || context.ownerId,
     ...(context.inheritance ? { scope: 'children', targetType: context.inheritance.targetType, targetId: '*' } : {}),
-    slot: crypto.randomUUID(), templateId: '', templateVersion: '',
+    slot: createMetricUuid(), templateId: '', templateVersion: '',
     inputMappings: {}, parameters: {}, state: 'disabled', revision: 0
   }
 }
