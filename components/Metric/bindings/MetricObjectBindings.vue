@@ -27,7 +27,7 @@ const results=useMetricBindingResults(computed(()=>props.state.page.data.value?.
 // 外部来源不能借用宿主对象按configId索引的快照；详情按原对象授权读取。
 // 重复关联由原卡片的关联来源菜单维护，结果始终只呈现一次。
 const visibleCards=computed(()=>{const excluded=new Set(props.exclude?.map(ref=>JSON.stringify([ref.configId,ref.outputId,ref.targetType,ref.targetId])));return results.cards.value.filter(card=>!excluded.has(card.key) && matchesMetricSearch(props.search?.keyword,card.title,card.template?.name,card.output?.label))})
-const {selected,selectedCard,selectedLatest,trends,observe}=useMetricResultView(visibleCards,results.receiveResult)
+const {selected,selectedCard,selectedLatest,trends,observe}=useMetricResultView(visibleCards,results.receiveResult,locale)
 const error=computed(()=>props.state.mutationError.value || (props.state.page.state.value.status==='error' ? props.state.page.state.value.message : ''))
 function refresh(){void props.state.refresh()}
 watch(()=>[props.context.ownerType,props.context.ownerId],()=>{selected.value=undefined})

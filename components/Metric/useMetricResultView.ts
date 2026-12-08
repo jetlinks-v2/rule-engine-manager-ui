@@ -5,10 +5,14 @@ import {metricRecordingOutputIds} from './outputStorage'
 import {tracksStateIntervals} from './stateIntervals'
 import {metricFactsOutputId} from './resultSummary'
 import {metricCardContext,metricCardHistoryKey,metricCardKey,type MetricResultCard} from './useMetricResultCards'
+import {metricCalculatorsKey,metricAggregationsKey} from './calculatorContext'
+import {useMetricCalculators,useMetricAggregations} from './useMetricCalculators'
 import type {MetricLatest,MetricReference,MetricResultFrame} from './types'
 
 /** 全部对象与关联结果共享详情、可见范围订阅和历史，配置ID始终保留真实值。 */
-export function useMetricResultView(cards:Ref<MetricResultCard[]>,receiveResult:(id:string,frame:MetricResultFrame)=>void) {
+export function useMetricResultView(cards:Ref<MetricResultCard[]>,receiveResult:(id:string,frame:MetricResultFrame)=>void,locale:Readonly<Ref<string>>) {
+  provide(metricCalculatorsKey,inject(metricCalculatorsKey,undefined) || useMetricCalculators(locale))
+  provide(metricAggregationsKey,inject(metricAggregationsKey,undefined) || useMetricAggregations(locale))
   const parentHistory=inject(metricHistoryKey,undefined),interval=ref(1000)
   const selected=ref<MetricReference>()
   const selectedCard=computed(()=>selected.value && cards.value.find(card=>card.key===JSON.stringify([selected.value!.configId,selected.value!.outputId,selected.value!.targetType,selected.value!.targetId])))

@@ -187,7 +187,7 @@ test('模板分类读取平台字典当前文案和顺序，业务失败不伪�
 
 test('完整历史自动复用NDJSON流，10001条历史不经过WebSocket缓冲且取消释放请求',async()=>{
   const before=streams.length,received=[]
-  const query={outputs:['value'],query:{paging:false,terms:[{column:'timestamp',termType:'between',value:[0,86400000]}]},interval:1000}
+  const query={outputs:['value'],query:{paging:false,terms:[{column:'timestamp',termType:'btw',value:[0,86400000]}]},interval:1000}
   const stop=metricApi.watchResults('full-day',query,frame=>received.push(frame),error=>assert.fail(error.message))
   await new Promise(resolve=>queueMicrotask(resolve))
   const stream=sampled.at(-1),subscriptionId=stream.body.targets[0].subscriptionId

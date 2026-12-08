@@ -30,7 +30,7 @@ export function metricHistoryRequest(outputs: string[], bounds: [number, number]
   return { outputs, ...(intervalsOnly ? { intervalsOnly: true } : {}), query: { paging, pageSize: 200, pageIndex: 0,
     sorts: [{ name: 'timestamp', order: 'desc' }], terms: intervalsOnly
       ? [{ column: 'intervalStart', termType: 'lt', value: bounds[1] }, { column: 'intervalEnd', termType: 'gt', value: bounds[0] }]
-      : [{ column: 'timestamp', termType: 'between', value: bounds }] } }
+      : [{ column: 'timestamp', termType: 'btw', value: bounds }] } }
 }
 
 /** 一个对象共享历史快照。只读取可见卡片与打开的详情，旧请求不写入新的对象、范围或数据版本。 */
@@ -79,9 +79,12 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       if (!admitted.value.has(id)) continue
       queued.delete(id)
       if (entries.value[id] !== job.state) continue
+      // 详情只读取当前输出的完整历史，避免把同一配置的其他输出一起下载。
+      const output = selected.value?.configId === id ? selected.value.outputId : undefined
+      const target = output ? { ...job.target, outputs: [output], intervalOutputs: job.target.intervalOutputs?.filter(id => id === output) } : job.target
       running++
-      if (api.watchResults) { readStream(job.target, job.state); continue }
-      void readHistory(job.target, job.state)
+      if (api.watchResults) { readStream(target, job.state); continue }
+      void readHistory(target, job.state)
         .then(values => update(id, job.state, { values, loading: false }))
         .catch(cause => update(id, job.state, { error: errorText(cause), values: [], loading: false }))
         .finally(() => { running--; drain() })
@@ -129,6 +132,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
           })
           const values = new Map(retained.map(value => [value.resultId || JSON.stringify([value.metricId, value.evaluationTime, value.eventTime]), value]))
           for (const value of Object.values(frame.latest.outputs)) {
+            if (!target.outputs.includes(value.metricId)) continue
             // 停录仍接收最新读数；不能把实时结果继续积累成页面内的历史记录。
             if (target.recordingOutputs && !target.recordingOutputs.includes(value.metricId)) continue
             const time = value.evaluationTime || value.eventTime || 0
@@ -207,8 +211,8 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   }
   watch(targets, reconcile, { immediate: true })
   watch(admitted, reconcile)
-  watch(() => selected.value?.configId, (id,previous) => {
-    for (const key of new Set([id,previous])) if (key && entries.value[key] && entries.value[key].paging !== historyPaging(key)) refresh(key,true)
+  watch([() => selected.value?.configId, () => selected.value?.outputId], ([id,output],[previous,previousOutput]) => {
+    for (const key of new Set([id,previous])) if (key && entries.value[key] && (entries.value[key].paging !== historyPaging(key) || key === id && output !== previousOutput)) refresh(key,true)
   })
   // 最新值变化由结果流更新；不能把一次快照赋值转换为整轮历史查询。
   if (stream) watch(stream.interval, () => refresh(undefined, true))

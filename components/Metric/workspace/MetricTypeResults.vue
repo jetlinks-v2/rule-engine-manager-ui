@@ -54,7 +54,7 @@ const allText=(key:string)=>{const language=String(locale.value) as keyof typeof
 const keyword=ref(''),appliedKeyword=ref(''),viewport=ref<HTMLElement>()
 const feed=useMetricTypeResults(toRef(props,'type'),appliedKeyword,toRef(props,'scopeKey'))
 const results=useMetricResultCards(feed.items,computed(()=>String(locale.value)))
-const view=useMetricResultView(results.cards,results.receiveResult)
+const view=useMetricResultView(results.cards,results.receiveResult,locale)
 const groups=computed(()=>{
   const grouped=new Map<string,MetricResultCard[]>()
   for(const card of results.cards.value){const key=metricCardHistoryKey(card.links[0]);grouped.set(key,[...(grouped.get(key)||[]),card])}
