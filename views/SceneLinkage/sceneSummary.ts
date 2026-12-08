@@ -38,10 +38,17 @@ export function splitSceneSummaryParts(text: string, t: SummaryTranslate): Scene
   }
   if (!boundaries.length) return [{ keyword: t('IotSceneLinkage.rule.when'), value: text, kind: 'trigger' }]
   const prefix = text.slice(0, boundaries[0].start).trim()
+  const localizedKindKeyword: Record<SceneSummaryPart['kind'], string> = {
+    trigger: t('IotSceneLinkage.rule.when'),
+    condition: t('IotSceneLinkage.rule.and'),
+    action: t('IotSceneLinkage.summary.then'),
+    otherwise: t('IotSceneLinkage.detail.previewOtherwise'),
+    debounce: t('IotSceneLinkage.debounce.enable'),
+  }
   return [
     ...(prefix ? [{ keyword: t('IotSceneLinkage.rule.when'), value: prefix, kind: 'trigger' as const }] : []),
     ...boundaries.map((item, index) => ({
-      keyword: item.keyword,
+      keyword: localizedKindKeyword[item.kind] || item.keyword,
       value: text.slice(item.body, boundaries[index + 1]?.start).replace(/[，,。;；]\s*$/, '').trim(),
       kind: item.kind,
     })),
