@@ -35,7 +35,7 @@
 
 <script lang="ts" setup>
 import type { PropType } from 'vue';
-import type { ActionsType, ParallelType } from '@rule-engine-manager-ui/Scene/typings';
+import type { ActionsType, ParallelType } from '@rule-engine-manager-ui/views/Scene/typings';
 import Modal from '../Modal/index.vue';
 import Item from './Item.vue';
 import { useSceneStore } from '@rule-engine-manager-ui/store/scene';
