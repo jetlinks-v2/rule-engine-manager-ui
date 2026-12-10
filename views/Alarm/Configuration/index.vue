@@ -303,7 +303,7 @@ const columns = [
         },
       ],
     },
-    width: 120,
+    width: 130,
   },
   {
     title: $t('Configuration.index.021440-1'),

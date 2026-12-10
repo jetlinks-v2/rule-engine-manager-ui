@@ -93,7 +93,7 @@ const columns = [
         title: $t('Record.index.165150-8'),
         dataIndex: 'state',
         key: 'state',
-        width: 100,
+        width: 140,
         search: {
           type: 'select',
           options: [
