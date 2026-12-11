@@ -1,5 +1,8 @@
 export const metricHostMessages = {
   ja: {
+    defaultSourceUnavailable:'この対象では既定のデータソースを利用できません。別の対象またはデータソースを選択してください。',
+    chooseOtherSource:'別のデータソースを選択',
+    relatedObject:'現在の対象の関連対象',
     boundObjectHint:'現在の{type}から取得できるデータ',
     sourceNoSubscribe:'このデータソースはリアルタイム購読に対応していません。定期計算を使用してください。',
     sourceNoCurrent:'このデータソースは履歴の取得のみ対応しています。',
@@ -182,6 +185,9 @@ export const metricHostMessages = {
     saveMetrics:'指標を設定',
   },
   zh: {
+    defaultSourceUnavailable:'此对象未提供默认数据项，请选择其他对象或数据来源。',
+    chooseOtherSource:'选择其他数据来源',
+    relatedObject:'当前对象的关联对象',
     boundObjectHint:'当前{type}可提供的数据',sourceNoSubscribe:'此来源不提供实时订阅，请使用定时计算。',sourceNoCurrent:'此来源仅支持历史读取。',
     sourceHint_property:'物模型属性的当前值或历史记录',sourceHint_event:'设备上报的物模型事件',sourceHint_builtin:'平台状态、连接信息和对象统计等数据',
     sourceHint_metric:'复用已有指标的计算结果',sourceHint_businessEvent:'对象关联的业务更新事件',sourceHint_businessQuery:'计算时读取对象关联的业务数据',
@@ -240,6 +246,9 @@ export const metricHostMessages = {
     noAccess: '没有查看指标的权限', templates: '指标模板', saveMetrics: '配置指标',
   },
   en: {
+    defaultSourceUnavailable:'The default data source is unavailable for this object. Choose another object or source.',
+    chooseOtherSource:'Choose another data source',
+    relatedObject:'Related object of the current object',
     boundObjectHint:'Data available from the current {type}',sourceNoSubscribe:'This source has no live subscription. Use scheduled calculation.',sourceNoCurrent:'This source supports historical reads only.',
     sourceHint_property:'Current values or history of model properties',sourceHint_event:'Model events reported by devices',sourceHint_builtin:'Platform state, connection information and object statistics',
     sourceHint_metric:'Reuse existing metric results',sourceHint_businessEvent:'Business updates associated with an object',sourceHint_businessQuery:'Read associated business data when calculating',

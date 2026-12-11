@@ -8,7 +8,7 @@ export type {
   MetricContext, MetricSourcePicker, MetricSourceSelection, MetricSourceDescription, MetricSourceRequest, MetricAlarmReference, MetricReference,
   MetricObjectBinding, MetricObjectBindingView, MetricObjectBindingPage, MetricLinkedAggregateQuery,
   MetricConfig, MetricTemplate, MetricTemplateReference, MetricTemplateEntity, MetricTemplateInput, MetricTemplateOutput, MetricTemplateStarter,
-  MetricInputMapping, MetricInputSemantics, MetricSourceReference, MetricProviderSourceDescription, MetricScopeStatistics, MetricBuiltinItem, MetricParameter, MetricValue, MetricLatest, MetricRuntime, MetricApi, MetricReadApi, MetricCalculatorDescriptor, MetricCalculatorSpec
+  MetricInputMapping, MetricInputSemantics, MetricDefaultSource, MetricSourceReference, MetricProviderSourceDescription, MetricScopeStatistics, MetricBuiltinItem, MetricParameter, MetricValue, MetricLatest, MetricRuntime, MetricApi, MetricReadApi, MetricCalculatorDescriptor, MetricCalculatorSpec
 } from './types'
 export type {
   MetricLabel, MetricObjectSelection, MetricSelectionOrigin, MetricWorkspaceSelection, MetricNavigatorProps, MetricSourcePickerBinding,

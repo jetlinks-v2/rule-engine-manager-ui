@@ -72,7 +72,7 @@ test('重开同一对象的第二个数据项保持原绑定，取消不返回�
     reference:{provider:'objects',sourceType:'property',configuration:{providerId:'collector',property:id}},
     metadata:{id,name:id,valueType:{type:'double'}},capabilities:['current']}))
   const {useMetricSourcePicker}=await loadMetricTestModule('../components/Metric/source-picker/useMetricSourcePicker.ts',{
-    '../../../api/metricBusinessSources':'export const loadMetricObjectTypes=async()=>[{id:"collector",name:"采集器"}];export const queryMetricBusinessObjects=async()=>({data:[],total:0});',
+    '../../../api/metricBusinessSources':'export const loadMetricObjectTypes=async()=>[{id:"collector",name:"采集器"}];export const queryMetricNavigationObjects=async()=>{throw new Error("object directory must not query when reopening a source")};export const queryMetricBusinessObjects=async()=>{throw new Error("member statistics must not query when reopening a source")};',
     '../../../../api/metricBusinessSources':'export const loadObjectSourceCapabilities=async()=>globalThis.__declaredPointSources;export const loadTypeSourceCapabilities=async()=>{throw new Error("instance discovery only")};',
     '../../../../api/metricSources':'export const describeMetricProvider=async()=>({schema:{},capabilities:[]});',
     '../../../api/metricSources':`export const loadMetricObjectSources=async()=>({properties:[],events:[]});

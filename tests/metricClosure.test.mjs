@@ -155,3 +155,59 @@ test('没有计算时不创建无法被编译的输出',()=>{
   const scope=effectScope(),editor=scope.run(()=>useTemplateDesigner(template,ref(false),value=>{template.value=value}))
   try {assert.equal(editor.add('output'),false);assert.deepEqual(template.value.outputs,[])} finally {scope.stop()}
 })
+
+test('默认来源按声明保存参数及值路径，旧参考保留来源，覆盖需确认且撤回可恢复',()=>{
+  const first={objectType:'device',source:{provider:'objects',sourceType:'query',configuration:{operation:'temperature',parameters:{scale:0}}},valuePath:['value']}
+  const next={...first,source:{...first.source,configuration:{operation:'temperature',parameters:{scale:2}}}}
+  const template=ref({...empty(),inputDefinitions:[{id:'temperature',name:'温度',valueType:{type:'double'},defaultSource:first}]})
+  const disabled=ref(false),scope=effectScope()
+  const editor=scope.run(()=>useTemplateDesigner(template,disabled,value=>{template.value=value}))
+  try {
+    editor.select({kind:'input',index:0})
+    assert.equal(editor.applyInputReference({valueType:{type:'double'},defaultSource:next}),'confirm')
+    assert.deepEqual(template.value.inputDefinitions[0].defaultSource,first)
+    assert.equal(editor.applyInputReference({valueType:{type:'double'},defaultSource:next},true),'applied')
+    assert.deepEqual(template.value.inputDefinitions[0].defaultSource,next)
+    assert.equal(editor.applyInputReference({valueType:{type:'double'}}),'applied')
+    assert.deepEqual(template.value.inputDefinitions[0].defaultSource,next,'type-only reference preserves the default source')
+    editor.patch({defaultSource:undefined});assert.equal(template.value.inputDefinitions[0].defaultSource,undefined)
+    editor.revert();assert.deepEqual(template.value.inputDefinitions[0].defaultSource,first)
+    disabled.value=true
+    assert.equal(editor.applyInputReference({valueType:{type:'double'},defaultSource:next},true),'unavailable')
+    assert.deepEqual(template.value.inputDefinitions[0].defaultSource,first)
+  } finally {scope.stop()}
+})
+
+test('侧栏默认来源仅接受无实例声明，参考类型不隐式设置默认来源，发布后只读',async()=>{
+  const Designer=load('components/Metric/template/TemplateDesigner.vue').default
+  const recipe={objectType:'device',source:{provider:'objects',sourceType:'query',configuration:{operation:'temperature',parameters:{scale:1}}},valuePath:['value']}
+  const requests=[]
+  const pickSource=Object.assign(async request=>{
+    requests.push(request)
+    return {mapping:{kind:'provider',id:'temperature',thingId:'private-device',providerSource:recipe.source},label:'温度',declaration:{id:'temperature',name:'温度',valueType:{type:'double'},unit:'Cel',defaultSource:recipe}}
+  },{cancel(){}})
+  const props=reactive({template:empty(),disabled:false,published:false,pickSource,'onUpdate:template':value=>{props.template=value}})
+  const {renderer,root}=createMetricRenderer(),app=renderer.createApp({setup:()=>()=>h(Designer,props)})
+  app.component('a-dropdown',passthrough('a-dropdown'));app.config.warnHandler=()=>{};app.mount(root)
+  const button=label=>walk(root,node=>node.type==='a-button' && textContent(node)===label)[0]
+  try {
+    walk(root,node=>node.type==='a-menu')[0].props.onClick({key:'input'});await flush()
+    await button('inputReference').props.onClick();await flush()
+    assert.equal(props.template.inputDefinitions[0].defaultSource,undefined)
+    await button('inputDefaultSourceSet').props.onClick();await flush()
+    assert.deepEqual(props.template.inputDefinitions[0].defaultSource,recipe)
+    assert.equal(props.template.inputDefinitions[0].unit,'Cel')
+    assert.ok(requests.every(request=>request.purpose==='declaration'))
+    assert.equal(JSON.stringify(props.template).includes('private-device'),false)
+    assert.match(textContent(root),/inputDefaultSourceSummary/)
+    assert.ok(button('inputDefaultSourceChange'))
+    props.published=true;await flush()
+    assert.equal(button('inputDefaultSourceChange'),undefined)
+    assert.equal(button('inputDefaultSourceClear'),undefined)
+    assert.equal(button('inputReference'),undefined)
+    assert.match(textContent(root),/inputDefaultSourceSummary/)
+    props.published=false;await flush()
+    button('inputDefaultSourceClear').props.onClick();await flush()
+    assert.equal(props.template.inputDefinitions[0].defaultSource,undefined)
+  } finally {app.unmount()}
+})
