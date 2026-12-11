@@ -152,3 +152,42 @@ test('日期样本以格式化文本进入完整日期时间编辑，提交毫�
     assert.deepEqual(changes,[time+1000,null])
   } finally { app.unmount() }
 })
+
+test('未声明类型的样本按原始标量选择控件，显式类型始终优先', async () => {
+  const Sample = createMetricLoader({
+    'vue-i18n':{ useI18n:() => ({ locale:ref('zh'),t:translate('zh') }) },
+    [resolve(sourceRoot,'components/Editable/index.vue')]:{ __esModule:true,default:defineComponent({ inheritAttrs:false,setup:(_props,{attrs,expose}) => { expose({ edit:async () => {} }); return () => h('sample-editor',attrs) } }) },
+  })('components/Metric/template/TemplateSampleValue.vue').default
+  const changes = [], props = reactive({ input:{ id:'observed' }, value:0 })
+  const { renderer,root } = createMetricRenderer()
+  const app = renderer.createApp({ setup:() => () => h(Sample,{ ...props,onChange:value => changes.push(value) }) })
+  app.config.warnHandler = () => {}; app.mount(root)
+  const editor = () => walk(root,node => node.type === 'sample-editor')[0]
+  try {
+    await flush()
+    assert.equal(editor().props.type,'number')
+    assert.equal(editor().props.value,0)
+    editor().props.onChange(0)
+    assert.deepEqual(changes,[0])
+    props.value = false; await flush()
+    assert.equal(editor().props.type,'select')
+    assert.equal(editor().props.value,'false')
+    editor().props.onChange('false')
+    assert.deepEqual(changes,[0,false])
+    props.value = '001'; await flush()
+    assert.equal(editor().props.type,'string')
+    assert.equal(editor().props.value,'001')
+    editor().props.onChange('001')
+    assert.deepEqual(changes,[0,false,'001'])
+    props.input = { id:'observed',valueType:{ type:'double' } }; await flush()
+    assert.equal(editor().props.type,'number','declared numeric schema overrides a string sample')
+    editor().props.onChange(1)
+    assert.deepEqual(changes,[0,false,'001',1])
+    props.input = { id:'observed',valueType:{ type:'string' } }; props.value = false; await flush()
+    assert.equal(editor().props.type,'string','declared string schema overrides a boolean sample')
+    props.input = { id:'observed' }; props.value = null; await flush()
+    assert.equal(editor().props.type,'number','empty untyped samples retain the numeric default')
+    editor().props.onChange(undefined)
+    assert.deepEqual(changes,[0,false,'001',1,null])
+  } finally { app.unmount() }
+})

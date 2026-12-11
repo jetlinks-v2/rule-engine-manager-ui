@@ -14,6 +14,7 @@ export const metricJapaneseMessages = {
   loadingMore:'指標を読み込み中…',allLoaded:'すべての指標を表示しました',
   configurationSource:'設定元',
   ...overviewMessages.ja,
+  summaryCoverageGap:'記録のある期間のみで計算しています。{duration}の期間は記録がありません',
   summaryConnectedFor:'オンライン継続 {duration}', summaryDisconnectedFor:'オフライン継続 {duration}', summaryReadingWithThreshold:'{reading}（しきい値 {threshold}）', summaryBelowThresholdStillActive:'現在値はしきい値未満ですが、異常は解除されていません', summaryFirstReportLate:'{name}：初回報告が遅延', summaryReportingStoppedAt:'{name}：報告停止（最終報告 {time}）', summaryReportingStopped:'{name}：報告停止', summaryMoreSources:'その他 {count} 件',
   storageInheritTemplate:'テンプレートの既定値 · {policy}', storageOverride:'この設定で個別に指定', storageCount:'{total} 個の出力のうち {stored} 個が履歴を記録', storageIntervalSummary:'{duration}ごとに記録', storageChangeSummary:'{value}{unit} を超える変化を記録', storageHistoryRequired:'他の指標が履歴を参照しているため、完全な履歴が必要です', storageStopped:'現在は履歴を記録していません。保存済みの記録は引き続き参照できます', storageLoadFailed:'履歴の依存関係を取得できません。再試行してください。',
   actionFailed:'操作を完了できませんでした',

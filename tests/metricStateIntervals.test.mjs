@@ -4,7 +4,7 @@ import { h, reactive, ref } from 'vue'
 import { createMetricLoader, createMetricRenderer, flush, walk, textContent } from './helpers/metricRuntime.mjs'
 
 const load = createMetricLoader({ './api': { metricApi: {} } })
-const { intervalDuration, stateIntervalHistory, stateIntervalSummary, stateIntervalSegments, tracksStateIntervals, stateLabel } = load('components/Metric/stateIntervals.ts')
+const { intervalDuration, stateIntervalHistory, stateIntervalSummary, stateIntervalSegments, tracksStateIntervals, stateLabel, stateLabels } = load('components/Metric/stateIntervals.ts')
 const { newerMetricValue } = load('components/Metric/service.ts')
 const { metricDurationText } = load('components/Metric/presentation.ts')
 const { metricHistoryRequest, useMetricTrends } = load('components/Metric/useMetricTrends.ts')
@@ -142,6 +142,15 @@ test('任意状态历史与名称国际化；数值编码和文字编码不混�
     value((index + 1) * 10, { closedInterval:interval(state, index * 10, (index + 1) * 10, { value:state }) }))
   assert.equal(stateIntervalHistory(records).length, 4)
   assert.equal(stateIntervalHistory(records)[0].interval.value, 'maintenance')
+})
+
+test('状态追踪复用声明枚举，显式标签仍覆盖枚举且保留0和false', () => {
+  const template = { definitions:[{ id:'state', stateTracking:{}, resultType:{ type:'enum', elements:[
+    { value:0, text:'停止' }, { value:false, text:'禁用' }, { value:6, text:'通信中' }
+  ] } }] }
+  assert.deepEqual(stateLabels(template, 'state').map(item => [item.value,item.name]), [[0,'停止'],[false,'禁用'],[6,'通信中']])
+  template.definitions[0].options = { stateLabels:[{ value:0,name:'人工停止' }] }
+  assert.deepEqual(stateLabels(template, 'state'), [{ value:0,name:'人工停止' }])
 })
 
 test('单点未知起点从零开始计下界，观测中断后只使用新区间，不拼接上次时长',()=>{

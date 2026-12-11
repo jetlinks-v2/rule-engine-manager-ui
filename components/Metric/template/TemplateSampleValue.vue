@@ -9,7 +9,7 @@
       <button type="button" class="sample-value__date" :disabled="disabled" :title="text" :aria-label="`${input.name || input.id} · ${text}`" :aria-expanded="open"><AIcon type="CalendarOutlined" /><span>{{ text }}</span></button>
     </a-popover>
     <Editable v-else-if="simple || raw" ref="editable" :value="value" :type="type" :component-props="{ disabled, bordered:false, controls:false, placeholder:t('fillSampleValue'), 'aria-label':`${input.name || input.id} · ${t('sampleValue')}` }" @change="commit" />
-    <Editable v-else-if="input.valueType?.type === 'boolean'" ref="editable" type="select" :value="value == null ? undefined : String(value)" :component-props="{ disabled, bordered:false, defaultOpen:true, placeholder:t('fillSampleValue'), 'aria-label':`${input.name || input.id} · ${t('sampleValue')}`, options:booleanOptions, dropdownMatchSelectWidth:false }" @change="emit('change', $event === undefined ? null : $event === 'true')" />
+    <Editable v-else-if="sampleType === 'boolean'" ref="editable" type="select" :value="value == null ? undefined : String(value)" :component-props="{ disabled, bordered:false, defaultOpen:true, placeholder:t('fillSampleValue'), 'aria-label':`${input.name || input.id} · ${t('sampleValue')}`, options:booleanOptions, dropdownMatchSelectWidth:false }" @change="emit('change', $event === undefined ? null : $event === 'true')" />
     <MetricParameterValue v-else :parameter="{ ...input, valueType:{ ...input.valueType, type:String(input.valueType?.type) } }" :disabled="disabled" :model-value="value" @update:model-value="emit('change', $event ?? null)" />
     <button v-if="raw && labels.length" type="button" class="sample-value__return" :disabled="disabled" :aria-label="t('semanticStateOptions')" @click="raw = false; open = true"><AIcon type="UnorderedListOutlined" /></button>
     <small v-if="showHint" class="sample-value__hint">{{ hint }}</small>
@@ -28,8 +28,8 @@ import { useSampleValue } from './useSampleValue'
 const props = defineProps<{ input:MetricTemplateInput; value:unknown; template?:MetricTemplate; disabled?:boolean; showHint?:boolean }>()
 const emit = defineEmits<{ (event:'change', value:unknown):void }>()
 const { t, locale } = useI18n({ useScope:'local', messages:metricMessages })
-const { root, editable, labels, text, unknown, type, hint, name, open, raw, select, commit, edit, editRaw } = useSampleValue(props,() => String(locale.value),t,value => emit('change',value))
-const simple = computed(() => !['boolean','object','array','enum','date'].includes(String(props.input.valueType?.type)))
+const { root, editable, labels, text, unknown, type, sampleType, hint, name, open, raw, select, commit, edit, editRaw } = useSampleValue(props,() => String(locale.value),t,value => emit('change',value))
+const simple = computed(() => !['boolean','object','array','enum','date'].includes(String(sampleType.value)))
 const appearance = computed(() => stateAppearance(props.value,labels.value))
 const booleanOptions = computed(() => [{ value:'true', label:t('conditionTrue'), icon:'CheckCircleOutlined', description:'true' }, { value:'false', label:t('conditionFalse'), icon:'CloseCircleOutlined', description:'false' }])
 defineExpose({ edit })

@@ -7,7 +7,7 @@
         <header><AIcon type="PartitionOutlined" /><b>{{ item.template.name }}</b><small>v{{ item.template.version }}</small></header>
         <p v-if="item.template.options?.description">{{ item.template.options.description }}</p>
         <TemplateOverview :template="item.template" />
-        <footer><span>{{ t('configInputCount', { count:item.template.inputDefinitions.length }) }}</span><span>{{ item.template.outputs.map(output => metricOutputName(output, item.template)).join(' · ') }}</span><AIcon type="ArrowRightOutlined" /></footer>
+        <footer><span>{{ t('configInputCount', { count:item.template.inputDefinitions.length }) }}</span><span>{{ metricVisibleOutputs(item.template).map(output => metricOutputName(output, item.template)).join(' · ') }}</span><AIcon type="ArrowRightOutlined" /></footer>
       </button>
     </div>
     <a-empty v-if="!visible.length" :description="t('noTemplate')" />
@@ -20,13 +20,14 @@ import TemplateOverview from './template/TemplateOverview.vue'
 import { metricMessages } from './messages'
 import { templateKey } from './service'
 import { metricOutputName } from './presentation'
+import { metricVisibleOutputs } from './resultSummary'
 import type { MetricTemplateCategory, MetricTemplateEntity } from './types'
 const props = defineProps<{ templates:MetricTemplateEntity[]; categories:MetricTemplateCategory[] }>()
 const emit = defineEmits<{ (event:'select', key:string):void }>()
 const { t } = useI18n({ useScope:'local', messages:metricMessages })
 const keyword = ref(''), category = ref('')
 const visible = computed(() => props.templates.filter(item => (!category.value || item.template.options?.category === category.value)
-  && `${item.template.name} ${item.template.options?.description || ''} ${item.template.outputs.map(output => metricOutputName(output, item.template)).join(' ')}`.toLowerCase().includes(keyword.value.trim().toLowerCase())))
+  && `${item.template.name} ${item.template.options?.description || ''} ${metricVisibleOutputs(item.template).map(output => metricOutputName(output, item.template)).join(' ')}`.toLowerCase().includes(keyword.value.trim().toLowerCase())))
 </script>
 <style scoped>
 .config-catalog { display:grid; align-content:start; gap:16px; min-width:0; overflow:auto; padding:0 2px 16px }

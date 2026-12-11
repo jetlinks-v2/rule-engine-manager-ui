@@ -1,6 +1,7 @@
 import { i18nText } from '@jetlinks-web-core/components/I18n/text'
 import { metricDurationText, metricValueText } from './presentation'
-import { stateLabels } from './stateIntervals'
+import { schemaValueLabels, stateLabels } from './stateIntervals'
+export { schemaValueLabels } from './stateIntervals'
 import { metricDateText } from './time'
 import type { MetricCalculatorDescriptor, MetricSourceDescription, MetricStateLabel, MetricTemplate } from './types'
 import type { TemplateRule } from './template/designer'
@@ -46,17 +47,6 @@ export function metricValueSchema(template:MetricTemplate, id:string, calculator
   const spec = rule?.calculator
   const descriptor = findCalculator(spec, calculators)
   return mergeSchema(resolveMetricResultType(template,id,calculators).schema, descriptor?.configuration.outputType)
-}
-
-export function schemaValueLabels(schema?:ValueSchema):MetricStateLabel[] {
-  if (schema?.type !== 'enum' || !Array.isArray(schema.elements)) return []
-  return schema.elements.flatMap(value => {
-    const item = record(value)
-    if (!item || !['string','number','boolean'].includes(typeof item.value)) return []
-    return [{ value:item.value as MetricStateLabel['value'], name:String(item.text ?? item.label ?? item.value),
-      ...(record(item.textI18n) ? { nameI18n:Object.fromEntries(Object.entries(item.textI18n as ValueSchema).filter((entry):entry is [string,string]=>typeof entry[1] === 'string')) } : {}),
-      ...(typeof item.icon === 'string' ? { icon:item.icon } : {}) }]
-  })
 }
 
 /** 只传播无转换的直接状态映射；冲突映射不推断含义，也不改变输入类型或合法性。 */
