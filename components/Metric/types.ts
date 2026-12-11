@@ -1,3 +1,4 @@
+import type { ObjectSpec } from '@jetlinks-web-core/types/relation'
 import type { Component, Ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 
@@ -20,7 +21,7 @@ export interface MetricInputMapping {
 export interface MetricSourceReference {
   provider: string
   sourceType: string
-  configuration: Record<string, unknown>
+  configuration: Record<string, unknown> & { object?: ObjectSpec }
   subject?: {type:string;id:string}
 }
 export interface MetricProviderSourceDescription {
@@ -68,7 +69,14 @@ export interface MetricTemplateInput {
   source?: { kind?: MetricInputMapping['kind']; providerSource?: MetricSourceReference; lookback?: string; maxPoints?: number; [key: string]: unknown }
   valueType?: Record<string, unknown>
   semantics?: MetricInputSemantics
+  /** 模板的对象类型数据项配方；实际对象或关系在应用模板时绑定。 */
+  defaultSource?: MetricDefaultSource
   [key: string]: unknown
+}
+export interface MetricDefaultSource {
+  objectType:string
+  source:MetricSourceReference
+  valuePath?:string[]
 }
 /** 原物模型语义的必要子集；未声明时保持现有候选范围。 */
 export interface MetricInputSemantics { semanticId?:string; semanticTypes?:string[]; semanticRole?:string }
@@ -338,7 +346,7 @@ export interface MetricSourceSelection {
   mapping: MetricInputMapping
   label?: string
   /** 参考只复制声明；建议标识可避重，真实来源仍在应用时绑定。 */
-  declaration?: Pick<MetricTemplateInput, 'name' | 'unit' | 'valueType' | 'semantics'> & { id?:string }
+  declaration?: Pick<MetricTemplateInput, 'name' | 'unit' | 'valueType' | 'semantics' | 'defaultSource'> & { id?:string }
 }
 export interface MetricInputHint {
   sources?: string[]
@@ -358,6 +366,8 @@ export interface MetricSourceRequest {
   configId?: string
   context: MetricContext
   input: MetricTemplateInput
+  /** Explicit type-only recipe restoration for template default-source editing. */
+  initialSource?: MetricDefaultSource
   mapping?: MetricInputMapping
   inline?: boolean
   /** 内置快照及成员统计只适用于直接下游均为定时计算的最新输入。 */
