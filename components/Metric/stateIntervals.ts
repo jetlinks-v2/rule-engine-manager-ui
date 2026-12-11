@@ -21,9 +21,24 @@ export function tracksStateIntervals(template: MetricTemplate | undefined, outpu
   return !!template?.definitions.find(rule => rule.id === outputId)?.stateTracking
 }
 
+/** Maps the shared enum schema shape to display labels without changing its values. */
+export function schemaValueLabels(schema?: Record<string, unknown>):MetricStateLabel[] {
+  if (schema?.type !== 'enum' || !Array.isArray(schema.elements)) return []
+  return schema.elements.flatMap(value => {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return []
+    const item = value as Record<string, unknown>
+    if (!['string','number','boolean'].includes(typeof item.value)) return []
+    const textI18n = item.textI18n
+    return [{ value:item.value as MetricStateLabel['value'], name:String(item.text ?? item.label ?? item.value),
+      ...(textI18n !== null && typeof textI18n === 'object' && !Array.isArray(textI18n) ? { nameI18n:Object.fromEntries(Object.entries(textI18n).filter((entry):entry is [string,string]=>typeof entry[1] === 'string')) } : {}),
+      ...(typeof item.icon === 'string' ? { icon:item.icon } : {}) }]
+  })
+}
+
 export function stateLabels(template: MetricTemplate | undefined, outputId: string): MetricStateLabel[] {
-  const options = template?.definitions.find(rule => rule.id === outputId)?.options as { stateLabels?: MetricStateLabel[] } | undefined
-  return options?.stateLabels || []
+  const rule = template?.definitions.find(rule => rule.id === outputId)
+  const options = rule?.options as { stateLabels?: MetricStateLabel[] } | undefined
+  return Array.isArray(options?.stateLabels) ? options.stateLabels : schemaValueLabels(rule?.resultType as Record<string, unknown> | undefined)
 }
 
 /** Semantic declarations take precedence over the scalar transport type, e.g. enum codes sent as integers. */

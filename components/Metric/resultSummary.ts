@@ -6,7 +6,7 @@ import type { MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
 const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 const usable = (value?: MetricValue) => value && value.status !== 'invalid' && value.status !== 'fallback'
-  && value.quality?.valid !== false && !value.quality?.stale && !value.quality?.estimated
+  && value.quality?.valid !== false && !value.quality?.stale
 
 type Translate = (key: string, values?: Record<string, number | string>) => string
 
@@ -37,8 +37,15 @@ export function metricResultSummary(
   if (!spec || !value || !facts || !usable(value) || !usable(facts) || !finite(value.evaluationTime) || value.evaluationTime <= 0
     || value.evaluationTime !== facts.evaluationTime
     || (value.thingId && facts.thingId && value.thingId !== facts.thingId)) return fallback
+  if (spec.kind !== 'coverage' && (value.quality?.estimated || facts.quality?.estimated)) return fallback
   const data = record(facts.value)
   if (!data) return fallback
+  if (spec.kind === 'coverage' && typeof spec.unknown === 'string') {
+    const amount = data[spec.unknown]
+    if (!finite(amount) || amount <= 0) return
+    const duration = metricDurationText(amount, 's', t)
+    return duration === undefined ? undefined : { detail: t('summaryCoverageGap', { duration }) }
+  }
   if (spec.kind === 'connectionDuration' && typeof spec.state === 'string') {
     const state = data[spec.state]
     const duration = metricDurationText(value.value, 's', t)
