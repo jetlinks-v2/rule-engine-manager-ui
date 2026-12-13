@@ -22,6 +22,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
   const loading = ref(false)
   const error = ref('')
   const busyId = ref('')
+  const retryingCards = ref<Record<string, symbol>>({})
   const busyAction = ref<'config' | 'featured' | 'order'>('config')
   const stableOrder = ref<string[]>()
   const selectedId = ref('')
@@ -196,7 +197,6 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
     const owner = copy(context.value)
     // 成功的空列表也是快照，后台轮询不能在关联卡片前重新插入首屏骨架。
     loading.value = !hasSnapshot
-    error.value = ''
     try {
       const configs = await api.byOwner(owner.ownerType, owner.ownerId)
       if (token !== generation) return
@@ -253,6 +253,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
       outputs.value = latest.outputs
       runtimes.value = latest.runtimes
       latestErrors.value = latest.errors
+      error.value = ''
       inaccessibleIds.value = latest.inaccessibleIds
       // 退场期间撤销过的目标不因随后恢复可读而重新获得焦点。
       if (focusReturn && (!cards.value.some(card => card.reference.configId === focusReturn?.configId
@@ -287,6 +288,42 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
       if (selectedId.value === config.id || editing.value?.id === config.id) closeDrawer()
       return refreshAfterWrite(current)
     })
+  }
+  /** 单卡重读使用与列表相同的目标及授权边界，不刷新其他卡片。 */
+  async function retryCard(id: string) {
+    const config = configurations.value.find(item => item.id === id)
+    if (!config || retryingCards.value[id] || !latestErrors.value[id] || inaccessibleIds.value.includes(id) || error.value) return
+    const epoch = ownerEpoch
+    const token = Symbol(id)
+    const target = metricDataTarget(config, context.value)
+    retryingCards.value[id] = token
+    const current = () => active && epoch === ownerEpoch && retryingCards.value[id] === token
+      && !!latestErrors.value[id] && !inaccessibleIds.value.includes(id) && !error.value
+      && configurations.value.some(item => item.id === id && item.revision === config.revision && item.state === config.state)
+    try {
+      const latest = await loadMetricLatest(api, [id], outputs.value, inaccessibleIds.value, current, runtimes.value, new Map([[id, target]]))
+      // 先等在途列表快照落地；如果已自动恢复，不再用重试结果覆盖它。
+      if (inFlight) await inFlight
+      if (!latest || !current()) return
+      if (latest.errors[id]) { latestErrors.value[id] = latest.errors[id]; return }
+      delete latestErrors.value[id]
+      if (latest.inaccessibleIds.includes(id)) {
+        delete outputs.value[id]
+        delete runtimes.value[id]
+        inaccessibleIds.value.push(id)
+        if (focusReturn?.configId === id) focusReturn = undefined
+        if (selectedId.value === id || editing.value?.id === id) closeDrawer()
+      } else {
+        outputs.value[id] = config.state === 'disabled' ? {} : Object.fromEntries(Object.entries(latest.outputs[id] || {})
+          .filter(([output, value]) => templates.value[id]?.outputs.some(item => item.metricId === output) && metricValueMatches(config, target, value))
+          .map(([output, value]) => [output, newerMetricValue(outputs.value[id]?.[output], value)]))
+        if (latest.runtimes[id]) runtimes.value[id] = latest.runtimes[id]
+        else delete runtimes.value[id]
+      }
+      synchronizeSubscriptions()
+    } finally {
+      if (retryingCards.value[id] === token) delete retryingCards.value[id]
+    }
   }
   function stop() { scheduleGeneration++; if (timer) clearTimeout(timer); timer = undefined }
   function stopSubscriptions() { subscriptions.forEach(stop => stop()); subscriptions.clear() }
@@ -389,6 +426,8 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
     itemErrors.value = {}
     inaccessibleIds.value = []
     latestErrors.value = {}
+    retryingCards.value = {}
+    error.value = ''
     actionError.value = ''
     // owner 变化撤销旧详情和草稿；initialReference 只在本次面板首次读取成功时消费。
     closeDrawer()
@@ -402,6 +441,6 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
   async function rename(config: MetricConfig, name: string) {
     await writeConfig(config, id => api.getConfig(id).then(saved => api.saveConfig({ ...saved, name })))
   }
-  return { configurations, templates, outputs, runtimes, selectedLatest, itemErrors, inaccessibleIds, latestErrors, actionError, loading, error, busyId, busyAction, selectedId, selectedOutputId,
-    selected, selectedOutput, reference, cards, cardGroups, select, closeDetail, editorOpen, editing, openEditor, closeDrawer, dismissDrawer, takeFocusReference, saved, refresh, refreshQueued, resetPresentationOrder, setEnabled, rename, remove, canManage, canFeature, canOrder, orderGroup, setFeatured, reorder, refreshInterval, receiveResult }
+  return { configurations, templates, outputs, runtimes, selectedLatest, itemErrors, inaccessibleIds, latestErrors, actionError, loading, error, busyId, busyAction, retryingCards, selectedId, selectedOutputId,
+    selected, selectedOutput, reference, cards, cardGroups, select, closeDetail, editorOpen, editing, openEditor, closeDrawer, dismissDrawer, takeFocusReference, saved, refresh, refreshQueued, retryCard, resetPresentationOrder, setEnabled, rename, remove, canManage, canFeature, canOrder, orderGroup, setFeatured, reorder, refreshInterval, receiveResult }
 }

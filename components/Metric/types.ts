@@ -166,6 +166,7 @@ export interface MetricTemplateOutput {
   property?: string
   label?: string
   labelI18nKey?: string
+  displayHint?: Record<string, unknown>
   unit?: string
   metricKind?: string
   resultSemantics?:MetricOutputSemantics | null
@@ -332,6 +333,24 @@ export interface MetricContext {
   scope?: 'single' | 'children' | 'type'
   inheritance?: { targetType: string; label: string }
   readScopes?: import('./collection/types').MetricReadScopeOption[]
+  cardPresentation?: 'device-detail'
+  /** Optional action in the card menu, supplied by the host for a concrete result target. */
+  cardResultAction?: (result: MetricCardResult) => MetricCardAction | undefined
+}
+export interface MetricCardResult {
+  reference: MetricReference
+  name?: string
+  outputName?: string
+  sample?: MetricValue
+  value?: string
+  time?: number
+  /** Other visible outputs of this configuration, with card summaries first. */
+  relatedOutputs?: Omit<MetricCardResult, 'relatedOutputs'>[]
+}
+export interface MetricCardAction {
+  label: string
+  icon?: string
+  run: () => void
 }
 export interface MetricDataTarget { targetType: string; targetId: string }
 export interface MetricSourceSelection {
@@ -610,6 +629,12 @@ export interface MetricDimensionProvider {
   /** 通过所属业务的授权批量查询补充可见引用名称；未返回的对象保留标识，不授予导航或读取权限。 */
   resolveObjects?: (ownerIds: string[]) => Promise<MetricObjectSelection[]>
   useSourcePicker?: (context: Ref<MetricContext>) => MetricSourcePickerBinding
+  configurationAction?: {
+    label: MetricLabel
+    icon: string
+    panel: Component
+    supports: (configuration: MetricConfig, ownerId: string) => boolean
+  }
   canEdit?: (selection: MetricObjectSelection) => boolean
   toBusiness?: (selection: MetricObjectSelection) => RouteLocationRaw | undefined
 }

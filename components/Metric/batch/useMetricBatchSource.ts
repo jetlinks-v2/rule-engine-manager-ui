@@ -1,6 +1,7 @@
 import { onScopeDispose, ref, watch } from 'vue'
 import { errorText } from '../service'
 import { supportsSnapshotSource } from '../sourcePolicy'
+import { metricInputHint } from '../builtinReading'
 import type { MetricContext, MetricInputMapping, MetricSourcePicker, MetricSourceSelection, MetricTemplate, MetricTemplateInput } from '../types'
 
 export interface MetricBatchSourceProps {
@@ -22,7 +23,7 @@ export function useMetricBatchSource(props:MetricBatchSourceProps, selected:(val
     open.value = true; failure.value = ''
     try {
       const value = await props.picker({context:props.context,input:props.input,mapping:props.mapping,
-        inline:!!props.picker.editor,scheduled:supportsSnapshotSource(props.template,props.input),hint:props.template.options?.inputHints?.[props.input.id]})
+        inline:!!props.picker.editor,scheduled:supportsSnapshotSource(props.template,props.input),hint:metricInputHint(props.template, props.input)})
       if (value && token === generation && !props.disabled) selected(value)
     } catch (cause) { if (token === generation) failure.value = errorText(cause) }
     finally { if (token === generation) open.value = false }
