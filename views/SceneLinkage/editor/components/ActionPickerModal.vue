@@ -34,6 +34,7 @@
 <script setup lang="ts">
 import { computed, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { PROCESS_EXECUTOR } from '../../utils'
 
 type ActionType = string
 export type ActionPickerItem = {
@@ -48,7 +49,7 @@ export type ActionPickerItem = {
 const props = defineProps({
   open: { type: Boolean, default: false },
   supportedActions: { type: Array as PropType<string[]>, default: () => [] },
-  // 详细模式可传入后端支持的完整动作集合；快速模式继续使用固定的三项快捷动作。
+  // 详细模式传入原动作集合，快捷模式按当前宿主的支持目录过滤。
   actions: { type: Array as PropType<ActionPickerItem[]>, default: () => [] },
 })
 const emit = defineEmits<{
@@ -56,11 +57,19 @@ const emit = defineEmits<{
   selectDelay: []
   selectDevice: []
   selectNotify: []
+  selectOperations: []
   select: [type: string]
 }>()
 
 const { t } = useI18n()
 const defaultActions = computed<ActionPickerItem[]>(() => [
+  {
+    value: PROCESS_EXECUTOR,
+    provider: PROCESS_EXECUTOR,
+    icon: 'ThunderboltOutlined',
+    label: t('IotSceneLinkage.operations.title'),
+    description: t('IotSceneLinkage.operations.description'),
+  },
   {
     value: 'delay' as const,
     provider: 'delay',
@@ -91,7 +100,8 @@ function select(type: ActionType) {
   emit('select', type)
   if (type === 'delay') emit('selectDelay')
   else if (type === 'device') emit('selectDevice')
-  else emit('selectNotify')
+  else if (type === 'sceneNotify') emit('selectNotify')
+  else if (type === PROCESS_EXECUTOR) emit('selectOperations')
 }
 </script>
 

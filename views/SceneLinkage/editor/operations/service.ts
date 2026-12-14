@@ -1,0 +1,70 @@
+import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
+import { matchesOperation, operationOptions, scalarType, type Option } from './catalog'
+import { getProduct, querySceneSupportedActions, type SceneProviderInfo } from '../../../../api/scene-linkage'
+import { PROCESS_EXECUTOR, normalizeResult, toForm } from '../../utils'
+import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
+import { readSequence, type Reading, type Operation } from './sequence'
+
+interface SavedAction { executor?: string; configuration?: Record<string, unknown>; options?: unknown }
+interface SavedRule {
+  options?: { editorMode?: string }
+  actions?: SavedAction[]
+  branches?: { then?: { actions?: SavedAction[] }[] }[]
+}
+
+export async function checkSceneOperations(scene: SavedRule) {
+  const actions = processActions(scene)
+  if (!actions.length || scene.options?.editorMode !== 'quick') return true
+  try {
+    const provider = normalizeResult<SceneProviderInfo>(await querySceneSupportedActions()).data.find(item => item.provider === PROCESS_EXECUTOR)
+    if (!provider || actions.length !== 1) return false
+    const { configuration, options } = actions[0]
+    const steps = readSequence(configuration, options)
+    if (!steps) return false
+    const reliable = configuration?.reliable === true
+    if (reliable && !provider.reliableExecution) return false
+    let reading: Reading | undefined
+    if (steps.some(step => step.args.some(arg => arg.reading))) {
+      const form = toForm(scene)
+      if (!form.productId || form.triggerKind !== 'property' || form.multiTriggers?.length
+        || form.additionalConditions.some(item => item.type !== 'timeRange')) return false
+      const response = await getProduct(form.productId)
+      const raw = (response.result || response).metadata
+      const metadata = typeof raw === 'string' ? JSON.parse(raw) : raw
+      const source = metadata.properties?.find((item: ObjectPropertyMetadata) => item.id === form.propertyId)
+      const type = scalarType(source?.valueType)
+      if (!type) return false
+      reading = { type, id: source.id, name: source.name, unit: source.valueType.unit }
+    }
+    return matchesGroup(steps, await loadCatalogs(steps), reading, reliable)
+  } catch { return false }
+}
+
+export function processActions(scene: SavedRule): SavedAction[] {
+  return [...(scene.actions || []), ...(scene.branches || []).flatMap(branch =>
+    (branch.then || []).flatMap(group => group.actions || []))].filter(action => action.executor === PROCESS_EXECUTOR)
+}
+
+export async function loadTargetTypes(signal: AbortSignal) {
+  const types = await objectCapabilitiesApi({}).types(signal)
+  return types.filter(item => item.expands?.catalogVisible !== false && (item.i18nName || item.name))
+    .map(item => ({ value: item.id, label: item.i18nName || item.name }))
+}
+
+const targetKey = ({ target }: Operation) => JSON.stringify([target.type, target.id])
+
+/** 操作排序和参数不影响目标的能力目录。 */
+export function targetSetKey(steps: Operation[]) {
+  return JSON.stringify([...new Set(steps.map(targetKey))].sort())
+}
+
+export async function loadCatalogs(steps: Operation[], signal?: AbortSignal) {
+  const api = objectCapabilitiesApi({})
+  const targets = new Map(steps.map(step => [targetKey(step), step.target]))
+  return new Map(await Promise.all([...targets].map(async ([key, { type, id }]) =>
+    [key, operationOptions(await api.models(type, id, signal))] as const)))
+}
+
+export function matchesGroup(steps: Operation[], catalogs: Map<string, Option[]>, reading: Reading | undefined, reliable: boolean) {
+  return steps.every(step => matchesOperation(step, catalogs.get(targetKey(step)) || [], reading, reliable))
+}

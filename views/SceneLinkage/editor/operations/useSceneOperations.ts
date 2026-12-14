@@ -1,0 +1,81 @@
+import { computed, ref, shallowRef, watch, type Ref } from 'vue'
+import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
+import { PROCESS_EXECUTOR, type SceneLinkageForm } from '../../utils'
+import { scalarType } from './catalog'
+import { loadCatalogs, matchesGroup, targetSetKey } from './service'
+import { readSequence, sequenceAction, type Operation, type Reading } from './sequence'
+
+export function useSceneOperations(form: SceneLinkageForm, properties: Ref<ObjectPropertyMetadata[]>,
+  providers: Ref<string[]>, hostReliable: Ref<boolean>) {
+  const editing = ref<number>()
+  const current = computed(() => form.actions.find(action => action.type === PROCESS_EXECUTOR))
+  const steps = computed(() => readSequence(current.value?.config, current.value?.options))
+  const supported = computed(() => providers.value.includes(PROCESS_EXECUTOR))
+  const target = computed(() => !form.multiTriggers?.length && !form.allDevices && !form.dynamicScope
+    && ['property', 'event', 'online', 'offline', 'state'].includes(form.triggerKind)
+    && form.deviceIds.length === 1 && form.scopeOptions?.names?.[0]
+    ? { type: 'device', id: form.deviceIds[0], name: form.scopeOptions.names[0] } : undefined)
+  const reading = computed<Reading | undefined>(() => {
+    if (form.multiTriggers?.length || form.triggerKind !== 'property' || form.additionalConditions.some(item => item.type !== 'timeRange')) return
+    const property = properties.value.find(item => item.id === form.propertyId)
+    const type = scalarType(property?.valueType)
+    if (type && property?.name) return { type, id: property.id, name: property.name, unit: property.valueType.unit }
+  })
+  const choices = computed(() => form.actions.length ? providers.value.filter(provider => provider !== PROCESS_EXECUTOR) : providers.value)
+  const reliable = computed(() => current.value?.config?.reliable === true)
+  // 能力预览只在目标集合改变时刷新。保存和启用必须独立读取最新声明。
+  const preview = shallowRef<Awaited<ReturnType<typeof loadCatalogs>>>()
+  const canSubmitReliably = computed(() => !!steps.value && !!preview.value
+    && matchesGroup(steps.value, preview.value, reading.value, true))
+  const checking = ref(false)
+  watch(() => hostReliable.value && supported.value && steps.value && targetSetKey(steps.value), async (targets, _, onCleanup) => {
+    preview.value = undefined
+    checking.value = false
+    if (!targets || !steps.value) return
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
+    checking.value = true
+    try {
+      const catalogs = await loadCatalogs(steps.value, controller.signal)
+      if (!controller.signal.aborted) preview.value = catalogs
+    } catch {
+      // 读取失败保留原有可靠选择，禁止静默降级。
+    } finally {
+      if (!controller.signal.aborted) checking.value = false
+    }
+  }, { immediate: true })
+  function setReliable(checked: boolean) {
+    if (!current.value?.config || !steps.value || (checked && !canSubmitReliably.value)) return
+    if (checked) current.value.config.reliable = true
+    else delete current.value.config.reliable
+  }
+  function update(next: Operation[]) {
+    if (!next.length) form.actions = []
+    else {
+      const action = sequenceAction(next, current.value?.config?.reliable)
+      form.actions = [{ ...current.value, ...action, options: { ...current.value?.options, ...action.options } }]
+    }
+    editing.value = undefined
+  }
+  function apply(operation: Operation) {
+    const next = [...(steps.value || [])]
+    next[editing.value ?? next.length] = operation
+    update(next)
+  }
+  function move(index: number, by: number) {
+    const next = [...(steps.value || [])]
+    if (!next[index] || !next[index + by]) return
+    next.splice(index + by, 0, ...next.splice(index, 1))
+    update(next)
+  }
+  async function validate() {
+    if (!current.value) return true
+    if (!supported.value || form.actions.length !== 1 || !steps.value) return false
+    if (reliable.value && !hostReliable.value) return false
+    try { return matchesGroup(steps.value, await loadCatalogs(steps.value), reading.value, reliable.value) }
+    catch { return false }
+  }
+  return { editing, current, steps, supported, choices, target, reading, apply, move, validate,
+    reliable, canSubmitReliably, checking, setReliable,
+    remove: (index: number) => update((steps.value || []).filter((_, i) => i !== index)) }
+}

@@ -1,5 +1,7 @@
-import { AI_EVENT_RESULT_COLUMNS } from './utils'
+import { PROCESS_EXECUTOR, AI_EVENT_RESULT_COLUMNS, isManualTimeRangeGate } from './utils'
+import { cloneDeep } from 'lodash-es'
 import { resolveInitialEditorMode } from './editor/editorMode'
+import { readSequence } from './editor/operations/sequence'
 export { hasUnsupportedLegacyAlarmAction } from './sceneRule'
 
 export interface SceneCompatibilityResult {
@@ -11,7 +13,7 @@ type SceneRecord = Record<string, any>
 
 const SUPPORTED_TRIGGERS = new Set(['manual', 'timer', 'device', 'alarm', 'ai-event', 'multi'])
 const SUPPORTED_DEVICE_OPERATORS = new Set(['reportProperty', 'reportEvent', 'online', 'offline', 'state'])
-const SUPPORTED_ACTIONS = new Set(['delay', 'device', 'sceneNotify', 'device-data', 'alarm-record-query'])
+const SUPPORTED_ACTIONS = new Set(['delay', 'device', 'sceneNotify', 'device-data', 'alarm-record-query', PROCESS_EXECUTOR])
 const TEMPLATE_OMIT_KEYS = new Set([
   'id',
   'branchId',
@@ -85,6 +87,12 @@ function validateActions(branch: SceneRecord): SceneCompatibilityResult {
   if (groups.length !== 1 || groups[0].parallel === true) return unsupported('IotSceneLinkage.message.unsupportedBranch')
 
   const actions = asArray(groups[0].actions)
+  const process = actions.find(action => action.executor === PROCESS_EXECUTOR)
+  if (process && (actions.at(-1) !== process || !readSequence(process.configuration, process.options)
+    || asArray(process.terms).length || actions.slice(0, -1).some(item =>
+      !isManualTimeRangeGate(item) && !['device-data', 'alarm-record-query'].includes(item.executor)))) {
+    return unsupported('IotSceneLinkage.operations.unavailable')
+  }
   if (actions.some(action => !SUPPORTED_ACTIONS.has(String(action.executor || '')))) {
     return unsupported('IotSceneLinkage.message.unsupportedAction')
   }
@@ -114,6 +122,7 @@ export function getSceneCompatibility(scene: unknown): SceneCompatibilityResult 
   if (!triggerResult.supported) return triggerResult
 
   const branches = asArray(scene.branches)
+  if (asArray(scene.actions).length) return unsupported('IotSceneLinkage.message.unsupportedBranch')
   if (branches.length !== 1) return unsupported('IotSceneLinkage.message.unsupportedBranch')
   if (asArray(branches[0].when).some(term => !isSupportedTerm(term))) {
     return unsupported('IotSceneLinkage.message.unsupportedCondition')
@@ -141,7 +150,8 @@ function stripTemplateInstanceFields(scene: unknown): unknown {
   if (Array.isArray(scene)) return scene.map(stripTemplateInstanceFields)
   if (!isRecord(scene)) return scene
   return Object.entries(scene).reduce<SceneRecord>((result, [key, value]) => {
-    if (!TEMPLATE_OMIT_KEYS.has(key)) result[key] = Array.isArray(value)
+    if (key === 'configuration' && scene.executor === PROCESS_EXECUTOR) result[key] = cloneDeep(value)
+    else if (!TEMPLATE_OMIT_KEYS.has(key)) result[key] = Array.isArray(value)
       ? value.map(item => isRecord(item) || Array.isArray(item) ? stripTemplateInstanceFields(item) : item)
       : isRecord(value) ? stripTemplateInstanceFields(value) : value
     return result

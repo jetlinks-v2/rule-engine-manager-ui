@@ -63,8 +63,12 @@
 				<div class="scene-editor__rule-group-body">
 					<p v-if="!form.actions.length && !legacyAlarmActionReadOnly" class="scene-editor__empty-hint">{{ $t('IotSceneLinkage.editor.actionEmptyHint') }}</p>
 					<template v-for="(action, index) in form.actions" :key="index">
+					<OperationList v-if="action.type === PROCESS_EXECUTOR" :steps="operations.steps.value" :available="operations.supported.value"
+                       :reliable="operations.reliable.value" :can-submit-reliably="operations.canSubmitReliably.value"
+                       :checking="operations.checking.value" @reliability="operations.setReliable"
+                       @edit="operationIndex = $event" @remove="operations.remove" @move="operations.move" />
 					<NotifyActionRow
-						v-if="action.type === 'sceneNotify'"
+						v-else-if="action.type === 'sceneNotify'"
 						:action="action"
 						:index="index"
 						:auto-open="autoOpenActionIndex === index"
@@ -92,7 +96,8 @@
 					<article v-if="legacyAlarmActionReadOnly" class="scene-editor__rule-card scene-editor__rule-card--action scene-editor__action-row--readonly"><header><span class="scene-editor__action-icon"><AIcon type="AlertOutlined"/></span><strong>{{ $t('IotSceneLinkage.summary.legacyAlarmAction') }}</strong></header><div class="scene-editor__rule-card-description">{{ $t('IotSceneLinkage.message.legacyConfigurationUnsupported') }}</div></article>
 				<a-button block
 				          :class="['scene-editor__add', { 'scene-editor__invalid': hasError('action') || hasError('notify'), 'scene-editor__add--secondary': form.actions.length || legacyAlarmActionReadOnly }]"
-				          @click="actionPickerVisible = true">
+				          :disabled="!!operations.current.value && (!operations.supported.value || !operations.steps.value)"
+				          @click="operations.current.value ? operationIndex = operations.steps.value?.length : actionPickerVisible = true">
 					<AIcon type="PlusOutlined"/>
 					{{ $t('IotSceneLinkage.editor.addAction') }}
 				</a-button>
@@ -135,9 +140,13 @@
 		</main>
 		<TriggerPickerModal :open="triggerPickerVisible" :options="availableTriggerOptions" @cancel="cancelTriggerPicker"
 		                    @select="selectTriggerFromPicker"/>
+        <OperationEditor v-if="operationIndex !== undefined" :initial="operations.steps.value?.[operationIndex]"
+          :target="operations.target.value" :reading="operations.reading.value"
+          @cancel="operationIndex = undefined" @apply="operations.apply" />
 		<ActionPickerModal
 			:open="actionPickerVisible"
-			:supported-actions="supportedActions"
+			:supported-actions="operations.choices.value"
+            @select-operations="actionPickerVisible = false; operationIndex = 0"
 			@cancel="actionPickerVisible = false"
 			@select-delay="addDelay"
 			@select-device="openAction('device')"
@@ -279,7 +288,7 @@ import { onlyMessage } from '@jetlinks-web-core/utils/comm'
 import { isPrivateDeployment } from '@jetlinks-web-core/utils/deployment'
 import { createSceneLinkage, getProduct, getSceneDetail, queryCurrentSceneNotifyUser, queryProtocolUnits, querySceneNotifyMethods, querySceneNotifyUsers, querySceneSupportedActions, querySceneSupportedTriggers, updateSceneLinkage, type SceneNotifyMethod, type SceneNotifyUser, type SceneProviderInfo } from '../../../api/scene-linkage'
 import { canReceiveProfileBackedNotification, getNotifyUserOrganization, mergeNotifyUsersById } from '../../../utils/notifyUser'
-import { applyMultiTriggerForm, buildRequest, defaultForm, formatSceneDuration, MULTI_TRIGGER_PROVIDERS, normalizeResult, toForm, type SceneConditionForm, type SceneEditorMode, type SceneLinkageForm, type SceneMultiTriggerForm, type SceneTimeRange, type SceneTriggerKind } from '../utils'
+import { PROCESS_EXECUTOR, applyMultiTriggerForm, buildRequest, defaultForm, formatSceneDuration, MULTI_TRIGGER_PROVIDERS, normalizeResult, toForm, type SceneConditionForm, type SceneEditorMode, type SceneLinkageForm, type SceneMultiTriggerForm, type SceneTimeRange, type SceneTriggerKind } from '../utils'
 import DetailedSceneEditor from './detail/DetailedSceneEditor.vue'
 import { createClearedDetailedDraft, mergeDetailedDraft, mergeQuickDraft, resolveInitialEditorMode, resolveLockedTriggerProviders, type SceneRuleRecord } from './editorMode'
 import { changeSceneNotifyMethod, isSceneNotifyConfigured, requiresSceneNotifyRecipients } from '../../../utils/sceneNotify'
@@ -288,6 +297,9 @@ import { getSceneCompatibility } from '../sceneCompatibility'
 import { SCENE_TRIGGER_CATEGORIES } from './triggerPickerOptions'
 import { hasUnsupportedLegacyAction, hasUnsupportedLegacyAlarmAction } from '../sceneRule'
 import ActionPickerModal from './components/ActionPickerModal.vue'
+import OperationList from './operations/OperationList.vue'
+import OperationEditor from './operations/OperationEditor.vue'
+import { useSceneOperations } from './operations/useSceneOperations'
 import ConditionPickerModal from './components/ConditionPickerModal.vue'
 import DeviceActionRow from './components/DeviceActionRow.vue'
 import SceneNodeCard from './components/SceneNodeCard.vue'
@@ -479,9 +491,19 @@ const availableTriggerOptions = computed(() => {
     : triggerOptions.value
   return options
 })
+const reliableExecution = ref(false)
+const operations = useSceneOperations(form, properties, supportedActions, reliableExecution)
+const operationIndex = operations.editing
 const isActionSupported = (provider: string) => supportedActions.value.includes(provider)
 const actionIcon = (type: string) => type === 'delay' ? 'ClockCircleOutlined' : 'ControlOutlined'
-async function loadSceneProviders() { const [triggers, actions] = await Promise.all([querySceneSupportedTriggers(), querySceneSupportedActions()]); triggerProviders.value = normalizeResult(triggers).data; supportedTriggers.value = triggerProviders.value.map(item => item.provider); supportedActions.value = normalizeResult(actions).data.map((item: SceneProviderInfo) => item.provider) }
+async function loadSceneProviders() {
+  const [triggers, actions] = await Promise.all([querySceneSupportedTriggers(), querySceneSupportedActions()])
+  triggerProviders.value = normalizeResult(triggers).data
+  supportedTriggers.value = triggerProviders.value.map(item => item.provider)
+  const providers = normalizeResult<SceneProviderInfo>(actions).data
+  supportedActions.value = providers.map(item => item.provider)
+  reliableExecution.value = providers.some(item => item.provider === PROCESS_EXECUTOR && item.reliableExecution === true)
+}
 async function loadThingModelUnits() { const response: any = await queryProtocolUnits(); const units = Array.isArray(response) ? response : response?.result; if (Array.isArray(units)) setThingModelUnitNames(units) }
 async function loadMetadata(open: boolean) { if (open) await reloadMetadata() }
 function addMultiTrigger() { beginMultiTrigger(); if (addingMultiTrigger.value) triggerPickerVisible.value = true }
@@ -809,7 +831,7 @@ async function validate() {
   const invalid = (field: string, message: string, params?: Record<string, unknown>) => {
     validation.field = field
     validation.message = message
-    onlyMessage(t(message, params), 'warning')
+    onlyMessage(t(message, params || {}), 'warning')
     return false
   }
   if (!form.name?.trim()) return invalid('name', 'IotSceneLinkage.message.nameRequired')
@@ -839,6 +861,7 @@ async function validate() {
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && condition.ranges.some(range => range.start === range.end))) return invalid('condition', 'IotSceneLinkage.message.timeRangeInvalid')
   if (form.additionalConditions.some(condition => condition.type === 'deviceProperty' && isEmptyValue(condition.value))) return invalid('condition', 'IotSceneLinkage.message.conditionValueRequired')
   if (!form.actions.length) return invalid('action', 'IotSceneLinkage.message.actionRequired')
+  if (!await operations.validate()) return invalid('action', 'IotSceneLinkage.operations.check')
   if (form.actions.some(hasIncompleteDeviceAction)) return invalid('action', 'IotSceneLinkage.message.deviceActionRequired')
   if (form.actions.some(hasMissingWritePropertyValue)) return invalid('action', 'IotSceneLinkage.message.deviceActionValueRequired')
   const missingFunctionInputs = (await Promise.all(form.actions.filter(action => action.type === 'device').map(getMissingFunctionInputs))).flat()

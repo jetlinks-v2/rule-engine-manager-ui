@@ -1,4 +1,6 @@
 import { deviceScopeSummaryParts } from './deviceScopeLabel'
+import { PROCESS_EXECUTOR } from '../utils'
+import { operationText, readSequence } from './operations/sequence'
 import type { SceneRuleRecord } from './editorMode'
 import { getNotificationSummary } from './notificationSummary'
 import type { SceneNotifyMethod, SceneNotifyUser } from '../../../api/scene-linkage'
@@ -48,6 +50,11 @@ export function notificationSummaryParts(notification: { method: string; recipie
 /** 按原生动作模型生成只读摘要；名称来自 options，执行参数和未知扩展字段从不回写。 */
 export function actionNodeSummaryParts(action: SceneRuleRecord, t: SummaryTranslate, context: SummaryContext = {}): SummaryPart[] {
   const executor = String(action.executor || '')
+  if (executor === PROCESS_EXECUTOR) {
+    const steps = readSequence(action.configuration, action.options)
+    return steps?.map(step => summaryField(operationText(step, t))).flatMap((part, index) =>
+      index ? [summaryPlainText(' → '), part] : [part]) || [summaryPlainText(t('IotSceneLinkage.operations.unavailable'))]
+  }
   const options = record(action.options)
   const fallback = t('IotSceneLinkage.detail.previewUnconfigured')
   if (executor === 'sceneNotify') return notificationSummaryParts(getNotificationSummary(action.configuration, options, t, context.users, context.methods), t)

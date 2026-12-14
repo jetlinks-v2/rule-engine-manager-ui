@@ -16,6 +16,7 @@ export const formatSceneDuration = (t: SceneTranslator, seconds: number) => seco
 
 /** 与后端 MultiTrigger 约定保持一致，手动、采集及嵌套组合不参与任一触发。 */
 export const MULTI_TRIGGER_PROVIDERS = ['device', 'timer', 'alarm', 'ai-event'] as const
+export const PROCESS_EXECUTOR = 'thing-process'
 
 export const AI_EVENT_RESULT_COLUMNS = ['hitResults', 'maxTargetScore', 'targetCount', 'results', 'numberResults'] as const
 
@@ -75,7 +76,7 @@ export interface SceneAlarmTriggerConfig {
 
 export interface SceneActionForm {
   actionId?: number
-  type: 'delay' | 'device' | 'sceneNotify'
+  type: 'delay' | 'device' | 'sceneNotify' | typeof PROCESS_EXECUTOR
   time?: number
   unit?: 'seconds' | 'minutes' | 'hours'
   config?: Record<string, any>
@@ -341,7 +342,7 @@ const parseTimer = (timer: any, form: SceneLinkageForm) => {
 const normalizeTime = (value: unknown) => String(value || '').slice(0, 5)
 const MANUAL_TIME_RANGE_GATE = '__sceneManualTimeRangeGate'
 
-const isManualTimeRangeGate = (action: any) => action?.executor === 'delay'
+export const isManualTimeRangeGate = (action: any) => action?.executor === 'delay'
   && action.options?.[MANUAL_TIME_RANGE_GATE] === true
 
 const toTimeRange = (value: unknown) => {
@@ -555,6 +556,7 @@ export const toForm = (detail: any): SceneLinkageForm => {
       if (action.executor === 'delay') return [{ actionId: action.actionId, type: 'delay', time: action.delay?.time, unit: action.delay?.unit, options: action.options }]
       if (action.executor === 'device') return [{ actionId: action.actionId, type: 'device', config: action.device, options: action.options }]
       if (action.executor === 'sceneNotify') return [{ actionId: action.actionId, type: 'sceneNotify', config: action.configuration, options: action.options }]
+      if (action.executor === PROCESS_EXECUTOR) return [{ actionId: action.actionId, type: PROCESS_EXECUTOR, config: action.configuration, options: action.options }]
       return []
     }),
   } as SceneLinkageForm
@@ -873,6 +875,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   const actions = [...manualTimeRangeGate, ...conditionActions, ...form.actions.map(action => {
     const actionId = ensureActionId(action)
     const options = buildActionOptions(action)
+    if (action.type === PROCESS_EXECUTOR) return { actionId, executor: action.type, configuration: action.config, options }
     if (action.type === 'delay') return { actionId, executor: 'delay', delay: { time: action.time || 1, unit: action.unit || 'seconds' }, options }
     if (action.type === 'sceneNotify') {
       const { template: _template, ...configuration } = action.config || {}
