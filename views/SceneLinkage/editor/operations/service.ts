@@ -1,7 +1,7 @@
 import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
 import { matchesOperation, operationOptions, scalarType, type Option } from './catalog'
 import { getProduct, querySceneSupportedActions, type SceneProviderInfo } from '../../../../api/scene-linkage'
-import { PROCESS_EXECUTOR, normalizeResult, toForm } from '../../utils'
+import { PROCESS_EXECUTOR, normalizeResult, toForm, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import { readSequence, type Reading, type Operation } from './sequence'
 
@@ -10,6 +10,29 @@ interface SavedRule {
   options?: { editorMode?: string }
   actions?: SavedAction[]
   branches?: { then?: { actions?: SavedAction[] }[] }[]
+}
+
+export interface TriggerEventMetadata {
+  id: string
+  outputs?: ObjectPropertyMetadata[]
+  output?: ObjectPropertyMetadata[] | { properties?: ObjectPropertyMetadata[] }
+  valueType?: { properties?: ObjectPropertyMetadata[] }
+}
+
+export function eventOutputs(event?: TriggerEventMetadata): ObjectPropertyMetadata[] {
+  const output = event?.output
+  return event?.outputs || (Array.isArray(output) ? output : output?.properties) || event?.valueType?.properties || []
+}
+
+// 保存与启用共用来源校验。事件输出和设备属性可能重名，不能仅按字段名重新绑定。
+export function triggerReading(form: SceneLinkageForm, properties: ObjectPropertyMetadata[], events: TriggerEventMetadata[]): Reading | undefined {
+  if (form.multiTriggers?.length || form.additionalConditions.some(item => item.type !== 'timeRange')) return
+  const event = form.triggerKind === 'event' && form.eventId && form.eventOutputId
+    && form.eventTermValue !== undefined && form.eventTermValue !== '' ? events.find(item => item.id === form.eventId) : undefined
+  const source = event ? eventOutputs(event).find(field => field.id === form.eventOutputId)
+    : form.triggerKind === 'property' ? properties.find(field => field.id === form.propertyId) : undefined
+  const type = scalarType(source?.valueType)
+  if (source?.name && type) return { id: source.id, name: source.name, type, unit: source.valueType.unit, ...(event ? { eventId: event.id } : {}) }
 }
 
 export async function checkSceneOperations(scene: SavedRule) {
@@ -26,15 +49,12 @@ export async function checkSceneOperations(scene: SavedRule) {
     let reading: Reading | undefined
     if (steps.some(step => step.args.some(arg => arg.reading))) {
       const form = toForm(scene)
-      if (!form.productId || form.triggerKind !== 'property' || form.multiTriggers?.length
-        || form.additionalConditions.some(item => item.type !== 'timeRange')) return false
+      if (!form.productId) return false
       const response = await getProduct(form.productId)
       const raw = (response.result || response).metadata
       const metadata = typeof raw === 'string' ? JSON.parse(raw) : raw
-      const source = metadata.properties?.find((item: ObjectPropertyMetadata) => item.id === form.propertyId)
-      const type = scalarType(source?.valueType)
-      if (!type) return false
-      reading = { type, id: source.id, name: source.name, unit: source.valueType.unit }
+      reading = triggerReading(form, metadata.properties || [], metadata.events || [])
+      if (!reading) return false
     }
     return matchesGroup(steps, await loadCatalogs(steps), reading, reliable)
   } catch { return false }

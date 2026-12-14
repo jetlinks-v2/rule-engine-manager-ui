@@ -8,6 +8,8 @@ import { getSceneCompatibility, toSceneTemplate } from '../views/SceneLinkage/sc
 import { AUTOMATABLE, readSequence, sequenceAction, type Operation } from '../views/SceneLinkage/editor/operations/sequence'
 import { matchesOperation, operationFields, operationOptions } from '../views/SceneLinkage/editor/operations/catalog'
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
+import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
+import { triggerReading } from '../views/SceneLinkage/editor/operations/service'
 import { checkSceneOperations } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
@@ -225,4 +227,60 @@ test('trigger success and missing, accepted or failed process results are distin
   for (const [processResult, status] of [[undefined, 'warning'], ['pending', 'warning'], ['accepted', 'warning'], ['failed', 'error'], ['completed', 'success']]) {
     assert.equal(recordState({ id: 'p', executor: 'thing-process', attrs: { processResult } }).status, status)
   }
+})
+
+test('event readings bind to the selected output, reject changed sources and preserve validity', () => {
+  const form = defaultForm()
+  Object.assign(form, { triggerKind: 'event', productId: 'p', eventId: 'hot', eventOutputId: 'temperature', eventTermValue: 0 })
+  const field = { id: 'temperature', name: '最高温度', valueType: { type: 'double', unit: 'celsius' } }
+  const event = triggerReading(form, [], [{ id: 'hot', output: { properties: [field] } }])
+  assert.equal(event?.eventId, 'hot')
+  const step = { ...first, args: [{ ...first.args[0], reading: event }] }
+  const group = sequenceAction([step], true, 45000)
+  assert.deepEqual(group.config.parameters.step1_arg0.root.path, ['data', 'temperature'])
+  assert.deepEqual(readSequence(group.config, group.options), [step])
+  const options = [{ provider: 'source', capability: 'set', name: '设置', reliable: false,
+    fields: [{ key: 'properties', nested: true, choices: [{ ...field, id: 'key' }] }] }]
+  assert.equal(matchesOperation(step, options, event), true)
+  assert.equal(matchesOperation(step, options, reading), false)
+  assert.equal(readSequence({ ...group.config, validForMillis: 0 }, group.options), undefined)
+  assert.equal(readSequence({ ...group.config, reliable: false }, group.options), undefined)
+  const altered = structuredClone(group)
+  altered.config.parameters.step1_arg0.root.path[0] = 'properties'
+  assert.equal(readSequence(altered.config, altered.options), undefined)
+  form.eventId = 'other'
+  assert.equal(triggerReading(form, [], [{ id: 'hot', outputs: [field] }]), undefined)
+})
+
+test('recovery reloads the execution, prevents double submission and reuses an uncertain request', async t => {
+  const requests: { requestId: string; reason: string }[] = []
+  let state = 'attention'
+  setSceneTestRequestHandler(async (method, url, data) => {
+    if (method === 'get') {
+      assert.equal(url, '/process/executions/run')
+      return { result: { state, canRedrive: state === 'attention' } }
+    }
+    assert.equal(url, '/process/executions/run/_redrive')
+    requests.push(data as { requestId: string; reason: string })
+    if (requests.length === 1) throw new Error('response lost')
+    state = 'pending'
+    return { result: { executionId: 'run' } }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const model = useSceneProcessProgress('run')
+  assert.equal(model.progress.value, undefined)
+  await model.refresh()
+  model.reason.value = '  '
+  await model.recover()
+  assert.equal(requests.length, 0)
+  model.reason.value = '  service restored  '
+  await Promise.all([model.recover(), model.recover()])
+  assert.equal(requests.length, 1)
+  assert.equal(model.problem.value, 'recoveryUnknown')
+  await model.recover()
+  assert.deepEqual(requests[0], requests[1])
+  assert.equal(requests[0].reason, 'service restored')
+  assert.equal(model.progress.value?.state, 'pending')
+  assert.equal(model.canSubmit.value, false)
+  assert.equal(model.problem.value, '')
 })

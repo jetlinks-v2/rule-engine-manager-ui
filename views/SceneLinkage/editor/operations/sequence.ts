@@ -5,7 +5,7 @@ import { PROCESS_EXECUTOR } from '../../utils'
 export const AUTOMATABLE = 'scene:automatable'
 type Scalar = number | boolean | string
 export type ScalarType = 'number' | 'string' | 'boolean'
-export interface Reading { id: string; name: string; type: ScalarType; unit?: string }
+export interface Reading { eventId?: string; id: string; name: string; type: ScalarType; unit?: string }
 export interface Argument {
   path: string[]
   name: string
@@ -31,7 +31,7 @@ export const validFieldKey = (key: unknown): key is string =>
 const expression = (root: Dictionary) => ({ version: 1, root })
 
 /** 只编码快捷页能完整还原的顺序操作。目标绑定和执行参数只有一份，options 仅存展示名称。 */
-export function sequenceAction(operations: Operation[], reliable?: boolean) {
+export function sequenceAction(operations: Operation[], reliable?: boolean, validForMillis?: number) {
   const actions: Dictionary = {}, bindings: Dictionary = {}, parameters: Dictionary = {}, defaults: Dictionary = {}
   const labels: Dictionary = {}
   const body = operations.map((operation, index) => {
@@ -43,7 +43,7 @@ export function sequenceAction(operations: Operation[], reliable?: boolean) {
     }
     labels[id] = {
       target: operation.target.name || '', fields: operation.args.map(arg => ({
-        parameter: arg.path[0], name: arg.name, ...(arg.reading ? { source: arg.reading.name, unit: arg.reading.unit || '' } : {}),
+        parameter: arg.path[0], name: arg.name, ...(arg.reading ? { source: arg.reading.name, unit: arg.reading.unit || '', ...(arg.reading.eventId ? { eventId: arg.reading.eventId } : {}) } : {}),
       })),
     }
     for (const [position, arg] of operation.args.entries()) {
@@ -53,7 +53,7 @@ export function sequenceAction(operations: Operation[], reliable?: boolean) {
       if (arg.reading) {
         const param = id + '_arg' + position
         defaults[param] = type === 'number' ? 0 : type === 'boolean' ? false : ''
-        parameters[param] = expression({ type: 'reference', id: 'data', path: ['properties', arg.reading.id] })
+        parameters[param] = expression({ type: 'reference', id: 'data', path: [arg.reading.eventId ? 'data' : 'properties', arg.reading.id] })
         node = { type: 'reference', id: param, path: [] }
       } else {
         if (!scalar(arg.value)) throw new Error('Invalid operation argument')
@@ -72,7 +72,7 @@ export function sequenceAction(operations: Operation[], reliable?: boolean) {
   }
   return {
     type: PROCESS_EXECUTOR, options: { labels },
-    config: { operation: 'execute', template, actions: bindings, parameters, ...(reliable === undefined ? {} : { reliable }) },
+    config: { operation: 'execute', template, actions: bindings, parameters, ...(reliable === undefined ? {} : { reliable }), ...(reliable && validForMillis !== undefined ? { validForMillis } : {}) },
   } as const
 }
 
@@ -80,6 +80,8 @@ export function sequenceAction(operations: Operation[], reliable?: boolean) {
 export function readSequence(config: unknown, options: unknown): Operation[] | undefined {
   if (!record(config) || !record(config.template) || !record(config.actions) || !record(config.parameters)) return
   if (config.reliable !== undefined && typeof config.reliable !== 'boolean') return
+  const validity = config.validForMillis
+  if (validity !== undefined && (!config.reliable || typeof validity !== 'number' || !Number.isSafeInteger(validity) || validity < 1)) return
   const { template, actions, parameters } = config
   if (!record(template.root) || !Array.isArray(template.root.body) || !record(template.actions) || !record(template.parameters)) return
   if (!record(options) || !record(options.labels)) return
@@ -115,7 +117,8 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
         const param = parameters[node.id], value = template.parameters[node.id]
         if (!record(param) || !record(param.root) || !Array.isArray(param.root.path) || !nonBlank(param.root.path[1])
           || !scalar(value) || !nonBlank(label.source)) return
-        args.push({ name: label.name, path, reading: { id: param.root.path[1], name: label.source, type: typeof value as ScalarType,
+        if (!validFieldKey(param.root.path[1]) || (label.eventId !== undefined && !nonBlank(label.eventId))) return
+        args.push({ name: label.name, path, reading: { ...(label.eventId ? { eventId: label.eventId } : {}), id: param.root.path[1], name: label.source, type: typeof value as ScalarType,
           unit: typeof label.unit === 'string' ? label.unit : '' } })
       } else return
     }
@@ -125,7 +128,7 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
       ...(declaration.completion === 'accepted' ? { completion: 'accepted' as const } : {}),
     })
   }
-  if (operations.length && isEqual(sequenceAction(operations, config.reliable).config, config)) return operations
+  if (operations.length && isEqual(sequenceAction(operations, config.reliable, validity).config, config)) return operations
 }
 
 export function operationText(operation: Operation, t: (key: string, values?: Record<string, unknown>) => string) {

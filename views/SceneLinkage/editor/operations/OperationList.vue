@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { operationText, type Operation } from './sequence'
-defineProps<{ steps?: Operation[]; available: boolean; reliable: boolean; issue?: { reason: string; index?: number; name?: string }; checking: boolean }>()
-defineEmits<{ edit: [index: number]; remove: [index: number]; move: [index: number, by: number]; reliability: [checked: boolean] }>()
+defineProps<{ steps?: Operation[]; available: boolean; reliable: boolean; validForMillis?: number; issue?: { reason: string; index?: number; name?: string }; checking: boolean }>()
+defineEmits<{ edit: [index: number]; remove: [index: number]; move: [index: number, by: number]; reliability: [checked: boolean]; validity: [seconds?: number | null] }>()
 const { t } = useI18n()
 </script>
 
@@ -31,6 +31,12 @@ const { t } = useI18n()
       :description="t('IotSceneLinkage.operations.reliableUnavailable')" />
     <small v-else-if="issue">{{ t('IotSceneLinkage.operations.' + issue.reason, issue) }}</small>
     <small v-else>{{ t('IotSceneLinkage.operations.reliableHelp') }}</small>
+    <label v-if="available && reliable" class="operation-validity">
+      {{ t('IotSceneLinkage.operations.validity') }}
+      <a-input-number :value="validForMillis === undefined ? null : validForMillis / 1000" :min="0.001" :precision="3"
+        :placeholder="t('IotSceneLinkage.operations.noDeadline')" @update:value="$emit('validity', $event)" />
+    </label>
+    <small v-if="available && reliable">{{ t('IotSceneLinkage.operations.validityHelp') }}</small>
   </section>
 </template>
 
@@ -43,5 +49,7 @@ const { t } = useI18n()
 .operation-controls { margin-inline-start: auto; }
 .operation-controls :deep(.ant-btn) { padding: 0; width: 32px; }
 .operation-reliable { display: grid; gap: 6px; margin-block: 12px; }
+.operation-validity { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.operation-validity :deep(.ant-input-number) { width: 150px; }
 .operation-reliable small { color: var(--ant-color-text-secondary, #667085); line-height: 1.6; }
 </style>

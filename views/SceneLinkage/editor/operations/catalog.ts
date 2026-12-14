@@ -96,7 +96,7 @@ export function matchesOperation(operation: Operation, options: Option[], readin
   return !!fields && operation.args.every((arg, index) => {
     const field = fields[index].input
     if (!field) return false
-    if (arg.reading) return !!reading && arg.reading.id === reading.id && arg.reading.type === reading.type
+    if (arg.reading) return !!reading && arg.reading.eventId === reading.eventId && arg.reading.id === reading.id && arg.reading.type === reading.type
       && (arg.reading.unit || '') === (reading.unit || '') && acceptsReading(field, reading)
     const value = arg.value, spec = field.valueType
     if (!scalar(value) || typeof value !== scalarType(spec) || value === '') return false

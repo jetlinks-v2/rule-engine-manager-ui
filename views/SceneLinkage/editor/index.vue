@@ -65,6 +65,7 @@
 					<template v-for="(action, index) in form.actions" :key="index">
 					<OperationList v-if="action.type === PROCESS_EXECUTOR" :steps="operations.steps.value" :available="operations.supported.value"
                        :reliable="operations.reliable.value" :issue="operations.issue.value"
+                       :valid-for-millis="action.config?.validForMillis" @validity="operations.setValidity"
                        :checking="operations.checking.value" @reliability="operations.setReliable"
                        @edit="operationIndex = $event" @remove="operations.remove" @move="operations.move" />
 					<NotifyActionRow
@@ -298,6 +299,7 @@ import { SCENE_TRIGGER_CATEGORIES } from './triggerPickerOptions'
 import { hasUnsupportedLegacyAction, hasUnsupportedLegacyAlarmAction } from '../sceneRule'
 import ActionPickerModal from './components/ActionPickerModal.vue'
 import OperationList from './operations/OperationList.vue'
+import { eventOutputs } from './operations/service'
 import OperationEditor from './operations/OperationEditor.vue'
 import { useSceneOperations } from './operations/useSceneOperations'
 import ConditionPickerModal from './components/ConditionPickerModal.vue'
@@ -447,8 +449,7 @@ const triggerEditorWasNew = ref(false)
 const triggerForms = computed(() => isMulti.value ? form.multiTriggers || [] : [form])
 const selectedEvent = computed(() => events.value.find(item => item.id === form.eventId))
 const eventOutputOptions = computed(() => {
-  const outputs = selectedEvent.value?.outputs || selectedEvent.value?.output?.properties || selectedEvent.value?.output || selectedEvent.value?.valueType?.properties || []
-  return toThingModelOptions(Array.isArray(outputs) ? outputs : [], 'property')
+  return toThingModelOptions(eventOutputs(selectedEvent.value), 'property')
 })
 const selectedEventOutput = computed(() => eventOutputOptions.value.find(item => item.value === form.eventOutputId))
 const eventTermOptions = computed(() => getTermTypes(selectedEventOutput.value?.valueType).map(value => ({ value, label: t(`IotSceneLinkage.term.${value}`) })))
@@ -492,7 +493,7 @@ const availableTriggerOptions = computed(() => {
   return options
 })
 const reliableExecution = ref(false)
-const operations = useSceneOperations(form, properties, supportedActions, reliableExecution)
+const operations = useSceneOperations(form, properties, supportedActions, reliableExecution, events)
 const operationIndex = operations.editing
 const isActionSupported = (provider: string) => supportedActions.value.includes(provider)
 const actionIcon = (type: string) => type === 'delay' ? 'ClockCircleOutlined' : 'ControlOutlined'

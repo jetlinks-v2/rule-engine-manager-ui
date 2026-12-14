@@ -86,10 +86,8 @@
                           :text="$t(recordState(detail).text)"
                         />
                       </header>
-                      <a-typography-text v-if="detail.executor === PROCESS_EXECUTOR && detail.attrs?.processExecutionId"
-                        type="secondary" :copyable="{ text: detail.attrs.processExecutionId }" style="overflow-wrap: anywhere">
-                        {{ $t('IotSceneLinkage.operations.receipt', { id: detail.attrs.processExecutionId }) }}
-                      </a-typography-text>
+                      <SceneProcessProgress v-if="detail.executor === PROCESS_EXECUTOR && detail.attrs?.processExecutionId"
+                        :key="detail.attrs.processExecutionId" :execution-id="detail.attrs.processExecutionId" />
                       <p v-if="detail.errorDetail" class="scene-record-timeline__node-result">{{ detail.errorDetail }}</p>
                     </div>
                   </section>
@@ -109,6 +107,7 @@
 </template>
 
 <script setup lang="ts">
+import SceneProcessProgress from './SceneProcessProgress.vue'
 import type { PropType } from 'vue'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useI18n } from 'vue-i18n'
