@@ -1,3 +1,4 @@
+import { createMetricUuid } from '../../../components/Metric/metricId'
 import { forwardingTargets, getRuleTemplate, isForwardingTemplate } from './catalog'
 import { i18nText } from '@jetlinks-web-core/components/I18n/text'
 import { localizedTemplateIllustration } from './illustrations'
@@ -53,7 +54,7 @@ export function deviceSourceSql(source: DeviceSource): string {
 }
 
 /** Each call owns its nodes and all references, including aggregation mapping keys. */
-export function buildTemplateFlow(id: TemplateId, parameters: TemplateParameters, t: Translate, locale: string, nextId:()=>string=()=>crypto.randomUUID()): TemplateDraft {
+export function buildTemplateFlow(id: TemplateId, parameters: TemplateParameters, t: Translate, locale: string, nextId:()=>string=createMetricUuid): TemplateDraft {
   const template = getRuleTemplate(id)
   const issue = validateTemplateParameters(id, parameters)
   if (!template || (issue && !(issue==='sourceNeeded' && !parameters.source))) throw new Error(t(`RuleTemplates.${issue || 'agentUnknown'}`))

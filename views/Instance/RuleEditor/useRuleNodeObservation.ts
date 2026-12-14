@@ -3,7 +3,9 @@ import { useI18n } from 'vue-i18n'
 import type { Subscription } from 'rxjs'
 import { observeRuleNodes } from '../../../api/nodeObservation'
 import { nodeObservationLabels } from './nodeObservationMessages'
+import { hasCommandService } from '@jetlinks-web-core/api/commandSupports'
 import { useValueUnits } from '@jetlinks-web-core/hooks/useValueUnit'
+import { createMetricUuid } from '../../../components/Metric/metricId'
 import type { NodeMetricSnapshot, NodeRuntimeFrame } from '../../../api/nodeObservation'
 
 const CHANNEL = 'jetlinks-rule-node-observation'
@@ -12,7 +14,7 @@ const CHANNEL = 'jetlinks-rule-node-observation'
 export function useRuleNodeObservation(options: { ruleId: Ref<string>; open: Ref<boolean>; iframe: Ref<HTMLIFrameElement | undefined> }) {
   const { locale } = useI18n()
   const units = useValueUnits()
-  void units.load()
+  let unitLookupStarted = false
   let subscription: Subscription | undefined
   let connectionId = ''
   let scope = ''
@@ -37,7 +39,7 @@ export function useRuleNodeObservation(options: { ruleId: Ref<string>; open: Ref
     const collectMetadata = (metadata?: NodeMetricSnapshot['metadata']) => {
       for (const property of metadata?.properties ?? []) {
         const unit = property.valueType?.unit
-        if (typeof unit === 'string') unitSymbols[unit] = units.format(unit)
+        if (typeof unit === 'string' && unit) unitSymbols[unit] = units.format(unit)
       }
     }
     const collect = (snapshot?: NodeMetricSnapshot) => {
@@ -49,11 +51,18 @@ export function useRuleNodeObservation(options: { ruleId: Ref<string>; open: Ref
       collect(node.metrics)
       for (const replica of node.replicas) { collect(replica.metrics); collect(replica.observations) }
     }
+    // 每个编辑器只在首次出现单位 ID 时确认协议服务，监控帧无需等待字典。
+    if (!unitLookupStarted && Object.keys(unitSymbols).length) {
+      unitLookupStarted = true
+      void hasCommandService('deviceService:protocol')
+        .then(supported => { if (supported) return units.load() })
+        .catch(() => { /* 能力目录不可用时保留元数据中的原始单位。 */ })
+    }
     post('frame', { ...frame, unitSymbols })
   }
   const connect = () => {
     stop()
-    connectionId = crypto.randomUUID()
+    connectionId = createMetricUuid()
     if (visible()) post('connect', { labels: nodeObservationLabels(locale.value), locale: locale.value })
     else post('state', 'inactive')
   }
