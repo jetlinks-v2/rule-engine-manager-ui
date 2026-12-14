@@ -64,6 +64,7 @@ export interface MetricTemplateInput {
   maxGap?: string
   /** 显式事件维护历史窗口的完整对账间隔；来源必须声明可维护的唯一时间戳语义。 */
   historyReconciliation?: string
+  lookbackParameter?: string
   defaultValue?: unknown
   source?: { kind?: MetricInputMapping['kind']; providerSource?: MetricSourceReference; lookback?: string; maxPoints?: number; [key: string]: unknown }
   valueType?: Record<string, unknown>

@@ -28,11 +28,15 @@ export function metricResultFacts(template: MetricTemplate | undefined, outputs?
   return id ? outputs?.[id] : undefined
 }
 
-function sameResult(value?: MetricValue, other?: MetricValue): boolean {
-  return Boolean(value && other && usable(value) && usable(other) && finite(value.evaluationTime) && value.evaluationTime > 0
+function sameEvaluation(value?: MetricValue, other?: MetricValue): boolean {
+  return Boolean(value && other && finite(value.evaluationTime) && value.evaluationTime > 0
     && value.evaluationTime === other.evaluationTime
     && (!value.thingId || !other.thingId || value.thingId === other.thingId)
     && (!value.thingType || !other.thingType || value.thingType === other.thingType))
+}
+
+function sameResult(value?: MetricValue, other?: MetricValue): boolean {
+  return Boolean(usable(value) && usable(other) && sameEvaluation(value, other))
 }
 
 const language = (value: unknown, locale: string) => {
@@ -54,15 +58,43 @@ export function metricCardReading(
   let hint = language(spec.note, locale) || displayHint
   let detail: string | undefined
   let detailColor: string | undefined
+  let detailHint: string | undefined
   if (typeof spec.levelOutput === 'string') {
     const level = outputs?.[spec.levelOutput]
-    if (level && sameResult(value, level)) {
+    const unknownThisEvaluation = level?.value === 'unknown' && sameEvaluation(value, level) && usable(level)
+    if (level && (sameResult(value, level) || unknownThisEvaluation)) {
       const labels = metricRuleStateLabels(template, spec.levelOutput)
       if (labels.some(item => item.value === level.value)) {
         detail = stateLabel(level.value, labels, locale)
-        if (canColorMetricState(value) && canColorMetricState(level)) detailColor = stateAppearance(level.value, labels).explicitColor
+        detailHint = language(spec.levelHint, locale) || undefined
+        if ((canColorMetricState(value) || unknownThisEvaluation) && canColorMetricState(level)) {
+          detailColor = stateAppearance(level.value, labels).explicitColor
+        }
       }
     }
+  }
+  const noteWithValues = language(spec.noteWithValues, locale)
+  const zeroSource = typeof spec.zeroOutput === 'string' ? outputs?.[spec.zeroOutput] : undefined
+  if (zeroSource?.value === 0 && usable(zeroSource) && sameEvaluation(value, zeroSource)) {
+    hint = language(spec.noteWhenZero, locale) || hint
+  }
+  const fields = record(spec.noteOutputs)
+  const parameters = record(spec.noteParameters)
+  if (noteWithValues && fields) {
+    const rendered = noteWithValues.replace(/\{(\w+)\}/g, (placeholder, key) => {
+      const parameter = parameters?.[key]
+      if (typeof parameter === 'string') {
+        const reading = record(value?.tags?.parameters)?.[parameter]
+        return usable(value) && finite(reading) ? new Intl.NumberFormat(locale).format(reading) : placeholder
+      }
+      const id = fields[key]
+      const sibling = typeof id === 'string' ? outputs?.[id] : undefined
+      if (!sameResult(value, sibling) || !finite(sibling?.value)) return placeholder
+      const outputType = template?.outputs.find(item => item.metricId === id)?.valueType
+      return outputType === 'date' ? new Date(sibling.value).toLocaleString(locale, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(sibling.value)
+    })
+    if (!/\{\w+\}/.test(rendered)) hint = rendered
   }
   if (typeof spec.percent === 'string' && Array.isArray(spec.states) && spec.states.includes(value?.value)) {
     const reading = data?.[spec.percent]
@@ -76,7 +108,7 @@ export function metricCardReading(
     const noteWithThreshold = language(spec.noteWithThreshold, locale)
     if (finite(threshold) && threshold >= 0 && threshold <= 100 && noteWithThreshold) hint = noteWithThreshold.replace('{threshold}', percent(threshold, locale))
   }
-  return { hint, detail, ...(detailColor ? { detailColor } : {}) }
+  return { hint, detail, ...(detailColor ? { detailColor } : {}), ...(detailHint ? { detailHint } : {}) }
 }
 
 /** Match the evaluation boundary, not arrival order or today's device properties. */

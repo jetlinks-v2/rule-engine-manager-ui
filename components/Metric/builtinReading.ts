@@ -2,6 +2,7 @@ import type { MetricInputHint, MetricTemplate, MetricTemplateInput } from './typ
 
 const communication = 'iot-communication-observation'
 const gatewayHealth = 'iot-edge-gateway-operational-health'
+const periodicReportingQuality = 'iot-periodic-reporting-quality'
 const copiedIdSuffix = /-[0-9a-f]{8}$/
 
 function fromStarter(template: MetricTemplate | undefined, id: string) {
@@ -14,6 +15,7 @@ function fromStarter(template: MetricTemplate | undefined, id: string) {
 
 export function metricCardUsesStateText(template?: MetricTemplate) {
   return fromStarter(template, communication) || fromStarter(template, gatewayHealth)
+    || fromStarter(template, periodicReportingQuality)
 }
 
 export function metricInputHint(template: MetricTemplate | undefined, input: MetricTemplateInput): MetricInputHint | undefined {

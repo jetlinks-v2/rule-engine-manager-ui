@@ -4,8 +4,11 @@
       <small v-if="renderable && state.key === 'inputExpired'" class="metric-value__last-known">{{ t('lastKnownResult') }}</small>
       <IconValueView v-if="renderable && appearance.icon && !appearance.explicitColor" :value="appearance.icon" :size="inline ? 14 : 20" indicator :fallback-text="text" />
       <slot v-if="renderable" :text="displayText"><strong :title="displayText" :class="{ 'has-state-color': readingColor }" :style="readingColor ? { '--metric-state-color': readingColor } : undefined"><MetricStateText v-if="stateText && readingColor" :text="displayText" :color="readingColor" /><template v-else>{{ displayText }}</template></strong></slot>
-      <strong v-else :title="text">{{ text }}</strong><span v-if="renderable && duration === undefined && displayUnit">{{ displayUnit }}</span>
-      <span v-if="renderable && cardDetail" class="metric-value__card-detail" :class="{ 'has-state-color': detailColor }" :style="detailColor ? { '--metric-state-color': detailColor } : undefined"><MetricStateText v-if="stateText && detailColor" :text="cardDetail" :color="detailColor" /><template v-else>{{ cardDetail }}</template></span>
+      <strong v-else :title="cardDetail ? undefined : text">{{ cardDetail ? '—' : text }}</strong><span v-if="renderable && duration === undefined && displayUnit">{{ displayUnit }}</span>
+      <a-tooltip v-if="!disabled && cardDetail" :trigger="['hover', 'focus']">
+        <template v-if="cardDetailHint" #title><span class="metric-value__detail-hint">{{ cardDetailHint }}</span></template>
+        <span class="metric-value__card-detail" :tabindex="cardDetailHint ? 0 : undefined" :class="{ 'has-state-color': detailColor }" :style="detailColor ? { '--metric-state-color': detailColor } : undefined"><MetricStateText v-if="stateText && detailColor" :text="cardDetail" :color="detailColor" /><template v-else>{{ cardDetail }}</template></span>
+      </a-tooltip>
       <a-tooltip v-if="!hideFeedback && iconFeedback" :title="feedbackHint">
         <span class="metric-value__inline-issue" :class="{ 'is-error':state.tone==='error' }" role="img" :aria-label="feedbackHint" :title="feedbackHint">
           <AIcon :type="state.tone==='error' ? 'ExclamationCircleOutlined' : 'InfoCircleOutlined'" aria-hidden="true" />
@@ -49,7 +52,7 @@ import MetricStateText from './MetricStateText.vue'
 import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
 import { canColorMetricState, stateAppearance, stateLabel } from './stateIntervals'
 import { metricResultSummary } from './resultSummary'
-const props = defineProps<{ value?: MetricValue; cardDetail?: string; cardDetailColor?: string; stateText?: boolean; resultFacts?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; hideQuality?: boolean; hideFeedback?:boolean; explainErrors?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
+const props = defineProps<{ value?: MetricValue; cardDetail?: string; cardDetailColor?: string; cardDetailHint?: string; stateText?: boolean; resultFacts?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; hideQuality?: boolean; hideFeedback?:boolean; explainErrors?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const state = computed(() => props.disabled ? { key: 'disabled', tone: 'default' } : metricState(props.value))
 const issueCaption = computed(()=>metricIssueCaption(props.value,props.template,t))
@@ -72,7 +75,7 @@ const annotation = computed(() => renderable.value ? metricResultSummary(props.o
 // Business color is separate from quality. A retained or estimated state must not look current.
 const canShowStateColor = computed(() => !props.disabled && canColorMetricState(props.value))
 const readingColor = computed(() => canShowStateColor.value ? (props.stateText ? appearance.value.explicitColor : annotation.value?.color || appearance.value.explicitColor) : undefined)
-const detailColor = computed(() => canShowStateColor.value ? props.cardDetailColor : undefined)
+const detailColor = computed(() => props.disabled ? undefined : props.cardDetailColor)
 const displayText = computed(() => annotation.value?.text ?? text.value)
 const evaluated = computed(() => props.value && resultTime(props.value))
 // 后端原始时间字段为 long；0 表示尚无来源事实，不能反显为 epoch 日期。
@@ -84,6 +87,7 @@ const feedback = computed(()=>partialCoverage.value !== undefined ? `${t('covera
 const feedbackHint = computed(() => issueCaption.value || (props.explainErrors && state.value.tone==='error' ? feedback.value+' · '+t('issueHistoricalCauseMissing') : partialCoverage.value !== undefined ? `${feedback.value} · ${t('coveragePartialHint')}` : feedback.value))
 </script>
 <style scoped>
+.metric-value__detail-hint { white-space: pre-line; }
 .metric-value__main { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--space-2, 8px) }
 .metric-value__main>.icon-value-view { align-self:center }
 .metric-value__last-known { color:var(--ink-3); font-size:12px; font-weight:400 }
