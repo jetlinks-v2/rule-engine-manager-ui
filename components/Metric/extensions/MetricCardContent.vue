@@ -1,6 +1,6 @@
 <template>
   <div class="metric-card-content" :class="{ 'is-boolean': typeof value?.value === 'boolean', 'has-intervals':intervals, 'is-device-detail': deviceDetail }">
-  <div v-if="deviceDetail || reading.hint" class="metric-card-content__reading-context">
+  <div v-if="deviceDetail || reading.hint || reading.detailHint" class="metric-card-content__reading-context">
     <MetricOutputLabel :label="readingName" :hint="reading.hint" />
     <a-tooltip v-if="deviceDetail && configuration.state !== 'disabled' && observedTime && observedTime > 0" :title="timeHint"><time>{{ t(timeLabel) }} {{ shortTime }}</time></a-tooltip>
   </div>
@@ -12,7 +12,7 @@
   <MetricStateDuration v-else-if="intervals" :labels="labels" :value="value" :disabled="configuration.state === 'disabled'" :live="configuration.state === 'enabled'" :state-first="stateFirst" compact>
     <template #result-action><slot name="result-action" /></template>
   </MetricStateDuration>
-  <MetricValueView v-else-if="value || configuration.state === 'disabled' || runtime?.state === 'loaded'" compact summary hide-quality :state-text="stateText" :value="value" :result-facts="resultFacts" :card-detail="reading.detail" :card-detail-color="reading.detailColor" :template="template" :output="output" :unit="output.unit" :disabled="configuration.state === 'disabled'" :settings="settings" :labels="labels">
+  <MetricValueView v-else-if="value || configuration.state === 'disabled' || runtime?.state === 'loaded'" compact summary hide-quality :state-text="stateText" :value="value" :result-facts="resultFacts" :card-detail="reading.detail" :card-detail-color="reading.detailColor" :card-detail-hint="reading.detailHint" :template="template" :output="output" :unit="output.unit" :disabled="configuration.state === 'disabled'" :settings="settings" :labels="labels">
     <template v-if="provider?.card" #default="{ text }">
       <MetricExtension :content="provider.card" :content-props="{ context, configuration, template, output, value, settings }" @failed="failed = true">
         <template #fallback><strong :title="text">{{ text }}</strong></template>

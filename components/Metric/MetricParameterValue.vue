@@ -1,5 +1,6 @@
 <template>
-  <div v-if="tableFields.length" class="metric-value-table" role="table" :aria-label="parameter.name || parameter.id">
+  <TemplateDuration v-if="parameter.expands?.editor === 'durationMillis'" :model-value="durationValue" :min="1" :disabled="disabled" @update:model-value="changeDuration" />
+  <div v-else-if="tableFields.length" class="metric-value-table" role="table" :aria-label="parameter.name || parameter.id">
     <div class="metric-value-table__row metric-value-table__head" role="row" :style="tableStyle">
       <span v-for="field in tableFields" :key="field.id" role="columnheader">{{ field.name || field.id }}</span><span v-if="!disabled" role="columnheader" :aria-label="t('remove')" />
     </div>
@@ -54,11 +55,18 @@ import MetadataValueItem from '@jetlinks-web-core/components/MetadataValueItem/i
 import type { MetricParameter } from './types'
 import { numericParameter, parameterElements, parameterNumber, parameterPrecision, parameterValueText } from './parameterPresentation'
 import { metricMessages } from './messages'
+import TemplateDuration from './template/TemplateDuration.vue'
+import { durationSeconds } from './template/window'
 type MetadataEditorValue = string | number | unknown[] | Record<string, unknown> | undefined
 const props = defineProps<{ parameter: MetricParameter; modelValue: unknown; inline?: boolean; disabled?: boolean }>()
 const emit = defineEmits<{ (event: 'update:modelValue', value: unknown): void }>()
 const { t } = useI18n({ useScope:'local', messages:metricMessages })
 const numeric = computed(() => numericParameter(props.parameter))
+const durationValue = computed(() => typeof props.modelValue === 'number' ? `PT${props.modelValue / 1000}S` : undefined)
+function changeDuration(value?: string) {
+  const seconds = durationSeconds(value)
+  change(seconds === undefined ? undefined : Math.round(seconds * 1000))
+}
 const precision = computed(() => parameterPrecision(props.parameter))
 const type = computed(() => props.parameter.valueType?.type || 'string')
 const fields = computed<MetricParameter[]>(() => Array.isArray(props.parameter.valueType?.properties) ? props.parameter.valueType.properties : [])

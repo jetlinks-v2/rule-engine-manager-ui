@@ -93,6 +93,22 @@ test('card health grade uses the matched enum, not the rounded score', () => {
   assert.equal(metricCardReading(output,value(90),undefined,template,{healthLevel:{...level,evaluationTime:stamp-1}},'zh').detail,undefined)
 })
 
+test('periodic reporting hints use counts from the same evaluation and put the scale on the grade', () => {
+  const ratio = { metricId:'missingRate', displayHint:{zh:'漏报比例。'}, options:{cardReading:{
+    noteWithValues:{zh:'应报 {expected} 条，漏报 {missing} 条。'}, noteOutputs:{expected:'expectedCount',missing:'missingCount'},
+  }} }
+  const counts = { expectedCount:value(60), missingCount:value(3) }
+  assert.equal(metricCardReading(ratio,value(5),undefined,undefined,counts,'zh').hint,'应报 60 条，漏报 3 条。')
+  assert.equal(metricCardReading(ratio,value(5),undefined,undefined,{...counts,missingCount:value(3,{evaluationTime:stamp-1})},'zh').hint,'漏报比例。')
+  const score = { metricId:'healthScore', options:{cardReading:{levelOutput:'healthLevel',levelHint:{zh:'90–100 分：健康'}}} }
+  const template = { definitions:[{id:'healthLevel',resultType:{type:'enum',elements:[{value:'unknown',text:'未评估',icon:'color:#8c8c8c'}]}}] }
+  const reading = metricCardReading(score,value(null,{status:'invalid'}),undefined,template,{healthLevel:value('unknown')},'zh')
+  assert.equal(reading.detail,'未评估')
+  assert.equal(reading.detailHint,'90–100 分：健康')
+  assert.equal(reading.detailColor,'#8c8c8c')
+  assert.equal(reading.hint,'')
+})
+
 
 test('readings use only declared enum and boolean colors and skip stale, estimated or absent results', () => {
   const { renderer, root } = createMetricRenderer()
@@ -114,6 +130,7 @@ test('readings use only declared enum and boolean colors and skip stale, estimat
 test('the pilot uses state text for built-ins and previously saved copies only', () => {
   assert.equal(metricCardUsesStateText({id:'iot-communication-observation'}),true)
   assert.equal(metricCardUsesStateText({id:'iot-edge-gateway-operational-health-1a2b34cd'}),true)
+  assert.equal(metricCardUsesStateText({id:'iot-periodic-reporting-quality-1a2b34cd'}),true)
   assert.equal(metricCardUsesStateText({id:'my-health',options:{authoring:{reference:{builtin:true,id:'iot-edge-gateway-operational-health'}}}}),true)
   assert.equal(metricCardUsesStateText({id:'iot-edge-gateway-operational-health-report'}),false)
   assert.equal(metricCardUsesStateText({id:'iot-state-duration'}),false)
@@ -147,7 +164,7 @@ test('state-first cards label observed and known durations without changing deta
   } finally { renderer.render(null,root) }
 })
 
-test('colored state readings reuse device status tags and keep other declared colors', () => {
+test('colored state readings use the exact enum colors used by state charts', () => {
   const {renderer,root}=createMetricRenderer()
   const labels = ['#52c41a','#ff4d4f','#8c8c8c','#fa8c16','#1677ff','#faad14'].map((color,index)=>({value:index,name:`state${index}`,icon:`color:${color}`}))
   const status = () => walk(root,node=>node.props.class?.includes('status-tag--text'))[0]
@@ -155,8 +172,8 @@ test('colored state readings reuse device status tags and keep other declared co
     for (const [index,tone] of ['success','error','disabled','warning','info','default'].entries()) {
       renderer.render(h(MetricValue,{inline:true,hideFeedback:true,stateText:true,labels,value:value(index)}),root)
       assert.match(status().props.class,new RegExp(`status-tag--${tone}`))
+      assert.equal(status().props.style['--status-tag-color'],labels[index].icon.slice('color:'.length))
     }
-    assert.equal(status().props.style['--status-tag-color'],'#faad14')
     renderer.render(h(MetricValue,{inline:true,hideFeedback:true,stateText:true,labels,value:value(0,{quality:{valid:true,stale:true}})}),root)
     assert.equal(status(),undefined)
   } finally { renderer.render(null,root) }
