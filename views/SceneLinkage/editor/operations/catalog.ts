@@ -7,6 +7,7 @@ export interface Option {
   capability: string
   name: string
   reliable: boolean
+  invalidLookup?: boolean
   completion?: 'accepted'
   fields: { key: string; choices: ObjectPropertyMetadata[]; nested: boolean }[]
 }
@@ -38,6 +39,7 @@ function protocolFor(member: ObjectFunctionMetadata, members: ObjectFunctionMeta
     && candidate.expands.unbounded !== true && candidate.inputs?.some(input => input.id === operationIdParameter))
   return {
     identity: operationIdParameter,
+    invalidLookup: !!lookup && !query,
     reliable: !!operationIdParameter && (lookup ? !!query : durableIdempotency === true),
     ...(completion === 'accepted' ? { completion: 'accepted' as const } : {}),
   }
@@ -62,7 +64,7 @@ function option(provider: string, member: ObjectFunctionMetadata, members: Objec
     fields.push({ key: field.id, choices, nested })
   }
   return [{ provider, capability: member.id, name: member.name, fields,
-    reliable: protocol.reliable, completion: protocol.completion }]
+    reliable: protocol.reliable, invalidLookup: protocol.invalidLookup, completion: protocol.completion }]
 }
 
 export const operationOptions = (models: ObjectProviderModel[]) => models.flatMap(model =>

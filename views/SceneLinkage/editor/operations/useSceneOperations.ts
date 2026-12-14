@@ -2,7 +2,7 @@ import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import { PROCESS_EXECUTOR, type SceneLinkageForm } from '../../utils'
 import { scalarType } from './catalog'
-import { loadCatalogs, matchesGroup, targetSetKey } from './service'
+import { loadCatalogs, matchesGroup, reliabilityIssue, targetSetKey } from './service'
 import { readSequence, sequenceAction, type Operation, type Reading } from './sequence'
 
 export function useSceneOperations(form: SceneLinkageForm, properties: Ref<ObjectPropertyMetadata[]>,
@@ -25,9 +25,14 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
   const reliable = computed(() => current.value?.config?.reliable === true)
   // 能力预览只在目标集合改变时刷新。保存和启用必须独立读取最新声明。
   const preview = shallowRef<Awaited<ReturnType<typeof loadCatalogs>>>()
-  const canSubmitReliably = computed(() => !!steps.value && !!preview.value
-    && matchesGroup(steps.value, preview.value, reading.value, true))
   const checking = ref(false)
+  const issue = computed(() => {
+    if (!hostReliable.value || !supported.value) return { reason: 'noHost' }
+    if (checking.value) return { reason: 'checking' }
+    if (!steps.value || !preview.value) return { reason: 'catalogFailed' }
+    return reliabilityIssue(steps.value, preview.value, reading.value)
+  })
+  const canSubmitReliably = computed(() => !issue.value)
   watch(() => hostReliable.value && supported.value && steps.value && targetSetKey(steps.value), async (targets, _, onCleanup) => {
     preview.value = undefined
     checking.value = false
@@ -72,10 +77,18 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
     if (!current.value) return true
     if (!supported.value || form.actions.length !== 1 || !steps.value) return false
     if (reliable.value && !hostReliable.value) return false
-    try { return matchesGroup(steps.value, await loadCatalogs(steps.value), reading.value, reliable.value) }
-    catch { return false }
+    const group = steps.value
+    try {
+      const catalogs = await loadCatalogs(group)
+      if (group !== steps.value || !supported.value || (reliable.value && !hostReliable.value)) return false
+      preview.value = catalogs
+      return matchesGroup(group, catalogs, reading.value, reliable.value)
+    } catch {
+      if (group === steps.value) preview.value = undefined
+      return false
+    }
   }
   return { editing, current, steps, supported, choices, target, reading, apply, move, validate,
-    reliable, canSubmitReliably, checking, setReliable,
+    reliable, canSubmitReliably, issue, checking, setReliable,
     remove: (index: number) => update((steps.value || []).filter((_, i) => i !== index)) }
 }

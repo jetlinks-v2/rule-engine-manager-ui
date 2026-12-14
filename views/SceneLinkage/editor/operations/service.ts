@@ -65,6 +65,19 @@ export async function loadCatalogs(steps: Operation[], signal?: AbortSignal) {
     [key, operationOptions(await api.models(type, id, signal))] as const)))
 }
 
+export function reliabilityIssue(steps: Operation[], catalogs: Map<string, Option[]>, reading?: Reading) {
+  for (const [index, step] of steps.entries()) {
+    const options = catalogs.get(targetKey(step)) || []
+    const option = options.find(item => item.provider === step.provider && item.capability === step.capability)
+    const reason = !option ? 'unavailableStep'
+      : !matchesOperation(step, [option], reading) ? 'changedInput'
+      : option.invalidLookup ? 'invalidLookup'
+      : !option.reliable ? 'noRecovery' : undefined
+    if (reason) return { reason, index: index + 1, name: step.name }
+  }
+}
+
 export function matchesGroup(steps: Operation[], catalogs: Map<string, Option[]>, reading: Reading | undefined, reliable: boolean) {
-  return steps.every(step => matchesOperation(step, catalogs.get(targetKey(step)) || [], reading, reliable))
+  if (reliable) return !reliabilityIssue(steps, catalogs, reading)
+  return steps.every(step => matchesOperation(step, catalogs.get(targetKey(step)) || [], reading))
 }

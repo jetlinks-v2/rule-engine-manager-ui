@@ -206,9 +206,13 @@
 
 ### 可靠执行与投递的验收边界
 
+快捷编辑器会说明首个不满足可靠执行条件的步骤、名称及原因，并区分宿主未开放、能力读取失败、入参变化、无法按原身份核对和缺少安全恢复承诺。已选择可靠执行后来源变化，保留原选择并禁止保存或启用，用户仍可明确取消。保存重新读取的声明同时更新本次预览，调序复用实例目录。
+
+本次检查通过场景测试 193 项和规则、设备模块联合生产构建。使用内置浏览器加载实际 OperationList 和测试输入，验证 340 像素内容区第二步提示、已选项明确取消、不可恢复时禁止重新勾选和支持恢复时允许勾选。未连接生产实例。场景 vue-tsc 与本次修改前输出逐字相同，仍有 731 条存量诊断，operations 目录无诊断。运行端未提供独立 lint 脚本。
+
 快捷表单按参数标识绑定值，预览按目标集合加载能力。更换参数值、切换可靠执行和调序只复用当前编辑器内的实例声明，保存与启用独立复核。对象提供方在受理和派发时共用完成语义与有界响应校验，实际派发仍须验证操作标识、授权和查询能力。投递存储将领取条件交给 ORM，旧构造入口继续使用原仓库条件更新。场景临时编译结果按作用域关闭，运行中的过程仍由节点持有。
 
-- `/scene/action/supports` 只有在装配可靠宿主后，才为 `thing-process` 返回 `reliableExecution: true`。快捷编辑器从真实实例的 `functionKind=action` 和 `semanticTypes` 中识别 `scene:automatable`。整组每项都声明了 `operationProtocol.operationIdParameter`，且具备持久幂等或原操作状态查询时，才显示“可靠执行”。标识由过程注入，不写入业务参数。没有保证的设备写入保持直接执行。
+- `/scene/action/supports` 只有在装配可靠宿主后，才为 `thing-process` 返回 `reliableExecution: true`。快捷编辑器从真实实例的 `functionKind=action` 和 `semanticTypes` 中识别 `scene:automatable`。整组每项都声明了 `operationProtocol.operationIdParameter`，且具备持久幂等或原操作状态查询时，才允许勾选“可靠执行”。标识由过程注入，不写入业务参数。没有保证的设备写入保持直接执行。
 - 用户勾选后以 `configuration.reliable=true` 提交。重排和重开保留设置。保存及启用时重新读取实例声明，节点装载、可靠受理及派发时沿原服务再校验。能力撤回后提示并阻止继续，不自动改成直接执行。只支持查询的操作在结果未知时按原标识核对。业务命令的自动重发必须有来源持久幂等保证，结果投递另受公共投递契约约束。
 - `ProcessSubmission` 对应 `attrs.processResult=accepted` 和可复制的 `attrs.processExecutionId`，最终状态由原执行查询或结果回调提供。相同规则、节点及触发身份可重复提交同一请求。不能将不同上报仅按相同的读数合并，也不能从受理推断设备已经生效。
 - ORM 负责有序限量更新并返回成功行，公共投递存储保留租约和预算，规则节点保留执行身份与结果。PostgreSQL 11/16、MySQL 5.7/8.4 与 H2 做过实库测试。Oracle 11g 在本机启动报 ORA-27167，SQL Server 2017 在模拟环境段错误，二者仅通过方言 SQL 及 H2 兼容模式的复合主键、条件复核和事务回滚测试。openGauss 与 KingbaseES MySQL 模式也已通过各自的方言构造和 H2 兼容模式回归，未使用原生实例。原生环境需执行 `mvn -pl hsweb-easy-orm-rdb -am -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=OracleReactiveTests#testConditionalUpdateReturning,MSSQLReactiveTests#testConditionalUpdateReturning,OpengaussReactiveTests#testConditionalUpdateReturning' test`，另需在 KingbaseES MySQL 模式下接入原生测试库，核对投递表并发及大文本。

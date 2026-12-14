@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { operationText, type Operation } from './sequence'
-defineProps<{ steps?: Operation[]; available: boolean; reliable: boolean; canSubmitReliably: boolean; checking: boolean }>()
+defineProps<{ steps?: Operation[]; available: boolean; reliable: boolean; issue?: { reason: string; index?: number; name?: string }; checking: boolean }>()
 defineEmits<{ edit: [index: number]; remove: [index: number]; move: [index: number, by: number]; reliability: [checked: boolean] }>()
 const { t } = useI18n()
 </script>
@@ -22,12 +22,14 @@ const { t } = useI18n()
       </div>
     </li>
   </ol>
-  <section v-if="steps && (reliable || canSubmitReliably)" class="operation-reliable">
-    <a-checkbox :checked="reliable" :disabled="!available" @update:checked="$emit('reliability', $event)">
+  <section v-if="steps && (available || reliable)" class="operation-reliable">
+    <a-checkbox :checked="reliable" :disabled="!available || (!reliable && !!issue)" @update:checked="$emit('reliability', $event)">
       {{ t('IotSceneLinkage.operations.reliable') }}
     </a-checkbox>
-    <a-alert v-if="reliable && !canSubmitReliably && !checking" show-icon type="warning"
-      :message="t('IotSceneLinkage.operations.reliableUnavailable')" />
+    <a-alert v-if="reliable && issue && !checking" show-icon type="warning"
+      :message="t('IotSceneLinkage.operations.' + issue.reason, issue)"
+      :description="t('IotSceneLinkage.operations.reliableUnavailable')" />
+    <small v-else-if="issue">{{ t('IotSceneLinkage.operations.' + issue.reason, issue) }}</small>
     <small v-else>{{ t('IotSceneLinkage.operations.reliableHelp') }}</small>
   </section>
 </template>

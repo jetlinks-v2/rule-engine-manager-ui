@@ -172,9 +172,12 @@ test('reordering preserves reliable intent and receipt semantics even when the h
   assert.equal(requests, 4, 'save must recheck both targets')
   durableIdempotency = false
   assert.equal(await editor.validate(), false)
+  assert.deepEqual(editor.issue.value, { reason: 'noRecovery', index: 1, name: other.name })
+  assert.equal(editor.reliable.value, true)
   host.value = false
   await nextTick()
   assert.equal(editor.canSubmitReliably.value, false)
+  assert.equal(editor.issue.value?.reason, 'noHost')
   assert.equal(editor.reliable.value, true)
   assert.equal(await editor.validate(), false)
   editor.setReliable(false)

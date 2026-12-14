@@ -64,7 +64,7 @@
 					<p v-if="!form.actions.length && !legacyAlarmActionReadOnly" class="scene-editor__empty-hint">{{ $t('IotSceneLinkage.editor.actionEmptyHint') }}</p>
 					<template v-for="(action, index) in form.actions" :key="index">
 					<OperationList v-if="action.type === PROCESS_EXECUTOR" :steps="operations.steps.value" :available="operations.supported.value"
-                       :reliable="operations.reliable.value" :can-submit-reliably="operations.canSubmitReliably.value"
+                       :reliable="operations.reliable.value" :issue="operations.issue.value"
                        :checking="operations.checking.value" @reliability="operations.setReliable"
                        @edit="operationIndex = $event" @remove="operations.remove" @move="operations.move" />
 					<NotifyActionRow
