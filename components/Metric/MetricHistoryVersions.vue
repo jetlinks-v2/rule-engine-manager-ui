@@ -12,7 +12,7 @@
         <MetricHistoryView :reference="{...reference,outputId}" :output="output" :bounds="bounds" :state-output="states" :intervals="intervals" :labels="labels" :data-version="selected" :query-key="JSON.stringify([range,customRange])" @drilldown="customRange=$event">
         <template #tools><MetricTimeRange v-model:range="range" v-model:custom-range="customRange" /></template>
         <a-skeleton v-if="loading" active :paragraph="{ rows: 4 }" />
-        <component :is="intervals ? MetricStateHistory : MetricTrend" v-else :key="selected + outputId" :values="values" :output="output" :unit="output.unit" :labels="labels" :bounds="bounds" :limited="values.length >= 200" :unavailable="!!error" />
+        <component :is="intervals ? MetricStateHistory : MetricTrend" v-else :key="selected + outputId" v-bind="intervals ? {} : {template:version.template}" :values="values" :output="output" :unit="output.unit" :labels="labels" :bounds="bounds" :limited="values.length >= 200" :unavailable="!!error" />
         </MetricHistoryView>
       </template>
     </template>

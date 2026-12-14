@@ -151,8 +151,27 @@ test('无效质量与主值显示一致；使用声明单位且不改写响应',
   const app = renderer.createApp({ setup:() => () => h(Graph, {template:value,simulationPreview:{time:2000,nodes:{'rule-0':snapshot}}}) }); app.config.warnHandler = () => {}; app.mount(root)
   try {
     const selected = walk(root, element => element.props['data-node'] === 'rule-0')[0]
-    assert.match(textContent(selected.parent), /—kW.*calculationFailed/); assert.doesNotMatch(textContent(selected.parent), /100|7/)
+    assert.match(textContent(selected.parent), /—kW.*inputInvalid/); assert.doesNotMatch(textContent(selected.parent), /100|7/)
   } finally { app.unmount() }
+})
+
+test('试算图直接展示来源原因，实际执行异常仍显示计算失败', () => {
+  const value = template()
+  const Graph = load('components/Metric/template/TemplateGraph.vue').default
+  for (const [reason, hasError] of [['inputExpired',false],['requiredInputMissing',false],['inputInvalid',false],['inputExpired',true]]) {
+    const result = {metricId:'mean',value:null,status:'invalid',reason,quality:{valid:false},evaluationTime:1000}
+    const record = {...node('evaluation','mean',1000),hasError}
+    const index = simulationIndex(value,undefined,[result],response([result],[record,output('out','evaluation',0)]))
+    const snapshot = simulationNodeAt(index,{kind:'rule',index:0},1000)
+    const {renderer,root} = createMetricRenderer()
+    const app = renderer.createApp({setup:()=>()=>h(Graph,{template:value,simulationPreview:{time:1000,nodes:{'rule-0':snapshot}}})})
+    app.config.warnHandler = () => {}; app.mount(root)
+    try {
+      const selected = walk(root,element=>element.props['data-node'] === 'rule-0')[0]
+      assert.ok(textContent(selected.parent).includes(hasError ? 'calculationFailed' : reason))
+      if (!hasError) assert.ok(!textContent(selected.parent).includes('calculationFailed'))
+    } finally {app.unmount()}
+  }
 })
 
 test('适用条件不满足使用主值的中性状态，实际执行错误仍优先', () => {

@@ -7,15 +7,17 @@ import { resolve } from 'node:path'
 import { createMetricLoader, createMetricRenderer, flush, walk, textContent, sourceRoot } from './helpers/metricRuntime.mjs'
 const api = {}
 const confirmations = []
+const notifications = []
 const workspaceWidth = ref(1200)
 const editorNarrow = ref(false)
 const navigationCollapsed = ref(false)
 const navigationCompact = ref(false)
 const navigationCloses = []
+const endObservers=[]
 const splitBoundary = defineComponent({
   setup(_props, { slots, expose }) {
     const close = target => navigationCloses.push(target)
-    expose({ close, toggle: () => { navigationCollapsed.value = !navigationCollapsed.value } })
+    expose({ close, collapsed:navigationCollapsed, toggle: () => { navigationCollapsed.value = !navigationCollapsed.value } })
     return () => h('splitter-layout', [
       slots.start?.({ close, compact: navigationCompact.value }),
       slots.end?.({ collapsed: navigationCollapsed.value, compact: navigationCompact.value, toggle: () => { navigationCollapsed.value = !navigationCollapsed.value }, startId: 'metric-navigation' }),
@@ -24,10 +26,21 @@ const splitBoundary = defineComponent({
 })
 let discoverObjectTypes=async()=>[...moduleRegistry.getAllModules().values()].flatMap(module=>Object.keys(module.metricDimensions || {}).map(id=>({id})))
 const componentStubs = {
+  '@jetlinks-web/core': { request: { post: async () => ({status:200,result:{data:[],total:0}}) } },
+  [resolve(sourceRoot,'components/Metric/overview/api.ts')]: {
+    RECORD_RESOLUTION:60000,RECORD_WINDOWS:{'1h':3600000,'24h':86400000,'7d':604800000,'31d':2678400000},
+    queryRuntime:async()=>({readTime:1,complete:true,rows:[]}),
+    queryCurrent:async()=>({readTime:1,complete:true,summaryComplete:true,summary:[],rows:[]}),
+    queryRecords:async()=>({readTime:1,complete:true,total:'0',groups:[]}),
+    queryOverview:async()=>({readTime:1,data:[]}),searchOverviewObjects:async()=>[],searchOverviewTemplates:async()=>[],
+  },
   [resolve(sourceRoot, 'components/Metric/source-picker/useMetricSourceAdapter.ts')]: {
     useMetricSourceAdapter: () => ({ pickSource: async () => undefined })
   },
   '@jetlinks-web-core/components': {
+    AutoFitText:defineComponent({props:['text','minSize','maxSize'],setup:props=>()=>h('span',{class:'auto-fit-text'},props.text)}),
+    PageChrome:defineComponent({setup:(_props,{slots})=>()=>h('page-chrome',slots.default?.())}),
+    SlantedTabs:defineComponent({props:['activeKey','options'],inheritAttrs:false,setup:(props,{attrs})=>()=>h('slanted-tabs',{...attrs,activeKey:props.activeKey,options:props.options},(props.options || []).map(option=>h('span',option.label)))}),
     ResponsiveSplitter: splitBoundary,
     PanelCollapseButton: defineComponent({
       props: { collapsed: Boolean, label: String }, emits: ['toggle'],
@@ -35,13 +48,13 @@ const componentStubs = {
         'aria-label': props.label || 'collapsePanel', onClick: () => emit('toggle') }),
     }),
   },
-  '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
+  '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, useIntersectionObserver:(_element,callback)=>{endObservers.push(callback);return{stop(){}}}, useDocumentVisibility:()=>ref('visible'), useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
   '@jetlinks-web/vite/dist/dynamic-remote': { dynamicRemoteManager: {} },
   '@jetlinks-web-core/utils/consts': { isSubApp: false },
-  'vue-i18n': { useI18n: () => ({ t: key => key, locale: ref('zh') }) },
-  'ant-design-vue': { theme, Empty, Modal: { confirm: value => { confirmations.push(value);return { destroy() {} } } } },
+  'vue-i18n': { useI18n: () => ({ t: (key, values) => key === 'confirmDeleteTemplateVersion' ? `${key}:${values.name}:${values.version}` : key, locale: ref('zh'), mergeLocaleMessage() {} }) },
+  'ant-design-vue': { theme, Empty, Modal: { confirm: value => { confirmations.push(value);return { destroy() {} } } }, notification: { error: value => notifications.push(value) } },
   [resolve(sourceRoot, 'components/Editable/index.vue')]: { __esModule:true, default:defineComponent({ setup:(_, { attrs, slots, expose }) => { expose({ edit:async () => {} }); return () => h('external-shell', attrs, Object.entries(slots).flatMap(([key,slot]) => key === 'option' ? [] : slot?.())) } }) },
-  [resolve(sourceRoot, 'components/Metric/api.ts')]: { metricApi: api, loadMetricObjectTypes:()=>discoverObjectTypes() },
+  [resolve(sourceRoot, 'components/Metric/api.ts')]: { metricApi: api, loadMetricSubjectTypes:()=>discoverObjectTypes() },
   [resolve(sourceRoot, 'components/ConditionFilter/index.ts')]: { __esModule:true, default:defineComponent({ props:['modelValue','fields'], setup:(props,{emit})=>()=>h('condition-filter',{...props,'onUpdate:modelValue':value=>emit('update:modelValue',value)}) }) },
   [resolve(sourceRoot, 'components/Echarts/index.ts')]: { __esModule: true, default: defineComponent({ props: ['option','events'], setup: props => () => h('chart', { option: props.option, events:props.events }) }) },
 }
@@ -483,7 +496,9 @@ test('真实工作区在目录待定或缺少路由类型时不装配该对象�
   try{
     await flush();assert.equal(navigationMounts,0);assert.equal(pickerMounts,0);assert.equal(queries,0)
     release([{id:'device'}]);await flush()
-    assert.deepEqual(nodes(view.root,'a-select-option').map(item=>item.props.value),['device'])
+    const typeSelect=nodes(view.root,'slanted-tabs').find(node=>node.props.options.some(item=>item.key==='device'))
+    assert.deepEqual(typeSelect.props.options.map(item=>item.key),['','device'])
+    assert.equal(nodes(view.root,'splitter-layout').length,0,'overview uses the full content width')
     assert.equal(navigationMounts,0);assert.equal(pickerMounts,0);assert.equal(queries,0)
     assert.ok(nodes(view.root,'a-alert').some(node=>node.props.message==='dimensionUnavailable'))
   }finally{view.close();moduleRegistry.clear();discoverObjectTypes=previous}
@@ -495,17 +510,278 @@ test('维度入口显示业务注册图标，旧扩展回退通用图标并保�
   const chosen = []
   const props = reactive({ scopeKey:'icons', dimensions, dimension:dimensions[0], selection:{ ownerType:'line', ownerId:'a' }, onDimension:value=>chosen.push(value) })
   const view = mount(WorkspaceNavigation, props)
-  const icon = () => walk(view.root, node => node.props.class === 'metric-navigation__icon')[0]
+  const tabs = () => nodes(view.root,'slanted-tabs')[0]
   try {
-    assert.equal(icon().props.type, 'PartitionOutlined')
-    const select = nodes(view.root, 'a-select')[0]
-    assert.equal(select.props['option-label-prop'], 'label')
-    select.props['onUpdate:value']('area')
+    assert.equal(tabs().props.options.find(item=>item.key==='line').icon,'PartitionOutlined')
+    tabs().props.onChange('area')
     assert.deepEqual(chosen, ['area'])
     props.dimension = dimensions[1]; props.selection = { ownerType:'area', ownerId:'b' }; await flush()
-    assert.equal(icon().props.type, 'AppstoreOutlined')
-    assert.equal(nodes(view.root, 'a-select-option')[1].props.label, 'Area')
+    assert.equal(tabs().props.options.find(item=>item.key==='area').icon,'AppstoreOutlined')
+    assert.equal(tabs().props.options.find(item=>item.key==='area').label,'Area')
+    assert.equal(tabs().props.activeKey,'area')
   } finally { view.close() }
+})
+
+test('全部固定在搜索框下方，与具体对象共用卡片和外层导航',async()=>{
+  defaults();moduleRegistry.clear();let mounts=0,choose
+  api.byOwner=async()=>[]
+  moduleRegistry.register('unified',{metricDimensions:{line:{ownerType:'line',label:'Line',
+    navigator:defineComponent({setup:(_props,{emit,slots})=>{mounts++;choose=object=>emit('select',object);return()=>h('navigator',[h('search-input'),slots['after-search']?.(),h('object-list')])}}),
+    useSourcePicker:()=>({pickSource:async()=>undefined}),
+  }}})
+  const props=reactive({scopeKey:'unified-test',selection:{ownerType:'line',ownerId:'A'},editable:true,
+    'onUpdate:selection':value=>{props.selection=value}})
+  const view=mount(Workspace,props)
+  try{
+    await flush();choose({ownerId:'A',label:'Line A'});await flush()
+    assert.equal(nodes(view.root,'slanted-tabs').length,1)
+    assert.ok(textContent(view.root).includes('Line A'))
+    const all=nodes(view.root,'button').find(node=>node.props.class==='metric-workspace__all')
+    assert.ok(all);assert.equal(all.props['aria-pressed'],false)
+    const navigator=nodes(view.root,'navigator')[0]
+    assert.deepEqual(navigator.children.map(node=>node.type).filter(type=>type && !type.startsWith('#')),['search-input','button','object-list'])
+    const beforeAll=navigationCloses.length
+    await click(all)
+    assert.equal(navigationCloses.length,beforeAll+1,'选择全部后也将焦点交给结果区')
+    assert.equal(props.selection.ownerId,'');assert.equal(mounts,1)
+    assert.equal(nodes(view.root,'slanted-tabs').length,1)
+    assert.ok(walk(view.root,node=>node.props.class==='metric-type-panel').length)
+    assert.equal(nodes(view.root,'a-segmented').some(node=>node.props.options?.some(option=>option.value==='configuration')),false)
+    choose({ownerId:'B',label:'Line B'});await flush()
+    assert.equal(mounts,1);assert.ok(textContent(view.root).includes('Line B'))
+  }finally{view.close();moduleRegistry.clear()}
+})
+test('全部添加入口明确范围，单个对象复用原导航，取消选择不会自动打开编辑',async()=>{
+  defaults();moduleRegistry.clear();let choose,writes=0
+  api.byOwner=async()=>[];api.saveConfig=async next=>{writes++;return next}
+  const prior=discoverObjectTypes
+  discoverObjectTypes=async()=>[{id:'line',name:'产线',expands:{metricConfigurationScopes:['type']}}]
+  moduleRegistry.register('create-scope',{metricDimensions:{line:{ownerType:'line',label:'产线',
+    navigator:defineComponent({setup:(_p,{emit,slots})=>{choose=(object,origin='user')=>emit('select',object,origin);return()=>h('navigator',slots['after-search']?.())}}),useSourcePicker:()=>({pickSource:async()=>undefined})}}})
+  const props=reactive({scopeKey:'creation-guide',selection:{ownerType:'line',ownerId:''},editable:true,'onUpdate:selection':value=>{props.selection=value}})
+  const view=mount(Workspace,props)
+  const menu=()=>nodes(view.root,'a-menu').find(node=>node.props.class==='metric-type-panel__create')
+  const editor=()=>walk(view.root,node=>node.props.class==='metric-config-editor')
+  try{
+    await flush();assert.ok(nodes(menu(),'external-shell').some(node=>node.props.label==='configureAll'));assert.equal(editor().length,0)
+    menu().props.onClick({key:'single'});await flush()
+    const hint=nodes(view.root,'a-alert').find(node=>node.props.message==='metricCreation.chooseOneHint');assert.ok(hint)
+    hint.props.onClose();await flush();choose({ownerId:'A',label:'产线A'});await flush();assert.equal(editor().length,0)
+    await click(nodes(view.root,'button').find(node=>node.props.class==='metric-workspace__all'))
+    menu().props.onClick({key:'single'});await flush();choose({ownerId:'A',label:'产线A'});await flush()
+    assert.equal(editor().length,1);assert.ok(textContent(view.root).includes('产线A'))
+    assert.ok(nodes(view.root,'a-alert').some(node=>node.props.message==='singleConfigurationHint'))
+    assert.equal(writes,0)
+  }finally{view.close();moduleRegistry.clear();discoverObjectTypes=prior}
+})
+
+test('模板进入全部页仍先选范围，无类型范围能力时只提供单个对象入口',async()=>{
+  const TypePanel=load('components/Metric/workspace/MetricTypePanel.vue').default
+  for(const supported of [true,false]){
+    defaults();let applied=0,chosen=0
+    const provider={ownerType:'line',label:'产线',navigator:{}}
+    const props=reactive({types:[{id:'line',name:'产线',expands:{metricConfigurationScopes:supported ? ['type'] : []}}],provider,providers:[provider],editable:true,scopeKey:'template-range',initialTemplate:{id:'power',version:'1'},onApplyStarted:()=>{applied++;props.initialTemplate=undefined},onChooseObject:()=>chosen++})
+    const view=mount(TypePanel,props)
+    try{
+      await flush();assert.equal(walk(view.root,node=>node.props.class==='metric-config-editor').length,0)
+      const menu=nodes(view.root,'a-menu').find(node=>node.props.class==='metric-type-panel__create')
+      assert.equal(nodes(menu,'external-shell').some(node=>node.props.label==='configureAll'),supported)
+      assert.ok(nodes(view.root,'a-alert').some(node=>node.props.message==='pendingTemplateHint'))
+      menu.props.onClick({key:supported ? 'type' : 'single'});await flush()
+      if(supported){assert.equal(applied,1);assert.equal(walk(view.root,node=>node.props.class==='metric-config-editor').length,1);assert.ok(nodes(view.root,'a-alert').some(node=>node.props.message==='typeConfiguration.typeHint'))}
+      else{assert.equal(chosen,1);assert.equal(applied,0)}
+    }finally{view.close()}
+  }
+})
+
+test('单个配置等异步路由提交后才打开，模板也不提前应用，验证选中不重复创建',async()=>{
+  for(const fromTemplate of [false,true]){
+    defaults();moduleRegistry.clear();let choose,pending,applied=0
+    api.byOwner=async()=>[]
+    moduleRegistry.register('deferred-create',{metricDimensions:{line:{ownerType:'line',label:'产线',
+      navigator:defineComponent({setup:(_p,{emit,slots})=>{choose=(object,origin='user')=>emit('select',object,origin);return()=>h('navigator',slots['after-search']?.())}}),useSourcePicker:()=>({pickSource:async()=>undefined})}}})
+    const props=reactive({scopeKey:`deferred-create-${fromTemplate}`,selection:{ownerType:'line',ownerId:''},editable:true,
+      initialTemplate:fromTemplate ? {id:'power',version:'1'} : undefined,
+      onApplyStarted:()=>{applied++;props.initialTemplate=undefined},'onUpdate:selection':value=>{pending=value}})
+    const view=mount(Workspace,props)
+    const editor=()=>walk(view.root,node=>node.props.class==='metric-config-editor')
+    try{
+      await flush();navigationCollapsed.value=true;await flush()
+      nodes(view.root,'a-menu').find(node=>node.props.class==='metric-type-panel__create').props.onClick({key:'single'});await flush()
+      assert.equal(navigationCollapsed.value,false,'单个配置展开原对象导航')
+      choose({ownerId:'A',label:'产线A'});await flush()
+      assert.equal(pending.ownerId,'A');assert.equal(editor().length,0,'路由尚未提交时不打开编辑器')
+      assert.equal(applied,0)
+      props.selection=pending;await flush();await flush()
+      assert.equal(editor().length,1)
+      assert.equal(applied,fromTemplate ? 1 : 0)
+      choose({ownerId:'A',label:'产线A'},'validation');await flush()
+      assert.equal(editor().length,1);assert.equal(applied,fromTemplate ? 1 : 0)
+    }finally{view.close();moduleRegistry.clear();navigationCollapsed.value=false}
+  }
+})
+
+test('单对象同一搜索同时筛选自身和关联指标，不重复显示自身来源',async()=>{
+  defaults();moduleRegistry.clear()
+  const priorElement=globalThis.Element,priorBindings=api.objectBindings
+  globalThis.Element=Object
+  const link=(id,configId,targetId)=>({id,reference:{objectType:'line',objectId:'a',configId,outputId:'value',targetType:'line',targetId}})
+  api.objectBindings=async()=>({items:[link('own','c','a'),link('external','foreign','b')]})
+  api.getConfig=async id=>id==='foreign' ? {...config,id:'foreign',name:'External',ownerId:'b',targetId:'b'} : config
+  const Scope=load('components/Metric/collection/MetricScopePanel.vue').default
+  const view=mount(Scope,{fill:true,context:{ownerType:'line',ownerId:'a',label:'产线A',editable:true}})
+  try{
+    await flush();await flush();assert.equal(nodes(view.root,'article').length,2)
+    assert.equal(nodes(view.root,'header').filter(node=>String(node.props.class).includes('metric-panel-header')).length,1)
+    const search=nodes(view.root,'a-input-search').find(node=>node.props.placeholder==='metricCommon.searchMetrics');assert.ok(search)
+    search.props['onUpdate:value']('Room');await flush();assert.equal(nodes(view.root,'article').length,1);assert.ok(textContent(nodes(view.root,'article')[0]).includes('Room'))
+    search.props['onUpdate:value']('Consumption');await flush();assert.equal(nodes(view.root,'article').length,1);assert.ok(textContent(nodes(view.root,'article')[0]).includes('Consumption'))
+    search.props['onUpdate:value']('missing');await flush();assert.equal(nodes(view.root,'article').length,0);assert.ok(nodes(view.root,'a-empty').some(node=>node.props.description==='noMatchingMetrics'))
+    search.props['onUpdate:value']('');await flush();assert.equal(nodes(view.root,'article').length,2)
+  }finally{view.close();globalThis.Element=priorElement;api.objectBindings=priorBindings}
+})
+
+test('设备详情不重复设备名，指标管理保留对象标题',async()=>{
+  defaults();moduleRegistry.clear()
+  const Scope=load('components/Metric/collection/MetricScopePanel.vue').default
+  const context={ownerType:'device',ownerId:'device-a',label:'边缘网关 A',editable:true}
+  const props=reactive({context:{...context,cardPresentation:'device-detail'},fill:false})
+  const view=mount(Scope,props)
+  const header=()=>walk(view.root,node=>String(node.props.class).includes('metric-scope-panel__head'))[0]
+  try{
+    await flush()
+    assert.ok(header())
+    assert.doesNotMatch(textContent(header()),/边缘网关 A/)
+    assert.match(textContent(header()),/addMetric/)
+    props.context={...props.context,editable:false};await flush()
+    assert.equal(header(),undefined)
+    assert.ok(nodes(view.root,'a-input-search').some(node=>node.props.placeholder==='metricCommon.searchMetrics'))
+    props.context=context;props.fill=true;await flush()
+    assert.match(textContent(header()),/边缘网关 A/)
+    assert.match(textContent(header()),/addMetric/)
+  }finally{view.close()}
+})
+
+test('对象指标空态只提供新建，另外从添加菜单关联已有结果',async()=>{
+  const Scope=load('components/Metric/collection/MetricScopePanel.vue').default
+  const priorBindings=api.objectBindings,priorBind=api.bindObjectMetric
+  try{
+    for(const [ownerType,fill] of [['device',false],['product',false],['device',true]]){
+      defaults();api.byOwner=async()=>[];api.objectBindings=async()=>({items:[]})
+      const writes=[]
+      api.bindObjectMetric=async value=>writes.push(value)
+      const pickSource=async({purpose})=>{assert.equal(purpose,'reference');return {mapping:{kind:'metric',configId:'other',id:'out',thingType:'device',thingId:'other-device'}}}
+      const props=reactive({fill,context:{ownerType,ownerId:'host',editable:true},pickSource})
+      const view=mount(Scope,props)
+      const welcome=()=>walk(view.root,node=>node.props.class==='metric-scope-panel__welcome')[0]
+      try{
+        await flush();await flush()
+        assert.equal(welcome().props.heading,'welcomeTitle')
+        assert.equal(welcome().props.description,'welcomeHint')
+        const buttons=nodes(welcome(),'a-button')
+        assert.equal(buttons.length,1)
+        assert.equal(buttons[0].props.type,'primary');assert.equal(textContent(buttons[0]),'newMetric')
+        const menu=nodes(view.root,'a-menu').find(node=>node.props.class==='metric-scope-panel__add')
+        assert.deepEqual(nodes(menu,'a-menu-item').map(item=>nodes(item,'external-shell')[0]?.props.label),['newMetric','existingMetric'])
+        await menu.props.onClick({key:'existing'});await flush()
+        assert.deepEqual(writes,[{objectType:ownerType,objectId:'host',configId:'other',outputId:'out',targetType:'device',targetId:'other-device'}])
+        const search=nodes(view.root,'a-input-search').find(node=>node.props.placeholder==='metricCommon.searchMetrics')
+        search.props['onUpdate:value']('missing');await flush()
+        assert.equal(welcome(),undefined)
+        assert.ok(nodes(view.root,'a-empty').some(node=>node.props.description==='noMatchingMetrics'))
+        search.props['onUpdate:value']('');await flush()
+        await click(nodes(welcome(),'a-button')[0]);assert.ok(walk(view.root,node=>String(node.props.class).split(' ').includes('metric-panel__editor-shell')).length)
+      }finally{view.close()}
+    }
+    defaults();api.byOwner=async()=>[];api.objectBindings=async()=>({items:[]})
+    const view=mount(Scope,{context:{ownerType:'device',ownerId:'host',editable:false}})
+    try{
+      await flush();await flush()
+      const welcome=walk(view.root,node=>node.props.class==='metric-scope-panel__welcome')[0]
+      assert.equal(nodes(welcome,'a-button').length,0)
+      assert.ok(!nodes(view.root,'a-menu').some(node=>node.props.class==='metric-scope-panel__add'))
+    }finally{view.close()}
+  }finally{defaults();api.objectBindings=priorBindings;api.bindObjectMetric=priorBind}
+})
+
+test('解除关联的确认文案区分原指标和关联，确认只移除关联 ID',async()=>{
+  const Menu=load('components/Metric/bindings/MetricBindingMenuItems.vue').default
+  const removed=[]
+  const view=mount(Menu,{context:{ownerType:'device',ownerId:'host',editable:true},
+    links:[{id:'link',reference:{objectType:'device',objectId:'host',configId:'other',outputId:'out',targetType:'device',targetId:'other-device'}}],
+    onRemove:id=>removed.push(id)})
+  try{
+    await click(findText(view.root,'a-menu-item','remove'))
+    const confirm=confirmations.at(-1)
+    assert.equal(confirm.title,'remove');assert.equal(confirm.content,'removeConfirm');assert.equal(confirm.okText,'remove')
+    assert.deepEqual(removed,[])
+    await confirm.onOk();assert.deepEqual(removed,['link'])
+  }finally{view.close()}
+})
+
+test('切换概览不回写旧业务范围，路由尚未同步时只由范围导航发出更新',async()=>{
+  defaults();moduleRegistry.clear()
+  moduleRegistry.register('scope-race',{metricDimensions:{line:{ownerType:'line',label:'Line',navigator:defineComponent({setup:()=>()=>h('navigator')})}}})
+  const locations=[],selections=[]
+  const props=reactive({scopeKey:'scope-race',task:'configuration',selection:{ownerType:'line',ownerId:''},editable:true,
+    configurationLocation:{type:'line',view:'configuration',configurations:[]},onConfigurationLocation:value=>locations.push(value),'onUpdate:selection':value=>selections.push(value)})
+  const view=mount(Workspace,props)
+  try{
+    await flush();locations.length=0
+    nodes(view.root,'slanted-tabs')[0].props.onChange('');await flush()
+    assert.equal(selections.at(-1),undefined)
+    assert.equal(locations.length,0,'the unmounted type view cannot restore a stale route')
+    assert.equal(nodes(view.root,'splitter-layout').length,0)
+    props.selection=undefined;props.configurationLocation={view:'configuration',configurations:[]};await flush()
+    assert.equal(nodes(view.root,'slanted-tabs')[0].props.activeKey,'')
+    assert.ok(locations.every(value=>!value.type))
+  }finally{view.close();moduleRegistry.clear()}
+})
+
+test('指标和关联读取同时失败只提示一次，保留卡片和刷新入口',async()=>{
+  defaults()
+  const priorBindings=api.objectBindings,noticeStart=notifications.length
+  let panelFailed=false,bindingFailed=false,bindingReads=0
+  const timeout=()=>new Error('timeout of 15000ms exceeded')
+  api.byOwner=async()=>{if(panelFailed)throw timeout();return [config]}
+  api.objectBindings=async()=>{bindingReads++;if(bindingFailed)throw timeout();return {items:[]}}
+  const Scope=load('components/Metric/collection/MetricScopePanel.vue').default
+  const view=mount(Scope,{context:{ownerType:'line',ownerId:'a',label:'产线A'}})
+  const refresh=()=>nodes(view.root,'a-button').find(node=>node.props['aria-label']==='refresh')
+  const assertNoBanner=()=>assert.ok(!nodes(view.root,'a-alert').some(node=>['readFailed','failed'].includes(node.props.message)))
+  try{
+    await flush();await flush()
+    assert.equal(nodes(view.root,'article').length,1)
+    panelFailed=bindingFailed=true
+    await click(refresh());await flush()
+    assertNoBanner()
+    assert.equal(nodes(view.root,'article').length,1)
+    assert.equal(notifications.length,noticeStart+1)
+    assert.equal(notifications.at(-1).placement,'topRight')
+    assert.equal(notifications.at(-1).description,'comm.api.timeout')
+    const reads=bindingReads
+    await click(refresh());await flush()
+    assert.ok(bindingReads>reads,'同一刷新入口重试关联列表')
+    assert.equal(notifications.length,noticeStart+1,'持续失败不重复提示')
+    panelFailed=bindingFailed=false
+    await click(refresh());await flush()
+    bindingFailed=true
+    await click(refresh());await flush()
+    assertNoBanner()
+    assert.equal(notifications.length,noticeStart+2,'恢复后下一次关联读取失败仍然提示')
+  }finally{view.close();api.objectBindings=priorBindings;notifications.length=noticeStart}
+})
+
+test('卡片尾部已可见时，慢请求结束自动继续加载，同一批未增长不反复追读',async()=>{
+  defaults();let requests=0
+  const props=reactive({context:{ownerType:'line',ownerId:'a'},stream:{loading:true,hasMore:true},onLoadMore:()=>requests++})
+  const view=mount(Panel,props)
+  try{
+    await flush();endObservers.at(-1)([{isIntersecting:true}]);await flush();assert.equal(requests,0)
+    props.stream.loading=false;await flush();assert.equal(requests,1)
+    props.stream.loading=true;await flush();props.stream.loading=false;await flush();assert.equal(requests,1)
+    props.stream.hasMore=false;await flush();assert.ok(textContent(view.root).includes('allLoaded'))
+  }finally{view.close()}
 })
 
 test('相同对象上下文重新渲染保留结果、草稿与在途请求，仅对象身份变化重新加载', async () => {
@@ -843,6 +1119,30 @@ test('过程公式复用编辑引用目录，计算时间和来源日期使用�
   } finally {view.close()}
 })
 
+test('计算过程复用输出量纲；输入保留原单位，采样计数无单位，实际结果单位优先', () => {
+  for (const [unitRule,unit,expected] of [['perTime',undefined,'0.5 statisticPp / secondsSingular'],['count',undefined,'0.5'],['perTime','custom/s','0.5 custom/s']]) {
+    const spec={...template,inputDefinitions:[{id:'sensor',name:'Sensor',unit:'%',valueType:{type:'double'}}],
+      definitions:[{id:'stat',sourceMetric:'sensor'}],outputs:[{metricId:'stat',unit:'%'}]}
+    const output={...spec.outputs[0],resultSemantics:{statistic:{procedure:'timeSlope',characteristic:'rate',unitRule},unit:'pp',timeUnit:'PT1S'}}
+    const value={metricId:'stat',value:0.5,unit,resultId:'unit-round',evaluationTime:2000,evidence:{
+      inputs:[{inputId:'source',metricId:'sensor',count:1,inputTimeEnd:1000}],
+      execution:{values:[{kind:'input',id:'source',path:'/value',type:'number',value:'80',state:'available'}],truncated:false}}}
+    const observation={loading:false,snapshot:{resultId:'unit-round',evaluationTime:2000,truncated:false,
+      steps:[{id:0,definitionId:'stat',state:'produced',value,outputs:[value]}]},refresh(){}}
+    const before=JSON.stringify({spec,output,value})
+    const view=mount(ExecutionProcess,{template:spec,output,value,observation})
+    try {
+      const reading=key=>textContent(walk(view.root,node=>node.props['data-node'] === key)[0])
+      assert.match(reading('input-0'),/80 %/)
+      for (const key of ['rule-0','output-0']) {
+        assert.ok(reading(key).includes(expected))
+        assert.ok(!reading(key).includes('0.5 %'))
+      }
+      assert.equal(JSON.stringify({spec,output,value}),before)
+    } finally {view.close()}
+  }
+})
+
 test('真实计算图直接展示数据，默认折叠未参与节点，可展开置灰且只读，截断记录保留未知节点', async () => {
   const spec={...template,inputDefinitions:[{id:'connection',name:'Connection',valueType:{type:'enum',elements:[{value:1,text:'Online'}]}}],
     definitions:[{id:'status',name:'Status',inputs:[{id:'source',metricId:'connection'}]},{id:'other',name:'Unused'}],outputs:[{metricId:'status',label:'Status'}]}
@@ -1077,9 +1377,84 @@ test('卡片与编辑使用配置名称和模板图标，实时值类型变化�
     assert.equal(drawer.props.title, 'Room'); assert.equal(drawer.props.sub, 'Room')
     await click(findText(header(), 'a-menu-item', 'edit'))
     const title = walk(view.root, node => node.props.class === 'config-head__title')[0]
-    assert.ok(walk(title, node => node.props.type === 'DashboardOutlined').length)
+    assert.ok(walk(title.parent, node => node.props.type === 'DashboardOutlined').length)
     assert.ok(nodes(title, 'external-shell').some(node => node.props.value === 'Room'))
   } finally { view.close(); moduleRegistry.clear() }
+})
+
+test('只读卡片的三处诊断分别选择各自输出，不打开计算详情', async () => {
+  defaults(); moduleRegistry.clear()
+  api.configTemplate = async () => ({
+    ...template,
+    outputs: [...template.outputs, { metricId: 'trend' }, { metricId: 'state', valueType: 'enum' }],
+    definitions: [{ id: 'state', resultType: { type: 'enum', elements: [{ value: 0, text: '正常' }] } }],
+    options: { presentation: { settings: { primaryOutput: 'value', summaryOutputs: ['state', 'trend'] } } },
+  })
+  const inspected = []
+  let reading = { ...value, value: 0, evaluationTime: 2000 }
+  api.latest = async ids => ids.map(configId => ({
+    configId, outputs: reading ? { value: reading, state: { ...reading, metricId: 'state', value: 0, unit: undefined, status: 'partial' } } : {},
+  }))
+  const view = mount(Panel, { context: { ownerType: 'line', ownerId: 'a', editable: false,
+    cardResultAction: result => ({ label: 'Troubleshoot result', icon: 'BulbOutlined', run: () => inspected.push(result) }) } })
+  try {
+    await flush()
+    const header = walk(view.root, node => node.props.class === 'metric-card-shell__head')[0]
+    const actions = () => nodes(view.root, 'a-button').filter(node => textContent(node).includes('Troubleshoot result'))
+    assert.equal(actions().length, 3)
+    const readingRows = () => walk(view.root, node => node.props.class === 'metric-value__main')
+      .filter(row => nodes(row, 'a-button').some(button => actions().includes(button)))
+    assert.equal(readingRows().length, 3)
+    for (const [index, row] of readingRows().entries()) {
+      assert.ok(row.children.filter(child => child.type !== '#text').at(-1) === actions()[index], 'each action stays in its own reading row')
+    }
+    const stateRow = readingRows()[1]
+    const stateContent = stateRow.children.filter(child => child.type !== '#text' && child.type !== '#comment')
+    const [stateValue, stateHint, stateAction] = stateContent.slice(-3)
+    assert.equal(textContent(stateValue), '正常')
+    assert.equal(stateHint.type, 'a-tooltip')
+    assert.equal(stateHint.children[0].props.class, 'metric-value__inline-issue')
+    assert.equal(stateAction, actions()[1])
+    assert.match(textContent(readingRows()[2]), /—.*Troubleshoot result/, 'unavailable output keeps the action by its placeholder')
+    assert.equal(nodes(header, 'a-menu-item').length, 0)
+    await click(actions()[0])
+    assert.equal(inspected[0].value, '0 kW')
+    assert.equal(inspected[0].time, 2000)
+    assert.equal(inspected[0].reference.targetId, 'a')
+    assert.deepEqual(inspected[0].relatedOutputs.map(item => item.reference.outputId), ['state', 'trend'])
+    assert.equal(inspected[0].relatedOutputs[0].sample.value, 0)
+    assert.equal(inspected[0].relatedOutputs[1].value, undefined)
+    await click(actions()[1])
+    await click(actions()[2])
+    assert.deepEqual(inspected.map(item => item.reference.outputId), ['value', 'state', 'trend'])
+    assert.equal(inspected[1].sample.value, 0)
+    assert.equal(inspected[1].value, '正常')
+    assert.equal(nodes(view.root, 'external-shell').some(node => node.props.open), false)
+    await click(nodes(view.root, 'button').find(node => node.props.class?.includes('metric-panel__card')))
+    const detail = nodes(view.root, 'external-shell').find(node => node.props.open)
+    assert.ok(detail)
+    assert.equal(nodes(detail, 'a-button').filter(node => textContent(node).includes('Troubleshoot result')).length, 0)
+    reading = undefined
+    await click(findText(view.root, 'a-button', 'refresh'))
+    await click(actions()[0])
+    assert.equal(inspected.at(-1).value, undefined)
+  } finally { view.close() }
+})
+
+test('可管理指标卡片的更多菜单只保留管理动作', async () => {
+  defaults(); moduleRegistry.clear()
+  const view = mount(Panel, { context: {
+    ownerType: 'line', ownerId: 'a', editable: true,
+    cardResultAction: () => ({ label: 'Troubleshoot result', icon: 'BulbOutlined', run() {} }),
+  } })
+  try {
+    await flush()
+    const header = walk(view.root, node => node.props.class === 'metric-card-shell__head')[0]
+    const labels = nodes(header, 'a-menu-item').map(textContent)
+    assert.ok(labels.some(label => label.includes('deleteMetric')))
+    assert.ok(labels.every(label => !label.includes('Troubleshoot result')))
+    assert.ok(findText(view.root, 'a-button', 'Troubleshoot result'))
+  } finally { view.close() }
 })
 
 test('卡片公式独立于结果按钮，保留原公式；停用且无历史时收起空趋势与等待提示', async () => {
@@ -1096,8 +1471,8 @@ test('卡片公式独立于结果按钮，保留原公式；停用且无历史�
     const trigger=findText(header,'a-button','formula')
     assert.equal(textContent(trigger),'ƒx')
     assert.deepEqual(nodes(header,'a-popover')[0].props.trigger,['hover','focus','click'])
-    const card=nodes(view.root,'button').find(node=>node.props.class?.includes('metric-panel__card'))
-    assert.equal(nodes(card,'a-popover').length,0,'formula action is outside the result button')
+    const card=walk(view.root,node=>node.props.class?.split(' ').includes('metric-panel__primary'))[0]
+    assert.equal(nodes(card,'a-popover').length,0,'formula action is outside the reading')
     assert.equal(walk(card,node=>node.props.class==='metric-card-content__trend').length,0)
     assert.equal(textContent(card).includes('waiting'),false)
     await click(trigger)
@@ -1141,8 +1516,8 @@ test('同一配置聚合主辅输出，辅助值仍有独立详情与关闭回�
     const secondary = nodes(view.root, 'button').filter(node => node.props.class === 'metric-panel__secondary')
     assert.equal(primary.length, 1); assert.equal(secondary.length, 1)
     assert.equal(primary[0].props['aria-label'], 'Room')
-    assert.ok(textContent(secondary[0]).includes('Coverage'))
-    assert.ok(textContent(secondary[0]).includes('90'))
+    const summaryText = () => textContent(walk(view.root, node => node.props.class === 'metric-panel__secondary-cell')[0])
+    assert.match(summaryText(), /Coverage.*90/)
     await click(secondary[0])
     const drawer = nodes(view.root, 'external-shell').find(node => node.props.open)
     assert.equal(drawer.props.title, 'Room')
@@ -1153,9 +1528,38 @@ test('同一配置聚合主辅输出，辅助值仍有独立详情与关闭回�
     await click(nodes(view.root, 'a-button').find(node => node.props['aria-label'] === 'refresh'))
     const failedSecondary = nodes(view.root, 'button').find(node => node.props.class === 'metric-panel__secondary')
     assert.equal(failedSecondary.props.disabled, true)
-    assert.ok(textContent(failedSecondary).includes('readFailed'))
-    assert.equal(textContent(failedSecondary).includes('disabled'), false)
-    assert.equal(textContent(failedSecondary).includes('90'), false, 'failed reads do not expose the previous value')
+    assert.ok(summaryText().includes('readFailed'))
+    assert.equal(summaryText().includes('disabled'), false)
+    assert.equal(summaryText().includes('90'), false, 'failed reads do not expose the previous value')
+  } finally { view.close() }
+})
+
+test('读取失败的卡片可单独重试；恢复值不刷新其他卡或误重试无权限卡', async () => {
+  defaults(); moduleRegistry.clear()
+  const calls=[]; let ownerReads=0; let finishRetry
+  api.byOwner=async()=>{ownerReads++;return [{...config,enabledAt:100},{...config,id:'b',name:'Room B'},{...config,id:'denied',name:'Hidden'}]}
+  api.configTemplate=async()=>({...template,options:{}})
+  api.latest=async ids=>{
+    calls.push([...ids])
+    if(ids.length>1)throw new Error('timeout')
+    if (ids[0]==='denied') return []
+    return new Promise(resolve=>{finishRetry=resolve})
+  }
+  const view=mount(Panel,{context:{ownerType:'line',ownerId:'a'}})
+  const card=id=>nodes(view.root,'article').find(node=>node.props['data-metric-config']===id)
+  const retry=id=>findText(card(id),'a-button','retry')
+  try {
+    await flush()
+    const request=retry('c').props.onClick()
+    await flush()
+    assert.equal(retry('c').props.loading,true);assert.equal(retry('b').props.loading,false)
+    finishRetry([{configId:'c',outputs:{value:{...value,value:23,thingType:'line',thingId:'a',dataVersion:'same',tags:{configId:'c',enabledAt:100}}}}])
+    await request;await flush()
+    assert.equal(retry('c'),undefined);assert.match(textContent(card('c')),/23/)
+    assert.ok(retry('b'));assert.match(textContent(card('b')),/readFailed/)
+    await click(retry('denied'))
+    assert.equal(retry('denied'),undefined);assert.match(textContent(card('denied')),/noAccess/)
+    assert.deepEqual(calls,[['c','b','denied'],['c'],['denied']]);assert.equal(ownerReads,1)
   } finally { view.close() }
 })
 
@@ -1175,11 +1579,12 @@ test('附加输出复用状态语义与图标，保留完整名称、零值、�
     await flush()
     const secondary=nodes(view.root,'button').filter(node=>node.props.class==='metric-panel__secondary')
     assert.equal(secondary.length,2)
-    assert.match(textContent(secondary[0]),/完整的附加状态结果名称.*待观察/)
-    assert.equal(secondary[0].children.find(node=>node.type==='span').props.title,'完整的附加状态结果名称')
-    assert.ok(walk(secondary[0],node=>node.type==='external-shell' && node.props.value==='text:待观').length)
-    assert.match(textContent(secondary[1]),/次数0/)
-    assert.equal(textContent(secondary[0]).includes('4'),false,'状态编码不代替名称')
+    const cells = walk(view.root, node => node.props.class === 'metric-panel__secondary-cell')
+    assert.match(textContent(cells[0]),/完整的附加状态结果名称.*待观察/)
+    assert.equal(walk(cells[0], node => node.props.class === 'metric-output-label__text')[0].props.title,'完整的附加状态结果名称')
+    assert.ok(walk(cells[0],node=>node.type==='external-shell' && node.props.value==='text:待观').length)
+    assert.match(textContent(cells[1]),/次数0/)
+    assert.equal(textContent(cells[0]).includes('4'),false,'状态编码不代替名称')
   }finally{view.close()}
   const Value=load('components/Metric/MetricValue.vue').default
   for(const [metricId,value,text] of [['enabled',false,'conditionFalse'],['stamp',at,'2026-11-17 14:21:19']]) {
@@ -1241,6 +1646,34 @@ test('状态卡收敛为主结果与两项摘要，完整输出仍可在原详�
   } finally { view.close(); moduleRegistry.clear() }
 })
 
+test('卡片摘要显示同周期的状态依据，详情输出列表不暴露展示快照', async () => {
+  defaults(); moduleRegistry.clear()
+  const disk = { metricId:'disk', label:'磁盘运行状态', valueType:'enum', options:{ resultSummary:{kind:'readings',readings:[{key:'usage',states:[1],name:{zh:'磁盘已用率'},unit:'%'}]} } }
+  const duration = {metricId:'duration',label:'当前连接时长',unit:'s',options:{resultSummary:{kind:'connectionDuration',state:'online'}}}
+  const payload = {metricId:'facts',label:'展示快照',valueType:'object',persist:false,publish:false}
+  const gateway = { ...template, outputs:[...template.outputs,disk,duration,payload], definitions:[{id:'disk',resultType:{type:'enum',elements:[{value:1,text:'空间不足'}]}}],
+    options:{presentation:{settings:{summaryOutputs:['disk','duration'],resultFactsOutput:'facts'}}} }
+  api.configTemplate = async () => gateway
+  const evaluationTime = Date.now()
+  api.latest = async ids => ids.map(configId => ({configId,outputs:{
+    value:{...value,evaluationTime}, disk:{metricId:'disk',value:1,evaluationTime}, duration:{metricId:'duration',value:120,evaluationTime},
+    facts:{metricId:'facts',value:{usage:98,online:0},evaluationTime},
+  }}))
+  const view = mount(Panel, { context:{ ownerType:'line', ownerId:'a' } })
+  try {
+    await flush()
+    const secondary = nodes(view.root,'button').filter(node=>node.props.class === 'metric-panel__secondary')
+    assert.equal(secondary.length,2)
+    const cells = walk(view.root, node => node.props.class === 'metric-panel__secondary-cell')
+    assert.match(textContent(cells[0]),/空间不足.*磁盘已用率 98%/)
+    assert.match(textContent(cells[1]),/summaryDisconnectedFor/)
+    await click(secondary[0])
+    const outputNav = nodes(view.root,'a-menu').find(node=>node.props['aria-label'] === 'allOutputs')
+    assert.equal(nodes(outputNav,'a-menu-item').length,3)
+    assert.doesNotMatch(textContent(outputNav), /展示快照/)
+  } finally { view.close(); moduleRegistry.clear() }
+})
+
 test('摘要编辑支持两项约束、主动留空和继承，保留其他展示设置', async () => {
   const changes = []
   const model = reactive({ modelValue:{ decimals:0, custom:false }, defaults:{ summaryOutputs:['one','two'] }, template:{ ...template, outputs:['main','one','two','three'].map(metricId => ({ metricId, label:metricId })) },
@@ -1278,19 +1711,19 @@ test('真实Workspace等待授权对象、导航失败清理、同ID重试重建
     navigators.get('line')({ ownerId: 'a', label: 'Line A' }); await flush()
     assert.equal(queries, 1); assert.equal(sourceMounts, 1)
     assert.equal(findText(view.root, 'a-button', 'openBusiness'), undefined)
-    const select = nodes(view.root, 'a-select')[0]
-    select.props['onUpdate:value']('area'); await flush()
+    const select = nodes(view.root, 'slanted-tabs').find(node=>node.props.options.some(item=>item.key==='area'))
+    select.props.onChange('area'); await flush()
     assert.equal(sourceCloses, 1)
     navigators.get('area')(undefined); await flush(); assert.equal(queries, 1)
     navigators.get('area')({ ownerId: 'a', label: 'Area A' }); await flush()
-    assert.equal(queries, 2); assert.equal(sourceMounts, 2)
+    assert.equal(queries, 2); assert.equal(sourceMounts, 3, '全部与具体对象分别拥有来源会话')
     business = true
     navigators.get('area')({ ownerId: 'a', label: 'Area confirmed' }); await flush()
     await click(findText(view.root, 'a-button', 'openBusiness'))
     assert.deepEqual(routes, [{ name: 'line-detail', params: { id: 'a' } }])
     moduleRegistry.unregister('line-module'); await flush()
     assert.equal(nodes(view.root, 'source-host').length, 0)
-    assert.equal(sourceCloses, 2)
+    assert.equal(sourceCloses, 3)
   } finally { view.close(); moduleRegistry.clear() }
 })
 
@@ -1366,7 +1799,7 @@ test('聚合、成员和本级视图共享一个公共导航入口并保留对�
     assert.equal(nodes(view.root,'navigator')[0].props.selectedId,'a')
     const beforeSelection=navigationCloses.length
     await click(nodes(view.root,'a-button').find(node=>node.props['aria-label']==='selectObject'))
-    nodes(view.root,'a-select').find(node=>node.props['aria-label']==='chooseDimension').props['onUpdate:value']('area');await flush()
+    nodes(view.root,'slanted-tabs').find(node=>node.props.options.some(item=>item.key==='area')).props.onChange('area');await flush()
     assert.equal(navigationCloses.length,beforeSelection)
     navigators.get('area')({ownerId:'b',label:'Area B'});await flush()
     assert.equal(navigationCloses.length,beforeSelection+1)
@@ -1403,7 +1836,8 @@ test('模板筛选空集不显示空库引导，编辑后返回保留分类和�
 
 test('真实Panel组合模块卡片和详情；共享单位质量时间保留；卸载/渲染失败回退并可删除跳转', async () => {
   defaults(); moduleRegistry.clear(); let histories = 0; let failedDelete = true
-  api.history = async () => { histories++; return [value] }
+  const historyLimits=[]
+  api.history = async (_id,request) => { histories++; historyLimits.push(request.query.paging ? request.query.pageSize : 'all'); return [value] }
   api.removeConfig = async () => { if (failedDelete) throw new Error('Referenced'); api.byOwner = async () => [] }
   const card = defineComponent({ props: ['settings'], setup: props => () => h('custom-card', `custom:${props.settings.decimals}:${props.settings.warning}`) })
   const detail = defineComponent({ props: ['values'], setup: props => () => h('custom-detail', `points:${props.values.length}`) })
@@ -1416,7 +1850,8 @@ test('真实Panel组合模块卡片和详情；共享单位质量时间保留；
     assert.ok(textContent(view.root).includes('kW')); assert.ok(nodes(view.root, 'a-tooltip').some(node => node.props.title?.includes('sourceTimeHint') && node.props.title.includes('valid'))); assert.ok(textContent(view.root).includes('sourceTime'))
     assert.equal(histories, 1, 'visible overview loads one shared history')
     await click(nodes(view.root, 'button').find(node => node.props.class?.includes('metric-panel__card')))
-    assert.equal(textContent(nodes(view.root, 'custom-detail')[0]), 'points:1'); assert.equal(histories, 1)
+    assert.equal(textContent(nodes(view.root, 'custom-detail')[0]), 'points:1'); assert.equal(histories, 2)
+    assert.deepEqual(historyLimits,[200,'all'],'详情按需读取完整历史，卡片保持轻量查询')
     await click(findText(view.root, 'a-button', 'openWorkspace')); assert.equal(jumps[0].configId, 'c')
     assert.equal(findText(view.root, 'a-button', 'createAlarm'), undefined)
     await click(findText(view.root, 'a-menu-item', 'deleteMetric')); assert.equal(confirmations.at(-1).content,'deleteInheritanceHint'); await assert.rejects(confirmations.at(-1).onOk()); await flush()
@@ -1433,6 +1868,22 @@ test('真实Panel组合模块卡片和详情；共享单位质量时间保留；
   } finally { view.close(); moduleRegistry.clear() }
 })
 
+test('单独调整和批量草稿保留来源模板名称，不提供切换模板入口', async () => {
+  defaults(); moduleRegistry.clear()
+  const fixed = {...template,options:{}}
+  for (const options of [{}, {adjustment:{id:'parent',revision:2}}, {prepareOnly:true}]) {
+    const view = mount(Editor, {context:{ownerType:'line',ownerId:'a',editable:true},
+      configuration:{...config,id:undefined,state:'disabled',revision:0},draftTemplate:fixed,...options})
+    try {
+      await flush()
+      const heading = walk(view.root,node=>node.props.class === 'config-head__context')[0]
+      assert.match(textContent(heading),/Power · v1/)
+      assert.equal(nodes(heading,'button').length,0)
+      assert.equal(walk(view.root,node=>node.props.class === 'metric-config-catalog').length,0)
+    } finally {view.close()}
+  }
+})
+
 test('真实Editor专用表单只改绑定和可编辑参数；显示覆盖单独保存且缺模块/渲染错误禁止保存', async () => {
   defaults(); moduleRegistry.clear(); let change; let stored; let savedEvents = 0
   const fields = defineComponent({ props: ['draft'], emits: ['change'], setup: (_props, { emit }) => { change = patch => emit('change', patch); return () => h('custom-config') } })
@@ -1443,15 +1894,47 @@ test('真实Editor专用表单只改绑定和可编辑参数；显示覆盖单�
     await flush(); assert.equal(nodes(view.root, 'custom-config').length, 1)
     change({ parameters: { factor: 0, forbidden: 99 }, revision: 99, state: 'disabled', presentation: { unknown: 0 } }); await flush()
     moduleRegistry.unregister('line'); await flush()
-    await click(findText(view.root, 'a-button', 'saveDisable')); assert.equal(stored, undefined)
+    await click(findText(view.root, 'a-button', 'saveChanges')); assert.equal(stored, undefined)
     moduleRegistry.register('line', { metricPresentations: { status: { label: 'Status' } } }); await flush()
-    await click(findText(view.root, 'a-button', 'saveDisable'))
+    await click(findText(view.root, 'a-button', 'saveChanges'))
     assert.deepEqual(stored.parameters, { factor: 0 }); assert.equal(stored.revision, 2)
     assert.deepEqual(stored.presentation, config.presentation); assert.equal(savedEvents, 1)
   } finally { view.close(); moduleRegistry.clear() }
 })
 
-test('配置空白区返回指标设置并取消来源选择，试算及定位都打开计算关系',async()=>{
+test('失败历史明细传递模板名称并保留按记录下钻',async()=>{
+  const selected=[]
+  const failed={metricId:'score',eventTime:1000,evaluationTime:1000,status:'invalid',reason:'inputInvalid',quality:{valid:false,attributes:{inputIssues:[{inputId:'online',reason:'inputInvalid',required:true,expectedMembers:1,validMembers:0,memberIssueCounts:{missingResult:1}}],inputIssueCount:1}}}
+  const view=mount(load('components/Metric/MetricTrend.vue').default,{values:[failed],template:{inputDefinitions:[{id:'online',name:'在线设备数'}],definitions:[],outputs:[]},onSelect:entry=>selected.push(entry)})
+  try{
+    await flush()
+    assert.match(textContent(view.root),/在线设备数/)
+    assert.match(textContent(view.root),/memberIssue_missingResult/)
+    await click(nodes(view.root,'article')[0])
+    assert.equal(selected.length,1)
+    assert.equal(selected[0].kind,'record')
+    assert.equal(selected[0].value,failed)
+  }finally{view.close()}
+})
+
+test('已有配置读取失败保留编辑身份和重试，不能落入新建模板选择',async()=>{
+  defaults();moduleRegistry.clear();let denied=true
+  api.getConfig=async()=>{if(denied)throw new Error('denied');return config}
+  const view=mount(Editor,{context:{ownerType:'line',ownerId:'a',editable:true},configuration:config})
+  try{
+    await flush()
+    assert.ok(nodes(view.root,'a-alert').some(node=>node.props.message==='readFailed' && node.props.description==='denied'))
+    assert.equal(textContent(nodes(view.root,'h3')[0]),'Room')
+    assert.equal(textContent(view.root).includes('selectTemplate'),false)
+    assert.equal(walk(view.root,node=>node.props.class==='metric-config-catalog').length,0)
+    assert.equal(walk(view.root,node=>String(node.props.class).split(' ').includes('config-workspace')).length,0)
+    denied=false;await click(findText(view.root,'a-button','retry'))
+    assert.equal(nodes(view.root,'a-alert').some(node=>node.props.message==='readFailed'),false)
+    assert.equal(walk(view.root,node=>String(node.props.class).split(' ').includes('config-workspace')).length,1)
+  }finally{view.close();moduleRegistry.clear()}
+})
+
+test('配置空白区取消来源选择，试算打开计算关系，待配置入口直接选择来源',async()=>{
   defaults();moduleRegistry.clear();let cancelled=0
   api.configTemplate=async()=>({...template,inputDefinitions:[{id:'reading',name:'Reading',valueType:{type:'double'}}],options:{}})
   const picker=Object.assign(()=>new Promise(()=>{}),{cancel:()=>cancelled++,editor:defineComponent({setup:()=>()=>h('source-picker')})})
@@ -1467,14 +1950,9 @@ test('配置空白区返回指标设置并取消来源选择，试算及定位�
     await click(findText(view.root,'a-button','simulate'))
     assert.equal(findText(view.root,'button','bindingGraph').props['aria-pressed'],true)
     await click(findText(view.root,'button','bindingList'))
-    const viewport=walk(view.root,node=>String(node.props.class).split(' ').includes('template-graph'))[0]
-    viewport.getBoundingClientRect=()=>({left:0,top:0,width:600,height:400})
-    viewport.scrollBy=()=>{}
-    const graphNode=walk(viewport,node=>node.props['data-node']==='input-0')[0]
-    graphNode.getBoundingClientRect=()=>({left:20,top:20,width:160,height:60})
-    viewport.querySelector=()=>graphNode
     await click(findText(view.root,'button','configMissingSources'))
-    assert.equal(findText(view.root,'button','bindingGraph').props['aria-pressed'],true)
+    assert.equal(findText(view.root,'button','bindingList').props['aria-pressed'],true)
+    assert.equal(nodes(view.root,'source-picker').length,1)
   }finally{view.close()}
 })
 
@@ -1488,9 +1966,60 @@ test('配置属性按钮展开同时切换到属性内容，返回后能再次�
     await flush();await click(action('configCollapse'));assert.equal(walk(view.root,node=>node.type==='aside' && node.props.class==='config-properties').length,0)
     editorNarrow.value=true;await flush()
     await click(action('configExpand'));assert.ok(String(workspace().props.class).includes('show-properties'))
-    await click(findText(view.root,'a-button','returnToDiagram'));assert.ok(action('configExpand'))
+    await click(findText(view.root,'a-button','returnToConfiguration'));assert.ok(action('configExpand'))
     await click(action('configExpand'));assert.ok(String(workspace().props.class).includes('show-properties'))
   }finally{view.close();editorNarrow.value=false}
+})
+
+test('窄屏可从待办直接检查参数，常用参数先于卡片展示设置且保留填写值',async()=>{
+  defaults();moduleRegistry.clear();editorNarrow.value=true
+  api.configTemplate=async()=>({...template,parameterDefinitions:[{id:'factor',name:'系数',valueType:{type:'double'},expands:{editable:true}}],options:{}})
+  const current={...config,parameters:{factor:0},presentation:{}}
+  api.getConfig=async()=>current
+  const view=mount(Editor,{context:{ownerType:'line',ownerId:'a',editable:true},configuration:current})
+  const workspace=()=>walk(view.root,node=>String(node.props.class).split(' ').includes('config-workspace'))[0]
+  try {
+    await flush();await click(findText(view.root,'a-button','historyRecording'))
+    assert.equal(walk(view.root,node=>node.props.class==='config-properties__parameters').length,0)
+    await click(findText(view.root,'button','configCheckParameters'))
+    assert.ok(String(workspace().props.class).includes('show-properties'))
+    const aside=nodes(view.root,'aside')[0], order=walk(aside,()=>true)
+    const parameters=walk(aside,node=>node.props.class==='config-properties__parameters')[0]
+    const display=walk(aside,node=>node.props.class==='config-properties__display')[0]
+    assert.ok(order.indexOf(parameters)<order.indexOf(display))
+    const factor=walk(parameters,node=>node.props['data-parameter']==='factor')[0]
+    assert.ok(factor);assert.match(textContent(factor),/0/)
+  }finally{view.close();editorNarrow.value=false}
+})
+
+test('编辑保存不改变启停；新建仍可选择只保存或保存并启用',async()=>{
+  for (const [id, state, selectedAction, expected] of [
+    ['c', 'enabled', 'saveChanges', ['enabled']],
+    ['c', 'disabled', 'saveChanges', ['disabled']],
+    [undefined, 'disabled', 'saveWithoutEnabling', ['disabled']],
+    [undefined, 'disabled', 'saveEnable', ['disabled','enabled']],
+  ]) {
+    defaults();moduleRegistry.clear();const states=[]
+    const candidate={...template,options:{}}
+    api.configTemplate=async()=>candidate
+    api.selectable=async()=>[{id:'t',available:true,released:true,template:candidate}]
+    api.saveConfig=async next=>{states.push(next.state);return {...next,id:next.id || 'new',revision:next.revision+1}}
+    const current={...config,id,state,presentation:{}}
+    api.getConfig=async()=>current
+    const view=mount(Editor,{context:{ownerType:'line',ownerId:'a',editable:true},configuration:current})
+    try {
+      await flush()
+      assert.equal(findText(view.root,'a-button','saveDisable'),undefined)
+      assert.equal(!!findText(view.root,'a-button','saveWithoutEnabling'),!id)
+      assert.equal(!!findText(view.root,'a-button','saveEnable'),!id)
+      assert.equal(!!findText(view.root,'a-button','saveChanges'),!!id)
+      const action=findText(view.root,'a-button',selectedAction)
+      assert.equal(action.props.type,selectedAction==='saveWithoutEnabling'?undefined:'primary')
+      assert.equal(action.props.disabled,false)
+      await click(action)
+      assert.deepEqual(states,expected)
+    }finally{view.close()}
+  }
 })
 
 test('真实Editor恢复参数默认值后保存不携带覆盖，继续跟随绑定模板', async () => {
@@ -1506,7 +2035,7 @@ test('真实Editor恢复参数默认值后保存不携带覆盖，继续跟随�
     assert.ok(textContent(parameter).includes('parameterOverridden'))
     await click(findText(parameter, 'a-button', 'parameterRestoreDefault'))
     assert.ok(textContent(view.root).includes('parameterFollowing'))
-    await click(findText(view.root, 'a-button', 'saveDisable'))
+    await click(findText(view.root, 'a-button', 'saveChanges'))
     assert.deepEqual(stored.parameters, {})
     assert.equal(config.parameters.factor, undefined)
   } finally { view.close(); moduleRegistry.clear() }
@@ -1528,7 +2057,8 @@ test('对象切换卸载旧编辑器后，迟到保存事件不能关闭新对�
   try {
     await flush()
     await openEditor()
-    const saving = findText(view.root, 'a-button', 'saveDisable').props.onClick()
+    const saving = findText(view.root, 'a-button', 'saveChanges').props.onClick()
+    await flush()
     assert.equal(typeof completeSave, 'function')
     props.context = { ...props.context, ownerId: 'b' }
     await flush()
@@ -1537,7 +2067,7 @@ test('对象切换卸载旧编辑器后，迟到保存事件不能关闭新对�
     completeSave()
     await saving
     await flush()
-    assert.ok(findText(view.root, 'a-button', 'saveDisable'))
+    assert.ok(findText(view.root, 'a-button', 'saveChanges'))
     assert.equal(reads, readCount)
   } finally { view.close(); moduleRegistry.clear() }
 })
@@ -1566,6 +2096,55 @@ test('真实显示设置继承删除覆盖且保留未知字段；模板草稿�
     await findText(manager.root, 'a-popconfirm', 'deleteDraft').props.onConfirm(); await flush()
     assert.equal(removals, 2); assert.equal(findText(manager.root, 'a-popconfirm', 'deleteDraft'), undefined)
   } finally { manager.close() }
+})
+
+test('发布更多可删除当前版本，引用拒绝只弹通知且不影响其他版本', async () => {
+  defaults(); notifications.length = 0
+  const current = { id: 'published-v4', name: 'Health 4', released: true, available: true, revision: 2,
+    template: { ...template, name: 'Health 4', version: '4' }, draft: { ...template, name: 'Pending edit', version: '4' } }
+  const other = { ...current, id: 'published-v5', name: 'Health 5', template: { ...current.template, name: 'Health 5', version: '5' }, draft: null }
+  let rows = [current, other], reads = 0
+  const deletes = []
+  api.queryTemplates = async () => { reads++; return { data: rows, total: rows.length } }
+  api.templateReferences = async () => []
+  api.templateRevisions = async () => []
+  api.removeTemplate = async id => {
+    deletes.push(id)
+    if (deletes.length === 1) throw Object.assign(new Error('Request failed with status code 400'), {
+      response: { data: { code: 'error.metric_template_referenced', message: 'Template is referenced' } },
+    })
+    rows = rows.filter(row => row.id !== id)
+  }
+  const props = reactive({ editable: true }), view = mount(Manager, props)
+  const deleteItem = () => findText(view.root, 'a-menu-item', 'deleteTemplateVersion')
+  const openConfirm = async () => { await click(deleteItem()); return confirmations.at(-1) }
+  try {
+    await flush(); await click(findText(view.root, 'button', 'Health 4'))
+    nodes(view.root, 'a-tabs')[0].props['onUpdate:activeKey']('publication'); await flush()
+    const items = nodes(deleteItem().parent, 'a-menu-item')
+    assert.deepEqual(items.map(textContent), ['newVersion', 'unavailableAction', 'deleteTemplateVersion'])
+    assert.ok(items.every(item => !item.props.danger), 'menu items share the default appearance')
+    assert.ok(findText(view.root, 'a-popconfirm', 'discardRevision'))
+    assert.equal(findText(view.root, 'a-popconfirm', 'deleteDraft'), undefined)
+    const confirmation = await openConfirm()
+    assert.equal(confirmation.content, 'confirmDeleteTemplateVersion:Health 4:4')
+    assert.equal(confirmation.okButtonProps.danger, true)
+    assert.deepEqual(deletes, [])
+    props.editable = false; await flush()
+    assert.equal(deleteItem(), undefined)
+    await confirmation.onOk(); assert.deepEqual(deletes, [])
+    props.editable = true; await flush()
+    await (await openConfirm()).onOk(); await flush()
+    assert.deepEqual(notifications, [{ placement: 'topRight', style: { zIndex: 1040 }, message: '', description: 'templateDeleteReferenced' }])
+    assert.ok(findText(view.root, 'a-popconfirm', 'discardRevision'), 'pending edit survives a failed deletion')
+    assert.equal(nodes(view.root, 'a-alert').some(node => node.props.message === 'templateOperationFailed'), false)
+    assert.equal(reads, 1)
+    await (await openConfirm()).onOk(); await flush()
+    assert.deepEqual(deletes, ['published-v4', 'published-v4'])
+    assert.equal(reads, 2); assert.equal(deleteItem(), undefined)
+    assert.equal(findText(view.root, 'button', 'Health 4'), undefined)
+    assert.ok(findText(view.root, 'button', 'Health 5'))
+  } finally { view.close() }
 })
 
 test('真实Workspace抽屉动作返回第二配置引用；关闭后页头无引用，撤权及owner切换无旧动作', async () => {
@@ -1609,9 +2188,9 @@ test('真实专用配置组件渲染失败保持草稿并阻止保存；provider
   const view = mount(Editor, { context: { ownerType: 'line', ownerId: 'a', editable: true }, configuration: config })
   try {
     await flush(); assert.ok(nodes(view.root, 'a-alert').some(node => node.props.message === 'presentationFailed'))
-    await click(findText(view.root, 'a-button', 'saveDisable')); assert.equal(saves, 0)
+    await click(findText(view.root, 'a-button', 'saveChanges')); assert.equal(saves, 0)
     moduleRegistry.register('line', { metricPresentations: { status: { label: 'Recovered' } } }, { override: true }); await flush()
-    await click(findText(view.root, 'a-button', 'saveDisable')); assert.equal(saves, 1)
+    await click(findText(view.root, 'a-button', 'saveChanges')); assert.equal(saves, 1)
   } finally { view.close(); moduleRegistry.clear() }
 })
 
@@ -1739,6 +2318,47 @@ test('创建参考只展示可选发布模板，复制发布快照为新草稿�
   } finally {view.close()}
 })
 
+test('新版本保存和发布失败仅在右上角通知并保留草稿', async () => {
+  defaults(); notifications.length = 0
+  const original = { id: 'original', name: 'Power', released: true, revision: 1, available: true, template }
+  let saved, releases = 0
+  api.queryTemplates = async () => ({ data: [original], total: 1 })
+  api.templateReferences = async () => []
+  api.templateRevisions = async () => []
+  const badRequest = message => Object.assign(new Error('Request failed with status code 400'), { response: { data: { message } } })
+  api.saveTemplate = async value => {
+    if (!value.version.trim()) throw badRequest('Version is required')
+    saved = value; return { id: 'next-draft', template: value, editRevision: 1, released: false }
+  }
+  api.releaseTemplate = async () => { releases++; throw badRequest(releases === 1 ? 'Publish denied' : undefined) }
+  const view = mount(Manager, { editable: true })
+  const version = () => nodes(view.root, 'external-shell').find(node => node.props.placeholder === 'version')
+  const changeVersion = async value => { version().props['onUpdate:value'](value); await flush() }
+  const publication = () => walk(view.root, node => node.type === 'div' && node.props.class === 'template-publication__release-actions')[0]
+  const publish = () => click(findText(publication(), 'a-button', 'release'))
+  const expectNotifications = (...messages) => {
+    assert.deepEqual(notifications, messages.map(description => ({ placement: 'topRight', style: { zIndex: 1040 }, message: '', description })))
+    assert.equal(nodes(view.root, 'a-alert').some(node => node.props.message === 'templateOperationFailed'), false)
+  }
+  try {
+    await flush(); await click(findText(view.root, 'button', 'Power'))
+    nodes(view.root, 'a-tabs')[0].props['onUpdate:activeKey']('publication'); await flush()
+    await click(findText(view.root, 'a-menu-item', 'newVersion'))
+    assert.equal(version().props.value, '2'); assert.ok(!version().props.disabled); assert.equal(saved, undefined)
+    await changeVersion(' ')
+    await click(findText(view.root, 'a-button', 'save'))
+    expectNotifications('Version is required'); assert.equal(version().props.value, ' ')
+    await publish()
+    expectNotifications('Version is required', 'Version is required'); assert.equal(releases, 0)
+    await changeVersion('3'); await publish()
+    expectNotifications('Version is required', 'Version is required', 'Publish denied')
+    assert.equal(saved.version, '3'); assert.equal(version().props.value, '3'); assert.equal(releases, 1)
+    assert.match(textContent(walk(view.root, node => node.props.class === 'template-publication__status')[0]), /draft/)
+    await publish()
+    expectNotifications('Version is required', 'Version is required', 'Publish denied', 'templateReleaseFailed')
+  } finally { view.close() }
+})
+
 test('真实模板编辑器选择展示提供者及默认值，表单和完整配置保存同一DTO', async () => {
   defaults(); moduleRegistry.clear()
   const entity = { id: 'draft', name: 'Power', released: false, available: false, template: { ...template, options: { keep: 9, presentation: { settings: { unknown: false } } } } }
@@ -1763,6 +2383,31 @@ test('真实模板编辑器选择展示提供者及默认值，表单和完整�
     assert.ok(nodes(view.root, 'a-alert').some(node => node.props.message === 'presentationMissing'))
     assert.equal(nodes(view.root, 'custom-template-settings').length, 0)
   } finally { view.close(); moduleRegistry.clear() }
+})
+
+test('指标卡业务设置把当前配置和业务对象传给同一个设置面板', async () => {
+  defaults()
+  const Scope = load('components/Metric/workspace/MetricWorkspaceScope.vue').default
+  const opened = []
+  const Settings = defineComponent({
+    props: ['ownerId', 'ownerLabel'],
+    setup(props, { expose }) {
+      expose({ open: configuration => opened.push([configuration.id, props.ownerId, props.ownerLabel]) })
+      return () => null
+    },
+  })
+  const view = mount(Scope, {
+    context: { ownerType: 'line', ownerId: 'a', label: 'Room A', editable: false },
+    provider: { ownerType: 'line', label: 'Line', navigator: {}, configurationAction: {
+      label: 'Rule settings', icon: 'AlertOutlined', panel: Settings,
+      supports: (configuration, ownerId) => configuration.ownerId === ownerId,
+    } },
+  })
+  try {
+    await flush()
+    await click(findText(view.root, 'a-menu-item', 'Rule settings'))
+    assert.deepEqual(opened, [['c', 'a', 'Room A']])
+  } finally { view.close() }
 })
 
 test('来源适配器装载失败显示错误且以只读面板保留查看能力', async () => {
@@ -2255,29 +2900,30 @@ test('真实Panel轮询展示服务端过期与独立装载反馈，旧值和真
   api.saveConfig = async next => { saved.push(next); runtime = { nodeId: 'node-a', state: 'loaded', lastSuccessTime: 300 }; return next }
   const view = mount(Panel, props)
   const card = () => nodes(view.root, 'button').find(node => node.props.class?.includes('metric-panel__card'))
+  const reading = () => card().parent
   const refresh = () => click(findText(view.root, 'a-button', 'refresh'))
-  const expiryFeedback = () => walk(card(), node => node.props.role === 'img' && node.props['aria-label']?.includes('inputExpired')).length > 0
+  const expiryFeedback = () => walk(reading(), node => node.props.role === 'img' && node.props['aria-label']?.includes('inputExpired')).length > 0
   try {
     await flush()
-    assert.ok(nodes(card(), 'a-tooltip').some(node => node.props.title?.includes('valid')))
-    assert.equal(textContent(card()).includes('runtimeLoaded'), false)
+    assert.ok(nodes(reading(), 'a-tooltip').some(node => node.props.title?.includes('valid')))
+    assert.equal(textContent(reading()).includes('runtimeLoaded'), false)
     observed = { ...observed, quality: { ...observed.quality, stale: true } }
     await refresh()
     assert.ok(expiryFeedback())
-    assert.ok(textContent(card()).includes('lastKnownResult'))
-    assert.ok(textContent(card()).includes('6'))
-    const timeHint = nodes(card(), 'a-tooltip').find(node => node.props.title?.includes(new Date(1000).toLocaleString('zh')))
+    assert.ok(textContent(reading()).includes('lastKnownResult'))
+    assert.ok(textContent(reading()).includes('6'))
+    const timeHint = nodes(reading(), 'a-tooltip').find(node => node.props.title?.includes(new Date(1000).toLocaleString('zh')))
     const timestamp = nodes(timeHint, 'time')[0]
     assert.ok(timestamp)
     assert.ok(textContent(timestamp).includes(new Date(1000).toLocaleString('zh', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })))
     assert.ok(timeHint.props.title.includes('inputExpired'))
     assert.equal(observed.eventTime, 1000)
     runtime = { nodeId: 'node-a', state: 'pending' }; await refresh()
-    assert.ok(textContent(card()).includes('runtimePending'))
-    assert.ok(textContent(card()).includes('lastResult'))
+    assert.ok(textContent(reading()).includes('runtimePending'))
+    assert.ok(textContent(reading()).includes('lastResult'))
     assert.ok(expiryFeedback())
     runtime = { nodeId: 'node-a', state: 'failed', replicas: 0, complete: true, lastSuccessTime: 100, lastFailureTime: 200, errorCode: 'load_failed' }; await refresh()
-    assert.ok(textContent(card()).includes('runtimeFailed'))
+    assert.ok(textContent(reading()).includes('runtimeFailed'))
     assert.ok(expiryFeedback())
     await click(card())
     assert.equal(textContent(view.root).includes('node-a'), false)
@@ -2293,18 +2939,18 @@ test('真实Panel轮询展示服务端过期与独立装载反馈，旧值和真
     await click(findText(view.root, 'a-button', 'retryLoad'))
     assert.equal(saved.length, 1)
     assert.deepEqual(saved[0], config)
-    assert.equal(textContent(card()).includes('runtimeLoaded'), false)
+    assert.equal(textContent(reading()).includes('runtimeLoaded'), false)
     assert.equal(findText(view.root, 'a-button', 'retryLoad'), undefined)
     assert.equal(textContent(view.root).includes('runtimeFailed'), false)
     runtime = undefined; await refresh()
-    assert.equal(textContent(card()).includes('runtimeUnknown'), false)
+    assert.equal(textContent(reading()).includes('runtimeUnknown'), false)
     assert.ok(expiryFeedback())
     runtime = { nodeId: 'node-a', state: 'loaded' }; empty = true; await refresh()
-    assert.ok(textContent(card()).includes('waiting'))
-    assert.equal(textContent(card()).includes('runtimeLoaded'), false)
+    assert.ok(textContent(reading()).includes('waiting'))
+    assert.equal(textContent(reading()).includes('runtimeLoaded'), false)
     runtime = { nodeId: 'node-a', state: 'failed' }; await refresh()
-    assert.ok(textContent(card()).includes('runtimeFailed'))
-    assert.equal(textContent(card()).includes('waiting'), false)
+    assert.ok(textContent(reading()).includes('runtimeFailed'))
+    assert.equal(textContent(reading()).includes('waiting'), false)
   } finally { view.close(); moduleRegistry.clear() }
 })
 

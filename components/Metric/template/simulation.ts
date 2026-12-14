@@ -8,6 +8,7 @@ export interface SimulationSample extends Record<string, unknown> {
   thingType?: string; thingId?: string; metricId?: string; value?: unknown
   eventTime?: number; ingestTime?: number; processTime?: number; unit?: string
   configId?: string
+  tags?: Record<string, unknown>
   sourceKind?: MetricInputMapping['kind']
   includeChildren?: boolean
   statistics?: MetricInputMapping['statistics']
@@ -74,6 +75,7 @@ export function patchSimulationSample(facts: SimulationFacts, index: number, fie
     const timing = fields.eventTime !== undefined && sample.eventTime !== undefined ? {
       ingestTime: fields.eventTime + ((sample.ingestTime ?? sample.eventTime) - sample.eventTime),
       processTime: fields.eventTime + ((sample.processTime ?? sample.eventTime) - sample.eventTime),
+      ...(sample.tags?.sourceTime === sample.eventTime ? {tags:{...sample.tags,sourceTime:fields.eventTime}} : {}),
     } : {}
     return { ...sample, ...timing, ...fields }
   }) }

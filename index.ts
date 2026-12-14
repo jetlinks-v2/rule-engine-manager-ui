@@ -4,6 +4,7 @@ import { name } from './package.json'
 import { moduleRegistry } from '@jetlinks-web-core/utils/module-registry'
 import { registerAlarmDashboardHelpPoints, registerRuleHelpPoints } from './documentHelpPoints'
 
+// 指标管理与模板页由本模块提供，和其他规则页面统一通过目录发现。
 const routerModules = import.meta.glob('./views/**/index.vue')
 const getAsyncRoutesMap = () => {
     const modules = {}

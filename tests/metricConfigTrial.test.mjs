@@ -30,8 +30,12 @@ test('显式读取当前样本保留原始时间与0，空值不伪造样本，�
   const {scope,config,view}=setup({simulateConfig:async()=>response(0)})
   try {
     view.active.value=true
-    await view.readSample('cpu',async()=>({value:0,eventTime:1000,ingestTime:1100,processTime:1200,unit:'%'}))
+    const quality={valid:true,attributes:{stateSince:500,validUntil:5000}}
+    await view.readSample('cpu',async()=>({value:0,eventTime:1000,ingestTime:1100,processTime:1200,unit:'%',quality}))
     assert.deepEqual(view.trial.facts.samples.map(({value,eventTime,ingestTime,processTime})=>({value,eventTime,ingestTime,processTime})),[{value:0,eventTime:1000,ingestTime:1100,processTime:1200}])
+    assert.deepEqual(view.trial.facts.samples[0].quality,quality)
+    quality.attributes.stateSince=999
+    assert.equal(view.trial.facts.samples[0].quality.attributes.stateSince,500)
     await view.readSample('cpu',async()=>undefined)
     assert.equal(view.trial.facts.samples.length,1);assert.equal(view.sampleReadError.value,'sampleReadEmpty')
     let finish

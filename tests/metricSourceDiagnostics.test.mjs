@@ -123,3 +123,32 @@ test('optional references stay compact, while incomplete classifications keep th
     assert.equal(walk(summary.root,node=>node.type==='p' || node.type==='a-tag').length,0,'detail owns the feedback, so its primary value stays concise')
   } finally {view.close();unknown.close();summary.close()}
 })
+
+test('member failures retain specific reasons and history rows explain errors in place',async()=>{
+  const translate=(key,values={})=>String(metricMessages.zh[key]||key).replace(/\{(\w+)\}/g,(_,name)=>String(values[name]??'{'+name+'}'))
+  const localLoad=createMetricLoader({'vue-i18n':{useI18n:()=>({t:translate,locale:{value:'zh'}})}})
+  const {metricIssueCaption}=localLoad('components/Metric/sourceDiagnostics.ts')
+  const template={inputDefinitions:[{id:'online',name:'在线设备数'}],definitions:[],outputs:[]}
+  const value={metricId:'score',status:'invalid',reason:'inputInvalid',quality:{valid:false,attributes:{inputIssues:[{
+    inputId:'online',reason:'inputInvalid',required:true,expectedMembers:1,validMembers:0,memberIssueCounts:{missingResult:1}
+  }],inputIssueCount:1}}}
+  assert.equal(metricIssueCaption(value,template,translate),'在线设备数：成员结果不完整：0/1 个可用 · 1 个成员没有所选指标的结果')
+  const history=mount(localLoad('components/Metric/MetricValue.vue').default,{value,template,inline:true,explainErrors:true})
+  const detail=mount(localLoad('components/Metric/MetricSourceIssues.vue').default,{value,template})
+  try{
+    await flush()
+    assert.match(textContent(history.root),/未能计算/)
+    assert.match(textContent(history.root),/0\/1 个可用/)
+    assert.match(textContent(history.root),/没有所选指标的结果/)
+    assert.match(textContent(detail.root),/是否被单独配置覆盖/)
+  }finally{history.close();detail.close()}
+})
+test('old failed history records disclose missing diagnostics without inventing a cause',async()=>{
+  const localLoad=createMetricLoader({'vue-i18n':{useI18n:()=>({t:key=>metricMessages.zh[key],locale:{value:'zh'}})}})
+  const view=mount(localLoad('components/Metric/MetricValue.vue').default,{value:{status:'invalid',reason:'inputInvalid',quality:{valid:false}},inline:true,explainErrors:true})
+  try{
+    await flush()
+    assert.match(textContent(view.root),/当时未保留具体原因/)
+    assert.doesNotMatch(textContent(view.root),/成员没有所选指标/)
+  }finally{view.close()}
+})

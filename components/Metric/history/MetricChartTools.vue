@@ -7,7 +7,7 @@
       <a-tooltip :title="t('historyResetFocus')"><a-button type="text" size="small" :aria-label="t('historyResetFocus')" @click="controls.reset"><AIcon type="UndoOutlined" /></a-button></a-tooltip>
       <a-tooltip :title="t('historyOverview')"><a-button type="text" size="small" :class="{ 'is-active':controls.overview.value }" :aria-pressed="controls.overview.value" :aria-label="t('historyOverview')" @click="controls.overview.value=!controls.overview.value"><AIcon type="SlidersOutlined" /></a-button></a-tooltip>
       </template>
-      <a-tooltip :title="[hint,controls ? t('historyNativeZoomHint') : ''].filter(Boolean).join(' ')" :trigger="['hover','focus','click']"><a-button type="text" size="small" :aria-label="t('historyAbout')"><AIcon type="QuestionCircleOutlined" /><span v-if="limited" class="metric-chart-tools__limit">{{ t('historyLimited') }}</span></a-button></a-tooltip>
+      <a-tooltip :title="[limited ? t('historyLimitedHint') : '',hint,controls ? t('historyNativeZoomHint') : ''].filter(Boolean).join(' ')" :trigger="['hover','focus','click']"><a-button type="text" size="small" :aria-label="t('historyAbout')"><AIcon type="QuestionCircleOutlined" /><span v-if="limited" class="metric-chart-tools__limit">{{ t('historyLimited') }}</span></a-button></a-tooltip>
     </div>
   </div>
 </template>

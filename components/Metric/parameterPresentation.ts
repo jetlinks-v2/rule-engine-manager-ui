@@ -20,6 +20,11 @@ export function parameterPrecision(parameter: MetricParameter): number | undefin
 export function parameterElements(parameter: MetricParameter): { value: string; text?: string; label?: string }[] {
   return Array.isArray(parameter.valueType?.elements) ? parameter.valueType.elements : []
 }
+/** 只有未提供覆盖值时才跟随默认；显式空值不能展示成另一个实际值。 */
+export function effectiveParameterValue(parameter:MetricParameter, values:Record<string,unknown>, defaults:Record<string,unknown>):unknown {
+  if (values[parameter.id] !== undefined) return values[parameter.id]
+  return defaults[parameter.id] !== undefined ? defaults[parameter.id] : parameter.expands?.defaultValue
+}
 export function parameterValueText(parameter: MetricParameter, value: unknown, t: (key: string) => string): string {
   if (value == null || value === '') return t('notConfigured')
   if (parameter.valueType?.type === 'boolean' && typeof value === 'boolean') return t(value ? 'parameterOn' : 'parameterOff')

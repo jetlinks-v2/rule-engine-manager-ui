@@ -168,7 +168,10 @@ function setHint(sources:string[]) {
   if (props.disabled || props.published || selection.value?.kind !== 'input') return
   const id = view.value.inputDefinitions[selection.value.index].id
   const inputHints = { ...view.value.options?.inputHints }
-  if (sources.length) inputHints[id] = { sources }
+  const hint = { ...inputHints[id] }
+  if (sources.length) hint.sources = sources
+  else delete hint.sources
+  if (Object.keys(hint).length) inputHints[id] = hint
   else delete inputHints[id]
   update({ ...view.value,options:{ ...view.value.options,inputHints } })
 }

@@ -2,20 +2,20 @@
   <section class="member-statistics">
     <header><b><AIcon type="NodeIndexOutlined" /> {{ t('memberStatistics') }}</b><a-button type="text" size="small" @click="state.close"><AIcon type="ArrowLeftOutlined" />{{ t('back') }}</a-button></header>
     <p class="statistics-scope"><AIcon type="ApartmentOutlined" />{{ scopeLabel }} · {{ t(includeChildren ? 'includeChildren' : 'directMembers') }}</p>
-    <a-alert v-if="state.error.value" type="error" :message="t('failed')" show-icon><template #action><a-button type="link" size="small" @click="retry">{{ t('retry') }}</a-button></template></a-alert>
+    <a-alert v-if="state.error.value" type="error" :message="t('failed')" show-icon><template #action><a-button type="link" size="small" @click="state.retry">{{ t('retry') }}</a-button></template></a-alert>
     <a-spin :spinning="state.loading.value">
-      <template v-if="state.choosingProduct.value">
-        <p>{{ t('statisticsSelectProduct') }}</p>
-        <label class="statistics-search"><AIcon type="SearchOutlined" /><input v-model="state.keyword.value" type="search" :placeholder="t('searchProduct')" :aria-label="t('searchProduct')" @input="search" /></label>
-        <div class="statistics-options"><button v-for="item in state.products.value" :key="item.id" type="button" @click="state.selectProduct(item.id)"><AIcon type="AppstoreOutlined" /><span><b>{{ item.name }}</b><small>{{ item.id }}</small></span><AIcon type="RightOutlined" /></button></div>
-        <a-empty v-if="!state.loading.value && !state.error.value && !state.products.value.length" :description="t('noProducts')" :image-style="{ height:'36px' }" />
+      <template v-if="state.choosingSource.value">
+        <p class="statistics-sentence">{{ t('statisticsSelectSource') }}<Editable v-if="state.sourceChoices.value.length > 1" :value="state.sourceChoice.value" type="select" :component-props="{ options:state.sourceChoices.value, placeholder:t('statisticsSourceType'), 'aria-label':t('statisticsSourceType') }" @update:value="state.changeSourceType(String($event))" /><b v-else>{{ state.sourceChoices.value[0]?.label }}</b></p>
+        <label class="statistics-search"><AIcon type="SearchOutlined" /><input v-model="state.keyword.value" type="search" :placeholder="t('statisticsSearchSource')" :aria-label="t('statisticsSearchSource')" @input="search" /></label>
+        <div class="statistics-options"><button v-for="item in state.objects.value" :key="item.id" type="button" @click="state.selectSource(item.id)"><AIcon type="AppstoreOutlined" /><span><b>{{ item.name }}</b><small>{{ item.id }}</small></span><AIcon type="RightOutlined" /></button></div>
+        <a-empty v-if="!state.loading.value && !state.error.value && !state.objects.value.length" :description="t('statisticsNoSources')" :image-style="{ height:'36px' }" />
         <a-pagination v-if="state.total.value > 20" size="small" :current="state.page.value" :total="state.total.value" :page-size="20" :show-size-changer="false" @change="state.changePage" />
       </template>
       <template v-else>
         <div class="statistics-step">
           <small><AIcon type="AppstoreOutlined" />{{ t('statisticsMembers') }}</small>
-          <p>{{ t('statisticsProductPrefix') }}<button type="button" class="statistics-token" @click="state.changeProduct">{{ state.productLabel.value }}<AIcon type="EditOutlined" /></button>{{ t('statisticsProductSuffix') }}</p>
-          <p class="statistics-note">{{ t('statisticsProductLimit') }}</p>
+          <p>{{ t('statisticsSourcePrefix') }}<button type="button" class="statistics-token" @click="state.changeSource">{{ state.sourceLabel.value }}<AIcon type="EditOutlined" /></button></p>
+          <p class="statistics-note">{{ t('statisticsSourceLimit') }}</p>
         </div>
         <div class="statistics-step">
           <small><AIcon type="DatabaseOutlined" />{{ t('statisticsSource') }}</small>
@@ -29,7 +29,7 @@
         <template v-if="state.selected.value">
           <div class="statistics-step">
             <small><AIcon type="FunctionOutlined" />{{ t('statisticsCalculation') }}</small>
-            <p class="statistics-sentence"><Editable type="select" :value="state.spec.value.operation" :component-props="{ options:operations, 'aria-label':t('statisticsCalculation') }" @update:value="state.operation($event as 'count' | 'sum')" />
+            <p class="statistics-sentence"><span v-if="operations.length === 1 && operations[0].value === state.spec.value.operation">{{ operations[0].label }}</span><Editable v-else type="select" :value="state.spec.value.operation" :component-props="{ options:operations, 'aria-label':t('statisticsCalculation') }" @update:value="state.operation($event as 'count' | 'sum')">{{ t('statistics_' + state.spec.value.operation) }}</Editable>
               <Editable type="select" :value="state.spec.value.operator || 'all'" :component-props="{ options:operators, 'aria-label':t('statisticsCondition') }" @update:value="state.predicate($event === 'all' ? undefined : $event as MetricScopeStatistics['operator'])" />
               <Editable v-if="state.spec.value.operator" :type="valueEditor" :value="state.spec.value.value" :component-props="{ options:booleanValues, 'aria-label':t('statisticsConditionValue') }" @update:value="state.spec.value.value = $event as string | number | boolean" />
             </p>
@@ -37,7 +37,9 @@
           </div>
           <div class="statistics-step">
             <small><AIcon type="CalendarOutlined" />{{ t('statisticsPeriod') }}</small>
-            <p class="statistics-sentence"><Editable v-model:value="state.spec.value.period" type="select" :component-props="{ options:periods, 'aria-label':t('statisticsPeriod') }" /></p>
+            <p class="statistics-sentence">{{ t('statisticsReadMode') }}<span v-if="readModes.length === 1 && readModes[0].value === (state.spec.value.readMode || 'asOf')">{{ readModes[0].label }}</span><Editable v-else :value="state.spec.value.readMode || 'asOf'" type="select" :component-props="{ options:readModes, 'aria-label':t('statisticsReadMode') }" @update:value="state.spec.value.readMode = $event as MetricScopeStatistics['readMode']">{{ t('statisticsRead_' + (state.spec.value.readMode || 'asOf')) }}</Editable></p>
+            <p class="statistics-note">{{ t('statisticsReadHint_' + (state.spec.value.readMode || 'asOf')) }}</p>
+            <p class="statistics-sentence"><span v-if="periods.length === 1 && periods[0].value === state.spec.value.period">{{ periods[0].label }}</span><Editable v-else v-model:value="state.spec.value.period" type="select" :component-props="{ options:periods, 'aria-label':t('statisticsPeriod') }">{{ t('statistics_' + state.spec.value.period) }}</Editable></p>
             <template v-if="state.spec.value.period !== 'current'">
               <p class="statistics-sentence">{{ t('statisticsPeriodStart') }}<Editable v-model:value="state.spec.value.periodMetricId" type="select" :component-props="{ options:auxiliaryOptions, placeholder:t('statisticsChooseOutput'), 'aria-label':t('statisticsPeriodStart') }" /></p>
               <p class="statistics-sentence">{{ t('statisticsCoverage') }}<Editable v-model:value="state.spec.value.coverageMetricId" type="select" :component-props="{ options:auxiliaryOptions, placeholder:t('statisticsChooseOutput'), 'aria-label':t('statisticsCoverage') }" /></p>
@@ -70,18 +72,18 @@ import { metricHostMessages } from './messages'
 const props = defineProps<{ state:MetricMemberStatisticsState; scopeLabel:string; includeChildren:boolean }>()
 const { t, locale } = useI18n({ useScope:'local', messages:metricHostMessages })
 const outputName = (item:MetricOutputSource) => metricOutputName(item.output, localizedTemplate(item.template, String(locale.value))) || item.output.metricId
-const operations = computed(() => ['count', 'sum'].map(value => ({ value, label:t(`statistics_${value}`), icon:value === 'count' ? 'NumberOutlined' : 'FunctionOutlined', description:t(`statistics_${value}Description`), disabled:value === 'sum' && !!props.state.selected.value && !props.state.numeric(props.state.selected.value) })))
+const operations = computed(() => props.state.operations.value.map(value => ({ value, label:t(`statistics_${value}`), icon:value === 'count' ? 'NumberOutlined' : 'FunctionOutlined', description:t(`statistics_${value}Description`) })))
 const operators = computed(() => (props.state.spec.value.operation === 'sum' ? ['all', 'eq', 'ne', 'gt', 'gte', 'lt', 'lte'] : ['eq', 'ne', 'gt', 'gte', 'lt', 'lte'])
   .filter(value => ['all', 'eq', 'ne'].includes(value) || !props.state.selected.value || props.state.numeric(props.state.selected.value))
   .map(value => ({ value, label:t(`statistics_${value}`), icon:'FilterOutlined', description:t('statisticsConditionDescription') })))
-const periods = computed(() => ['current', 'day', 'week', 'month'].map(value => ({ value, label:t(`statistics_${value}`), icon:'CalendarOutlined', description:t(value === 'current' ? 'statisticsCurrentHint' : 'statisticsCalendarHint') })))
+const periods = computed(() => props.state.periods.value.map(value => ({ value, label:t(`statistics_${value}`), icon:'CalendarOutlined', description:t(value === 'current' ? 'statisticsCurrentHint' : 'statisticsCalendarHint') })))
+const readModes = computed(()=>props.state.readModes.value.map(value=>({value,label:t(`statisticsRead_${value}`),icon:'ClockCircleOutlined',description:t(`statisticsReadHint_${value}`)})))
 const auxiliaryOptions = computed(() => props.state.auxiliary.value.map(item => ({ value:item.output.metricId, label:outputName(item), icon:'NodeIndexOutlined', description:item.output.unit || item.output.metricId })))
 const freshness = computed(() => [5, 10, 30, 60].map(value => ({ value:`PT${value}M`, label:t('statisticsMinutes', { count:value }), icon:'ClockCircleOutlined', description:t('statisticsFreshDescription') })))
 const booleanValues = computed(() => [{ value:true, label:t('statisticsTrue'), icon:'CheckCircleOutlined' }, { value:false, label:t('statisticsFalse'), icon:'CloseCircleOutlined' }])
 const valueEditor = computed(() => props.state.selected.value?.output.valueType === 'boolean' ? 'select' : props.state.selected.value && props.state.numeric(props.state.selected.value) ? 'number' : 'string')
 let timer:ReturnType<typeof setTimeout> | undefined
 function search() { clearTimeout(timer); timer = setTimeout(() => { props.state.page.value = 1; void props.state.search() }, 250) }
-function retry() { if (props.state.choosingProduct.value) void props.state.search(); else void props.state.selectProduct(props.state.productId.value, true) }
 onScopeDispose(() => clearTimeout(timer))
 </script>
 <style scoped>

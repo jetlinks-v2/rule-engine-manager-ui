@@ -132,7 +132,7 @@ test('已添加指标复用有界汇总，筛选只改变展示，偏好与相�
     const query=calls[0][1]
     assert.equal(query.objectType,'space');assert.equal(query.objectId,'room');assert.equal(query.targetType,'device')
     assert.ok((query.to-query.from)/query.interval<=120);assert.equal(query.rootType,undefined)
-    state.selectTemplates(['a','unauthorized']);await flush()
+    state.selectTemplates(['a','unauthorized']);await settle()
     assert.deepEqual(state.selectedTemplates.value,['a']);assert.equal(calls.length,1,'filtering a complete linked response must not repeat storage reads')
     assert.equal(state.result.value.groups.length,2,'retain full server results for resetting the filter')
     await state.refresh();assert.deepEqual(state.selectedTemplates.value,['a'])

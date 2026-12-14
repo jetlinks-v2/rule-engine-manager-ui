@@ -84,7 +84,7 @@ import { nodeKey, relatedGraphEdges, templateGraph, templateGraphLayout, type Te
 import { graphNodeSummary, graphTimeGroups } from './graphPresentation'
 import TemplateFormulaDisplay from './formula/TemplateFormulaDisplay.vue'
 import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
-import { metricDurationText } from '../presentation'
+import { metricDurationText, metricState } from '../presentation'
 import { sampleDate } from './simulation'
 import { simulationMeaning, type SimulationPreview } from './simulationPreview'
 import { semanticValueText } from '../valueSemantics'
@@ -162,7 +162,10 @@ function previewUnit(node:TemplateNode) {
 }
 function previewState(key:string) {
   const snapshot = props.simulationPreview?.nodes[key]
-  return snapshot?.previous ? `${t('trialPrevious')} · ${sampleDate(snapshot.entry?.time).slice(11)}` : t(snapshot?.state || 'awaitSimulation')
+  if (snapshot?.previous) return `${t('trialPrevious')} · ${sampleDate(snapshot.entry?.time).slice(11)}`
+  const value = snapshot?.entry?.value
+  return t(snapshot?.state === 'calculationFailed' && value && !snapshot.entry?.record?.hasError
+    ? metricState(value).key : snapshot?.state || 'awaitSimulation')
 }
 function rememberAddTrigger(event: Event) { addTrigger = event.currentTarget as HTMLButtonElement }
 function closeAddition(event:KeyboardEvent) {

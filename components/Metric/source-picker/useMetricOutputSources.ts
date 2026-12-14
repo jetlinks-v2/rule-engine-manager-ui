@@ -14,7 +14,7 @@ export function useMetricOutputSources(request:ShallowRef<MetricSourceRequest | 
   async function load() {
     const token = ++generation
     items.value = []; error.value = false; loading.value = false
-    if (!active.value || !request.value || !object.value?.id || request.value.context.scope === 'children' || request.value.purpose === 'declaration') return
+    if (!active.value || !request.value || !object.value?.id || ['children','type'].includes(request.value.context.scope || '') || request.value.purpose === 'declaration') return
     loading.value = true
     try {
       const values = (await loadMetricOutputs(object.value.type, object.value.id)).filter(item=>item.config.id!==request.value?.configId)

@@ -78,18 +78,18 @@ test('语言切换仅生成展示视图，公式和来源标识保留且原模�
 
 test('已发布模板保存/发布携带编辑修订，撤销恢复发布内容且完整模式锁定身份', async () => {
   const scope = effectScope(), editable = ref(true)
-  const calls = []
+  const calls = [], notifications = []
   const pending = { ...entity, editRevision: 5, draft: { ...template, definitions: [{ id: 'usage', expression: 'reading + 1' }] } }
   const view = scope.run(() => useMetricTemplates(editable, {
     queryTemplates: async () => ({ data: [], total: 0 }),
     saveTemplate: async (value, revision) => { calls.push(['save', revision]); return pending },
     releaseTemplate: async (id, revision) => { calls.push(['release', revision]); return { ...pending, draft: null, revision: 3, editRevision: 6, template: pending.draft } },
     discardTemplateDraft: async (id, revision) => { calls.push(['discard', revision]); return { ...entity, editRevision: 6 } },
-  }))
+  }, undefined, message => notifications.push(message)))
   try {
     view.open(entity); assert.equal(view.readOnly.value, false)
     view.switchMode('full'); view.fullText.value = view.fullText.value.replace('id: power', 'id: other')
-    await view.save(); assert.equal(calls.length, 0); assert.equal(view.error.value, 'publishedTemplateIdentityLocked')
+    await view.save(); assert.equal(calls.length, 0); assert.deepEqual(notifications, ['publishedTemplateIdentityLocked']); assert.equal(view.error.value, '')
     view.open(pending); await view.discardDraft()
     assert.equal(view.draft.value.definitions[0].expression, 'reading * params.factor')
     assert.deepEqual(calls, [['discard', 5]])
@@ -98,8 +98,32 @@ test('已发布模板保存/发布携带编辑修订，撤销恢复发布内容�
     assert.equal(view.selected.value.revision, 3)
     view.open(pending); view.newVersion()
     assert.equal(view.draft.value.definitions[0].expression, 'reading + 1')
-    assert.equal(view.draft.value.version, ''); assert.equal(view.selected.value, undefined)
+    assert.equal(view.draft.value.version, '2'); assert.equal(view.selected.value, undefined)
     editable.value = false; await view.discardDraft(); assert.equal(calls.length, 3)
+  } finally { scope.stop() }
+})
+
+test('新版本按同模板的版本目录递增，不覆盖已有草稿', async () => {
+  const scope = effectScope(), writes = [], notifications = []
+  const row = (version, id = template.id, released = true) => ({ ...entity, id: `${id}:${version}`, released, template: { ...template, id, version } })
+  const base = row('2'), existingDraft = row('4', template.id, false)
+  const rows = [row('1'), base, existingDraft, row('99', 'other'), row('v4'), row('v6', template.id, false), row('stable')]
+  const view = scope.run(() => useMetricTemplates(ref(true), {
+    queryTemplates: async () => ({ data: rows, total: rows.length }),
+    saveTemplate: async (value, revision) => { writes.push([value.version, revision]); return row(value.version, value.id, false) },
+  }, undefined, message => notifications.push(message)))
+  try {
+    view.open(); assert.equal(view.draft.value.version, '1')
+    await view.load()
+    for (const [source, expected] of [[row('v4'), 'v7'], [row('stable'), '5'], [base, '5']]) {
+      view.open(source); view.newVersion(); assert.equal(view.draft.value.version, expected)
+    }
+    assert.deepEqual(writes, [])
+    view.draft.value.version = '4'; await view.save()
+    assert.deepEqual(notifications, ['templateVersionExists']); assert.deepEqual(writes, [])
+    assert.equal(view.draft.value.version, '4'); assert.equal(view.error.value, '')
+    view.draft.value.version = '5'; await view.save()
+    assert.deepEqual(writes, [['5', undefined]])
   } finally { scope.stop() }
 })
 

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { effectScope, h, reactive, ref } from 'vue'
+import { createI18n } from 'vue-i18n'
 import { resolve } from 'node:path'
 import { createMetricLoader, createMetricRenderer, flush, sourceRoot, walk, textContent } from './helpers/metricRuntime.mjs'
 
@@ -11,13 +12,35 @@ const load = createMetricLoader({
   [resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:{}},
 })
 const fields = load('components/Metric/MetricOutputStorageFields.vue').default
-const {metricOutputWithStorage,metricStorageOverride,metricStoredOutputCount,metricOutputHasCompleteHistory} = load('components/Metric/outputStorage.ts')
+const {metricOutputWithStorage,metricStorageOverride,metricStoredOutputCount,metricOutputHasCompleteHistory,metricStorageSummary} = load('components/Metric/outputStorage.ts')
 const {useMetricEditor} = load('components/Metric/useMetricEditor.ts')
 const template = {id:'t',version:'1',name:'T',inputDefinitions:[],parameterDefinitions:[],parameters:{},definitions:[],outputs:[
   {metricId:'value',label:'Value',unit:'kW',persist:true},
   {metricId:'helper',label:'Helper',persist:false,latestOnly:true},
 ]}
 const config = id=>({id,ownerType:'line',ownerId:'a',targetType:'line',targetId:'a',slot:id,templateId:'t',templateVersion:'1',revision:2,state:'disabled',inputMappings:{},parameters:{}})
+
+test('recording summaries show readable durations with localized singular and plural units',()=>{
+  const messages=load('components/Metric/messages.ts').metricMessages
+  const i18n=createI18n({legacy:false,locale:'zh',fallbackLocale:false,messages})
+  try {
+    for(const [millis,zh,en,ja] of [
+      [1000,'每 1 秒 记录','Record every 1 second','1 秒ごとに記録'],
+      [1500,'每 1.5 秒 记录','Record every 1.5 seconds','1.5 秒ごとに記録'],
+      [60000,'每 1 分钟 记录','Record every 1 minute','1 分ごとに記録'],
+      [300000,'每 5 分钟 记录','Record every 5 minutes','5 分ごとに記録'],
+      [3600000,'每 1 小时 记录','Record every 1 hour','1 時間ごとに記録'],
+      [86400000,'每 1 天 记录','Record every 1 day','1 日ごとに記録'],
+    ]) {
+      const output={metricId:'value',persist:true,history:{mode:'interval',intervalMillis:millis}}
+      for(const [locale,expected] of [['zh',zh],['en',en],['ja',ja]]) {
+        i18n.global.locale.value=locale
+        assert.equal(metricStorageSummary(output,i18n.global.t),expected)
+      }
+      assert.equal(output.history.intervalMillis,millis)
+    }
+  } finally {i18n.dispose()}
+})
 
 test('storage overrides preserve identities and template defaults, including explicit full-history overrides',()=>{
   const original=structuredClone(template)

@@ -1,20 +1,28 @@
 <template>
   <TemplateClause stacked icon="HistoryOutlined" :title="title || t('historyRecording')">
     <div class="history-recording">
-      <span>{{ t('historyRecordAs') }}</span>
-      <Editable type="select" :value="mode" :component-props="{ disabled, bordered:false, defaultOpen:true, dropdownMatchSelectWidth:false, 'aria-label':t('historyRecording'), options:choices }" @change="choose($event as Mode)" />
-      <template v-if="mode === 'interval'">
+      <div class="history-recording__row">
+        <span>{{ t('historyRecordAs') }}</span>
+        <Editable type="select" :value="mode" :component-props="{ disabled, bordered:false, defaultOpen:true, dropdownMatchSelectWidth:false, 'aria-label':t('historyRecording'), options:choices }" @change="choose($event as Mode)" />
+      </div>
+      <div v-if="mode === 'interval'" class="history-recording__row">
         <span>{{ t('historyRecordEvery') }}</span>
         <TemplateDuration :model-value="duration(output.history?.intervalMillis || 60000)" :min="0.001" :disabled="disabled" @update:model-value="setDuration('intervalMillis',$event)" />
-      </template>
+      </div>
       <template v-if="mode === 'onChange'">
-        <span>{{ t('historyDeadband') }}</span>
-        <Editable type="number" :value="output.history?.deadband || 0" :component-props="{ min:0, disabled, controls:false, bordered:false, 'aria-label':t('historyDeadband') }" @change="patch({ deadband:Number($event || 0) })" />
-        <span>{{ output.unit || '' }}{{ t('historyRecordAtMost') }}</span>
-        <TemplateDuration :model-value="duration(output.history?.maxIntervalMillis || 0)" :disabled="disabled" :empty-label="t('historyNoHeartbeat')" @update:model-value="setDuration('maxIntervalMillis',$event)" />
+        <div class="history-recording__row">
+          <span>{{ t('historyDeadband') }}</span>
+          <Editable type="number" :value="output.history?.deadband || 0" :component-props="{ min:0, disabled, controls:false, bordered:false, 'aria-label':t('historyDeadband') }" @change="patch({ deadband:Number($event || 0) })" />
+          <span v-if="output.unit">{{ output.unit }}</span>
+        </div>
+        <div class="history-recording__row">
+          <span>{{ t('historyRecordAtMost') }}</span>
+          <TemplateDuration :model-value="duration(output.history?.maxIntervalMillis || 0)" :disabled="disabled" :empty-label="t('historyNoHeartbeat')" @update:model-value="setDuration('maxIntervalMillis',$event)" />
+        </div>
       </template>
     </div>
-    <small v-if="mode === 'interval' || mode === 'onChange' && output.history?.maxIntervalMillis">{{ t('historyRecordingIntervalHint') }}</small>
+    <small v-if="['interval','onChange'].includes(metricStorageMode(output))">{{ t('historyRecordingIntervalHint') }}</small>
+    <small v-else-if="metricStorageMode(output) === 'latest'">{{ t('historyLatestOnlyHint') }}</small>
   </TemplateClause>
 </template>
 <script setup lang="ts">
@@ -34,10 +42,10 @@ type Mode = MetricHistoryPolicy['mode'] | 'latest' | 'inherit'
 const mode = computed<Mode>(()=>props.inherited ? 'inherit' : metricStorageMode(props.output))
 const choices = computed(()=>[
   ...(props.defaultOutput ? [{ value:'inherit', label:t('storageInheritTemplate',{ policy:metricStorageSummary(props.defaultOutput,t) }), icon:'BranchesOutlined', disabled:props.completeHistory && metricStorageMode(props.defaultOutput) !== 'all' }] : []),
-  { value:'all', label:t('historyAllResults'), icon:'UnorderedListOutlined' },
-  { value:'onChange', label:t('historyOnChange'), icon:'SwapOutlined', disabled:props.completeHistory },
-  { value:'interval', label:t('historyInterval'), icon:'ClockCircleOutlined', disabled:props.completeHistory },
-  { value:'latest', label:t('configLatestOnly'), icon:'DashboardOutlined', disabled:props.completeHistory },
+  { value:'all', label:t('historyAllResults'), icon:'UnorderedListOutlined', description:t('historyAllResultsHint') },
+  { value:'onChange', label:t('historyOnChange'), icon:'SwapOutlined', description:t('historyOnChangeHint'), disabled:props.completeHistory },
+  { value:'interval', label:t('historyInterval'), icon:'ClockCircleOutlined', description:t('historyIntervalRecordingHint'), disabled:props.completeHistory },
+  { value:'latest', label:t('configLatestOnly'), icon:'DashboardOutlined', description:t('historyLatestOnlyHint'), disabled:props.completeHistory },
 ])
 function choose(value:Mode) {
   if (props.disabled) return
@@ -54,7 +62,8 @@ function setDuration(field:'intervalMillis'|'maxIntervalMillis', value?:string) 
 }
 </script>
 <style scoped>
-.history-recording { display:flex; flex-wrap:wrap; align-items:center; gap:0 4px; line-height:32px; min-width:0 }
+.history-recording { display:grid; gap:4px; min-width:0 }
+.history-recording__row { display:flex; flex-wrap:wrap; align-items:center; gap:0 4px; line-height:32px; min-width:0 }
 .history-recording :deep(.editable-field) { color:var(--accent) }
 .history-recording :deep(.ant-input-number) { width:64px }
 small { display:block; color:var(--ink-3); font-size:12px; line-height:1.6 }

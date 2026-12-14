@@ -75,5 +75,4 @@ const parameterValue=(id:string)=>props.rule.window?.[id] ?? descriptor.value?.w
 .is-editable :deep(.template-duration) { width:auto }
 .is-editable :deep(.template-duration__amount) { width:auto; min-width:20px; flex:0 1 auto }
 .is-editable :deep(.template-duration__unit) { width:auto; min-width:max-content }
-.is-editable :deep(.editable-field > .text) { padding-inline:4px }
 </style>

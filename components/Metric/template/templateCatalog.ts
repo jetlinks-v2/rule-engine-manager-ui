@@ -29,14 +29,16 @@ export function starterCategories(categories:TemplateCategory[], starters:Metric
   return result
 }
 
-/** 首页只支持所声明的名称／分类／发布状态条件，不解释后端查询表达式。 */
+/** 首页只解释已声明的目录条件，不执行后端查询表达式。 */
 export function filterTemplateCatalog(groups: TemplateCatalogGroup[], terms: ConditionFilterTerm[]): TemplateCatalogGroup[] {
   function matches(item: TemplateCatalogItem, category: string, conditions: ConditionFilterTerm[]): boolean {
     return conditions.reduce((result, term, index) => {
       let current: boolean
       if (term.terms) current = matches(item, category, term.terms)
       else {
-        const value = term.column === 'name' ? item.template.name : term.column === 'category' ? category
+        const value = term.column === 'keyword'
+          ? `${item.template.name} ${item.template.options?.description || ''} ${item.template.outputs.map(output => output.label || output.metricId).join(' ')}`
+          : term.column === 'name' ? item.template.name : term.column === 'category' ? category
           : term.column === 'released' && item.kind === 'template' ? String(Boolean(item.entity.released)) : undefined
         const expected = String(term.value ?? '')
         current = value !== undefined && (term.termType === 'like'

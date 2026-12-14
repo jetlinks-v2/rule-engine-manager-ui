@@ -8,6 +8,7 @@ export function useTemplateCatalog(groups: Ref<TemplateCatalogGroup[]>, t: (key:
   const visible = computed(() => filterTemplateCatalog(groups.value, terms.value))
   const category = computed(() => terms.value.find(term => term.column === 'category' && term.termType === 'eq' && term.type !== 'or')?.value)
   const fields = computed<ConditionFilterField[]>(() => [
+    { title:t('templateSearchText'), dataIndex:'keyword', search:{ type:'string', defaultTermType:'like', termTypeOptions:['like'] } },
     { title:t('templateName'), dataIndex:'name', search:{ type:'string', defaultTermType:'like', termTypeOptions:['like','eq'] } },
     { title:t('templateCategory'), dataIndex:'category', search:{ type:'select', termTypeOptions:['eq'], defaultTermType:'eq', options:groups.value.map(group => ({ value:group.id, label:group.label })) } },
     { title:t('publicationStatus'), dataIndex:'released', search:{ type:'select', termTypeOptions:['eq'], defaultTermType:'eq', options:[{ value:'true', label:t('published') }, { value:'false', label:t('draft') }] } },

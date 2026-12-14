@@ -15,6 +15,7 @@ export interface SourceMethod {
   unit?:string
   preview?:{template:MetricTemplate;output:MetricTemplateOutput;value?:MetricValue}
   icon?:string
+  modelProperty?:boolean
   valueType?:Record<string,unknown>
   expands?:Record<string,unknown>
   capabilities:('current'|'history'|'subscribe')[]
@@ -25,6 +26,27 @@ export interface SourceMethod {
   valuePath?:string
 }
 export interface SourceItem { key:string; name:string; group?:string; methods:SourceMethod[] }
+interface QueryOutput {
+  path:string
+  name:string
+  schema:Record<string,unknown>
+  expands?:Record<string,unknown>
+  description?:string
+}
+
+/** 保留字段自己的用途说明与语义分组；身份、时间和可用性不会混进数值指标组。 */
+export function queryOutputs(schema:Record<string,unknown>, name:string, path='$', expands?:Record<string,unknown>, description?:string):QueryOutput[] {
+  const result:QueryOutput[] = [{path,name,schema,expands,description}]
+  if (Array.isArray(schema.properties)) for (const field of schema.properties) {
+    result.push(...queryOutputs(field.valueType || {},field.name || field.id,path === '$' ? field.id : `${path}.${field.id}`,field.expands,field.description))
+  }
+  return result
+}
+
+export function sourceFieldGroup(name:string, expands?:Record<string,unknown>) {
+  const group = (expands?.metricSource as {group?:unknown} | undefined)?.group
+  return typeof group === 'string' && group ? `${name} / ${group}` : name
+}
 
 /** 原生来源保留原交互；扩展来源由管理目录反显，具体匹配仍使用完整引用。 */
 export function mappingSourceKind(mapping?:MetricInputMapping):SourceKind|'unsupported' {
@@ -42,7 +64,7 @@ export function mappingSourceKind(mapping?:MetricInputMapping):SourceKind|'unsup
 export function propertyMethod(item:MetricPropertyOption, event=false):SourceMethod {
   const kind = event ? 'event' : item.platform ? 'builtin' : 'property'
   const declaration = item.expands?.metricSource as {capabilities?:SourceMethod['capabilities']} | undefined
-  return {...item,key:`${kind}:${item.id}`,kind,capabilities:declaration?.capabilities || (event ? ['subscribe','history'] : item.platform ? ['current',...(item.history ? ['history' as const] : [])] : ['current','subscribe','history'])}
+  return {...item,key:`${kind}:${item.id}`,kind,modelProperty:!event,capabilities:declaration?.capabilities || (event ? ['subscribe','history'] : item.platform ? ['current',...(item.history ? ['history' as const] : [])] : ['current','subscribe','history'])}
 }
 
 /** 查询须显式声明对应事件且取值路径相同才合并；不同字段不能成为同一数据的读取方式。 */

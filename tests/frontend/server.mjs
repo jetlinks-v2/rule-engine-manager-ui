@@ -1,4 +1,5 @@
 import { createServer } from 'vite'
+import { build } from 'esbuild'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import vue from '@vitejs/plugin-vue'
 import AutoImport from 'unplugin-auto-import/vite'
@@ -11,7 +12,7 @@ import { createFixtureBackend } from './fixtures.mjs'
 export async function startFixtureServer(
   uiRoot,
   moduleRoot,
-  { sourceRoot = moduleRoot, legacy = false } = {},
+  { sourceRoot = moduleRoot, legacy = false, entry, fixtureBackend } = {},
 ) {
   const coreRoot = path.join(uiRoot, 'jetlinks-web-core/src')
   const fixtureRoot = path.join(moduleRoot, 'tests/frontend')
@@ -27,7 +28,9 @@ export async function startFixtureServer(
       }))
   } catch {}
   const virtual = platformModules(coreRoot, sourceRoot)
-  const backend = createFixtureBackend()
+  // Babel 发布 CommonJS；由构建器提供真实命名导出，不依赖宿主预打包缓存的导出形状。
+  const parserModule = await build({stdin:{contents:'export { parse, parseExpression } from "@babel/parser"',resolveDir:moduleRoot},bundle:true,write:false,format:'esm',platform:'browser'})
+  const backend = fixtureBackend || createFixtureBackend()
   const cacheDir = path.join(uiRoot, 'node_modules/.vite-scene-frontend')
   console.log('HOST: 创建隔离测试服务')
   const server = await createServer({
@@ -38,6 +41,7 @@ export async function startFixtureServer(
     logLevel: 'error',
     resolve: {
       alias: [
+        { find: '@babel/parser', replacement: '\0scene-fixture:babel-parser' },
         ...dependencyAliases,
         ...Object.entries({
           '@jetlinks-web-core/locales': '/__fixture/i18n.js',
@@ -126,6 +130,7 @@ export async function startFixtureServer(
           if (virtual[id]) return '\0scene-fixture:' + id
         },
         load(id) {
+          if (id === '\0scene-fixture:babel-parser') return parserModule.outputFiles[0].text
           if (id === 'virtual:__federation__') return '\0scene-fixture:federation'
           if (id.startsWith('\0scene-fixture:')) return virtual[id.slice(15)]
         },
@@ -137,7 +142,7 @@ export async function startFixtureServer(
                 await vite.transformIndexHtml(
                   '/',
                   '<!doctype html><html><head><link rel="icon" href="data:,"></head><body><div id="app"></div><script type="module" src="/@fs/' +
-                    path.join(fixtureRoot, legacy ? 'legacy-entry.js' : 'entry.js').replaceAll('\\', '/') +
+                    path.join(fixtureRoot, entry || (legacy ? 'legacy-entry.js' : 'entry.js')).replaceAll('\\', '/') +
                     '"></script></body></html>',
                 ),
               )

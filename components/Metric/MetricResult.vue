@@ -7,11 +7,11 @@
     <div v-else>
       <div class="metric-result__summary">
         <MetricStateDuration v-if="intervals" detail :labels="labels" :value="processValue" :disabled="configuration?.state === 'disabled'" :live="!pinned && configuration?.state === 'enabled'"><template #label><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" @change="emit('selectOutput',$event)" /></template></MetricStateDuration>
-        <template v-else><div class="metric-result__reading"><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" @change="emit('selectOutput',$event)" /><MetricValueView v-if="processValue || configuration?.state === 'disabled' || runtime?.state === 'loaded'" summary :hide-feedback="sourceFeedback && configuration?.state !== 'disabled'" :hide-quality="processValue?.quality?.valid === true" :value="processValue" :template="template" :output="output" :unit="output?.unit" :disabled="configuration?.state === 'disabled'" :settings="settings" :labels="labels" /><strong v-else>—</strong></div><small v-if="summaryTime" class="metric-result__stamp" :title="t('updatedAtHint')">{{ t('updatedAt') }} <time>{{ time(summaryTime) }}</time></small></template>
+        <template v-else><div class="metric-result__reading"><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" @change="emit('selectOutput',$event)" /><MetricValueView v-if="processValue || configuration?.state === 'disabled' || runtime?.state === 'loaded'" summary :hide-feedback="sourceFeedback && configuration?.state !== 'disabled'" :hide-quality="processValue?.quality?.valid === true" :value="processValue" :result-facts="metricResultFacts(template, latest?.outputs)" :template="template" :output="output" :unit="output?.unit" :disabled="configuration?.state === 'disabled'" :settings="settings" :labels="labels" /><strong v-else>—</strong></div><small v-if="summaryTime" class="metric-result__stamp" :title="t('updatedAtHint')">{{ t('updatedAt') }} <time>{{ time(summaryTime) }}</time></small></template>
       </div>
       <p v-if="historyStopped" class="metric-result__storage"><AIcon type="HistoryOutlined" />{{ t('storageStopped') }}</p>
       <a-alert v-if="missing || extensionFailed" type="warning" show-icon :message="t(missing ? 'presentationMissing' : 'presentationFailed')" />
-      <MetricHistoryView ref="historyView" :reference="reference" :output="output" :bounds="bounds" :inaccessible="inaccessible || !configuration" :state-output="recordHistory" :intervals="intervals" :labels="labels" :data-version="configuration?.dataVersion" :query-key="historyQueryKey" @drilldown="customRange=$event">
+      <MetricHistoryView ref="historyView" :reference="reference" :output="output" :bounds="bounds" :limited="limited" :record-count="values.length" :loading="loading" :inaccessible="inaccessible || !configuration" :state-output="recordHistory" :intervals="intervals" :labels="labels" :data-version="configuration?.dataVersion" :query-key="historyQueryKey" @drilldown="customRange=$event">
       <template #tools><MetricTimeRange v-model:range="range" v-model:custom-range="customRange" /><a-button type="text" size="small" :aria-label="t('refresh')" @click="refresh"><AIcon type="ReloadOutlined" />{{ t('refresh') }}</a-button></template>
       <template #caption><MetricStatisticSummary :output="output" with-unit :unit="processValue?.unit" /></template>
       <a-spin :spinning="loading && !!values.length" :delay="150" :aria-busy="loading">
@@ -20,10 +20,10 @@
       <template v-if="provider?.detail && context && configuration && template && output">
       <MetricExtension :content="provider.detail"
         :content-props="{ context, configuration, template, output, value: processValue, settings, values, loading, error }" @failed="extensionFailed = true">
-        <template #fallback><component :is="intervals ? MetricStateHistory : MetricTrend" :key="historyScope" v-bind="intervals ? {} : { output,stateOutput,unit:output.unit,sampleInterval,selectedValue:pinned ? processValue : undefined }" integrated :reset-selection="selectionReset" :values="values" :current="current" :labels="labels" :bounds="bounds" :limited="limited" :unavailable="!!error || loading" @select="selectHistory" /></template>
+        <template #fallback><component :is="intervals ? MetricStateHistory : MetricTrend" :key="historyScope" v-bind="intervals ? {} : { template,output,stateOutput,unit:output.unit,sampleInterval,selectedValue:pinned ? processValue : undefined }" integrated :reset-selection="selectionReset" :values="values" :current="current" :labels="labels" :bounds="bounds" :limited="limited" :unavailable="!!error || loading" @select="selectHistory" /></template>
       </MetricExtension>
       </template>
-      <component :is="intervals ? MetricStateHistory : MetricTrend" v-else :key="historyScope" v-bind="intervals ? {} : { output,stateOutput,unit:output?.unit,sampleInterval,selectedValue:pinned ? processValue : undefined }" integrated :reset-selection="selectionReset" :values="values" :current="current" :bounds="bounds" :limited="limited" :labels="labels" :unavailable="!!error || loading" @select="selectHistory"></component>
+      <component :is="intervals ? MetricStateHistory : MetricTrend" v-else :key="historyScope" v-bind="intervals ? {} : { template,output,stateOutput,unit:output?.unit,sampleInterval,selectedValue:pinned ? processValue : undefined }" integrated :reset-selection="selectionReset" :values="values" :current="current" :bounds="bounds" :limited="limited" :labels="labels" :unavailable="!!error || loading" @select="selectHistory"></component>
       </template>
       </a-spin>
       </MetricHistoryView>
@@ -53,7 +53,7 @@ import MetricTrend from './MetricTrend.vue'
 import MetricStatisticSummary from './MetricStatisticSummary.vue'
 import MetricStateDuration from './MetricStateDuration.vue'
 import MetricStateHistory from './MetricStateHistory.vue'
-import { stateLabels } from './stateIntervals'
+import { metricRuleStateLabels } from './valueSemantics'
 import { metricOutputPresentation } from './outputPresentation'
 import MetricTimeRange from './MetricTimeRange.vue'
 import MetricLineage from './MetricLineage.vue'
@@ -64,6 +64,7 @@ import { useMetricResult } from './useMetricResult'
 import { useMetricExecution } from './useMetricExecution'
 import { useMetricSourceTemplate } from './useMetricSourceTemplate'
 import { metricMessages } from './messages'
+import { metricResultFacts } from './resultSummary'
 import { metricOutputWithStorage, metricStorageMode } from './outputStorage'
 import { metricInputDiagnostics } from './sourceDiagnostics'
 import { resultTime, metricSampleInterval, metricState } from './presentation'
@@ -76,7 +77,7 @@ import type { MetricContext, MetricLatest, MetricReference, MetricTemplate, Metr
 const props = defineProps<{ reference: MetricReference; latest?: MetricLatest; output?: MetricTemplateOutput; context?: MetricContext; template?: MetricTemplate }>()
 const emit = defineEmits<{ (event: 'selectOutput', id: string): void; (event:'editSource',inputId:string):void }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
-const labels = computed(() => props.output ? stateLabels(props.template, props.output.metricId) : [])
+const labels = computed(() => props.output ? metricRuleStateLabels(props.template, props.output.metricId) : [])
 const presentation = computed(() => metricOutputPresentation(props.output,{template:props.template}))
 const intervals = computed(() => presentation.value.history === 'interval')
 const { current, runtime, configuration, inaccessible, values, loading, error, range, customRange, refresh:refreshRaw, bounds, limited } = useMetricResult(toRef(props, 'reference'), undefined, toRef(props, 'latest'), inject(metricHistoryKey, undefined), intervals, toRef(props,'output'))

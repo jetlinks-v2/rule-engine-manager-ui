@@ -25,7 +25,7 @@ const bundled = await build({
       : 'export const query=(...args)=>globalThis.__metricSourceApi.query(...args);export const detail=(...args)=>globalThis.__metricSourceApi.detail(...args)' }))
   } }],
 })
-const { queryMetricDevices, queryMetricProducts, loadMetricDevice, loadMetricProduct, loadMetricProductSources, loadMetricOutputs, loadMetricOutput, loadMetricInheritedOutputs } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`)
+const { queryMetricDevices, queryMetricProducts, loadMetricDevice, loadMetricTypeSources, loadMetricProduct, loadMetricProductSources, loadMetricOutputs, loadMetricOutput, loadMetricInheritedOutputs } = await import(`data:text/javascript;base64,${Buffer.from(bundled.outputFiles[0].text).toString('base64')}`)
 globalThis.__metricSourceApi={detail:async id=>({result:{id,name:'设备名称'}}),productDetail:async id=>({result:{id,name:'产品名称'}})}
 
 test('instance metadata errors stay visible and retry without a global platform directory cache', async () => {
@@ -49,6 +49,19 @@ test('four hosts set the initial candidate scope without restricting offline dev
   for (const [ownerType, column, termType] of cases) {
     assert.deepEqual(metricSourceTerms({ ownerType, ownerId: 'owner-1' }), [{ column, termType, value: 'owner-1' }])
   }
+})
+
+test('query results use declared capabilities instead of native property history and subscriptions', async () => {
+  globalThis.__metricObjectQuery=async(type,keyword,page,terms)=>({data:[{id:terms[0].value,name:'设备'}],total:1})
+  globalThis.__metricPlatformRequest=async()=>({status:200,result:{properties:[
+    {id:'temperature',name:'温度',valueType:{type:'double'},expands:{semanticTypes:['observation']}},
+    {id:'summary',name:'当前摘要',valueType:{type:'object'},expands:{functionKind:'query'}},
+    {id:'runtime',name:'运行读数',valueType:{type:'long'},expands:{dataAccess:{current:'readRuntime'}}},
+  ]}})
+  try {
+    assert.deepEqual((await loadMetricDevice('one')).properties.map(field=>field.id),['temperature'])
+    assert.deepEqual((await loadMetricTypeSources('device')).properties.map(field=>field.id),['temperature'])
+  } finally { delete globalThis.__metricPlatformRequest }
 })
 
 test('device and product inputs use authorized ontology metadata and retain source names', async () => {
@@ -108,7 +121,7 @@ test('inherited outputs are selected for the concrete object and use its authori
   assert.deepEqual(calls,[['inherited',{targetType:'device',targetId:'d'}]])
 })
 
-test('member statistics only offer full history after applying the configuration storage policy',async()=>{
+test('member output discovery follows declared owner and member types without guessing time capabilities from storage',async()=>{
   const template={outputs:[
     {metricId:'stopped',persist:true},
     {metricId:'sampled',persist:true},
@@ -123,7 +136,8 @@ test('member statistics only offer full history after applying the configuration
     {...config,id:'single',scope:'single'},{...config,id:'group',targetType:'deviceGroup'}],
     configTemplate:async id=>{assert.equal(id,'inherited');return template},
   }
-  assert.deepEqual((await loadMetricInheritedOutputs('product')).map(item=>item.output.metricId),['restored','default'])
+  assert.deepEqual((await loadMetricInheritedOutputs('fleet','p','device')).map(item=>item.output.metricId),['stopped','sampled','restored','default'])
+  assert.deepEqual((await loadMetricInheritedOutputs('fleet','p','missing-member')).map(item=>item.output.metricId),[])
   assert.deepEqual(template,before)
 })
 

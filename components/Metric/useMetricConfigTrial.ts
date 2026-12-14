@@ -46,7 +46,8 @@ export function useMetricConfigTrial(template:Ref<MetricTemplate | undefined>, c
       const next = addSimulationSample(template.value,trial.facts,inputId,time)
       const index = next.samples.length - 1
       next.samples[index] = {...next.samples[index],value:value.value,unit:value.unit,eventTime:time,
-        ingestTime:value.ingestTime ?? time,processTime:value.processTime ?? time}
+        ingestTime:value.ingestTime ?? time,processTime:value.processTime ?? time,
+        quality:value.quality ? copy(value.quality) : undefined}
       trial.updateFacts(next); trial.selectTime(time)
     } catch { if (identity === bindings.value) sampleReadError.value = 'sampleReadFailed' }
     finally { readingSample.value = false }

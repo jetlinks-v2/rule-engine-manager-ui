@@ -191,8 +191,8 @@ test('公共时间轴支持悬停、固定、键盘、清晰缺失提示；刷�
     plot().props.onKeydown({ key:'End',preventDefault() {} }); await flush()
     assert.ok(textContent(byClass(view.root,'history-record')[0]).includes('成立'))
     assert.equal(nodes(view.root,'script').length,0)
-    const info = nodes(view.root,'a-tooltip').find(node=>node.props.title?.includes('200'))
-    assert.ok(info.props.title.includes('200')); assert.deepEqual(info.props.trigger,['hover','focus','click'])
+    const info = nodes(view.root,'a-tooltip').find(node=>node.props.title?.includes('读取预算'))
+    assert.ok(info.props.title.includes('更早记录未返回')); assert.deepEqual(info.props.trigger,['hover','focus','click'])
     language.value = 'en'; await flush()
     assert.ok(nodes(view.root,'a-button').some(node=>node.props['aria-label']==='Unpin record'))
     assert.ok(textContent(view.root).includes('Data quality'))
@@ -209,7 +209,7 @@ test('区间与记录共用详情交互，范围裁剪不裁短持续时长，�
     chart(view.root).props.events.click({seriesId:'facts',dataIndex:0});await flush()
     assert.ok(textContent(view.root).includes('开始记录')); assert.ok(textContent(view.root).includes('至少'))
     assert.ok(textContent(view.root).includes('运行'))
-    assert.ok(textContent(view.root).includes('查询已达上限'))
+    assert.ok(textContent(view.root).includes('仅显示最近记录'))
     assert.ok(nodes(view.root,'a-tooltip').some(node=>node.props.title?.includes('状态区间按标识去重')))
     language.value = 'en'; await flush(); assert.ok(textContent(view.root).includes('Running'))
     props.entries = []; await flush(); assert.ok(textContent(view.root).includes(messages.en.intervalNoHistory))
@@ -231,7 +231,7 @@ test('持续区间过期后不假装精确结束，使用截至有效期的下�
 
 test('状态外观直接使用平台color/font/image字符串，保持原类型映射和稳定回退', () => {
   const labels=[{ value:1,name:'运行',icon:'color:#22c55e' },{ value:'1',name:'维护',icon:'font:ToolOutlined' },{ value:true,name:'在线',icon:'img:/files/online.png' }]
-  assert.deepEqual(stateAppearance(1,labels),{ icon:'color:#22c55e',color:'#22c55e' })
+  assert.deepEqual(stateAppearance(1,labels),{ icon:'color:#22c55e',explicitColor:'#22c55e',color:'#22c55e' })
   assert.equal(stateAppearance('1',labels).icon,'font:ToolOutlined')
   assert.equal(stateAppearance('1',labels).color,stateAppearance('1').color)
   assert.equal(stateAppearance(true,labels).icon,'img:/files/online.png')

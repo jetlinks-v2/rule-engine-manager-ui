@@ -26,7 +26,7 @@
   <div v-else-if="visibleValues.length" class="metric-trend__history">
     <article v-for="(value, index) in ordered" :key="metricResultReference(value) || index" @click="selectValue(value)">
       <time v-if="resultTime(value)">{{ time(resultTime(value)!) }}</time>
-      <MetricValueView :value="value" :output="output" :unit="displayUnit" inline />
+      <MetricValueView :value="value" :template="template" :output="output" :unit="displayUnit" inline explain-errors />
     </article>
   </div>
   <a-empty v-else-if="!unavailable" :description="t('noHistory')" />
@@ -50,8 +50,8 @@ import { useHistoryKind } from './history/useHistoryTimeline'
 import { metricOutputPresentation } from './outputPresentation'
 import { metricStatisticBaseline, metricStatisticSigned, metricStatisticUnit, statisticMessages } from './statisticPresentation'
 import MetricStatisticSummary from './MetricStatisticSummary.vue'
-import type { MetricStateLabel, MetricTemplateOutput, MetricValue } from './types'
-const props = defineProps<{ values: MetricValue[]; current?:MetricValue; output?:MetricTemplateOutput; unit?: string; compact?: boolean; bounds?: [number, number]; limited?: boolean; labels?:MetricStateLabel[]; stateOutput?:boolean; canInspectSource?:boolean; unavailable?:boolean; sampleInterval?:number;integrated?:boolean;resetSelection?:number;selectedValue?:MetricValue;aggregated?:boolean }>()
+import type { MetricStateLabel, MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
+const props = defineProps<{ values: MetricValue[]; current?:MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; compact?: boolean; bounds?: [number, number]; limited?: boolean; labels?:MetricStateLabel[]; stateOutput?:boolean; canInspectSource?:boolean; unavailable?:boolean; sampleInterval?:number;integrated?:boolean;resetSelection?:number;selectedValue?:MetricValue;aggregated?:boolean }>()
 const emit = defineEmits<{ (event:'source'):void;(event:'select',entry:HistoryEntry|undefined,pinned:boolean):void }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const { token } = theme.useToken()

@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {defineComponent,effectScope,h,ref} from 'vue'
+import {resolve} from 'node:path'
+import {createMetricLoader,createMetricRenderer,flush,sourceRoot} from './helpers/metricRuntime.mjs'
+
+const load=createMetricLoader({
+  '@vueuse/core':{useDocumentVisibility:()=>ref('visible')},
+  [resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:{}},
+  [resolve(sourceRoot,'components/Metric/extensions/registry.ts')]:{collectMetricResources:()=>({dimensions:[]})},
+})
+const {loadTypeResults}=load('components/Metric/workspace/typeResultApi.ts')
+const {useMetricResultCards,metricCardHistoryKey}=load('components/Metric/useMetricResultCards.ts')
+const template={id:'t',name:'通信质量',definitions:[],inputDefinitions:[],parameterDefinitions:[],outputs:[{metricId:'quality',label:'质量'}]}
+const entry=(targetId,configId='shared',targetType='asset')=>({configId,name:'通信质量',targetType,targetId,template,outputs:['quality']})
+const source=targetId=>({id:targetId,name:`对象${targetId}`,reference:{configId:'shared',outputId:'quality',targetType:'asset',targetId}})
+
+test('全部按当前本体类型分页发现实际结果，继承来源不参与前端分支',async()=>{
+  const calls=[],signal=new AbortController().signal
+  const api={queryObjects:async(type,query,actualSignal)=>{calls.push({type,query});assert.equal(actualSignal,signal);return {data:query.terms.length ? [] : [{id:'A',name:'对象A'},{id:'B',name:'对象B'}]}},
+    command:async(object,provider,command,input,query,actualSignal)=>{calls.push({object,provider,command,input});assert.equal(actualSignal,signal);return [{items:[entry(object.id,object.id==='A' ? 'range-from-zone' : 'range-from-folder')]}]}}
+  const first=await loadTypeResults('asset','',undefined,signal,api)
+  const second=await loadTypeResults('asset','',first.cursor,signal,api)
+  assert.deepEqual([first.items[0].reference.targetId,second.items[0].reference.targetId],['A','B'])
+  assert.equal(first.items[0].reference.configId,'range-from-zone');assert.equal(second.items[0].reference.configId,'range-from-folder')
+  assert.equal(calls.filter(call=>call.query).length,1,'未全量枚举或重复读取对象页')
+  const end=await loadTypeResults('asset','',second.cursor,signal,api)
+  assert.equal(end.hasMore,false)
+  assert.deepEqual(calls.at(-1).query.terms,[{column:'id',termType:'gt',value:'B'}])
+  assert.equal(calls[0].type,'asset');assert.equal(calls[0].query.pageSize,8)
+})
+
+test('对象目录游标与实际目标完整保留，过滤虚拟目标和其他类型',async()=>{
+  const seen=[],signal=new AbortController().signal
+  const api={queryObjects:async()=>({data:[{id:'A'}]}),command:async(object,_provider,_command,input)=>{seen.push(input.cursor);return input.cursor ? [{items:[entry('A','second')]}] : [{items:[entry('*'),entry('B','space','space'),entry('A')],nextCursor:'p:next'}]}}
+  const first=await loadTypeResults('asset','',undefined,signal,api)
+  assert.deepEqual(first.items.map(item=>item.reference.targetId),['A'])
+  const second=await loadTypeResults('asset','',first.cursor,signal,api)
+  assert.deepEqual(seen,[undefined,'p:next']);assert.equal(second.items[0].reference.configId,'second')
+})
+
+test('空批次有界且保留继续游标，搜索未穷尽不宣称没有指标',async()=>{
+  let objects=0,commands=0
+  const api={queryObjects:async()=>{objects++;return {data:Array.from({length:8},(_,i)=>({id:String(i)}))}},command:async()=>{commands++;return [{items:[entry('A')]}]}}
+  const result=await loadTypeResults('asset','未匹配',undefined,new AbortController().signal,api)
+  assert.equal(objects,1);assert.equal(commands,8);assert.equal(result.items.length,0);assert.equal(result.hasMore,true)
+  assert.equal(result.cursor.after,'7')
+})
+
+test('命令错误与停滞游标不能变成无指标，取消不再读取后续对象',async()=>{
+  const controller=new AbortController(),api={queryObjects:async()=>({data:[{id:'A'},{id:'B'}]}),command:async()=>{throw Error('denied')}}
+  await assert.rejects(loadTypeResults('asset','',undefined,controller.signal,api),/denied/)
+  await assert.rejects(loadTypeResults('asset','',{objects:[{id:'A'}],outputCursor:'same'},controller.signal,{...api,command:async()=>[{items:[],nextCursor:'same'}]}),/advance/)
+  let calls=0
+  await loadTypeResults('asset','',undefined,controller.signal,{...api,command:async()=>{calls++;controller.abort();return [{items:[]}]}})
+  assert.equal(calls,1)
+})
+
+function mount(sources,api){let state;const {renderer,root}=createMetricRenderer();const app=renderer.createApp(defineComponent({setup(){state=useMetricResultCards(sources,ref('zh'),api);return()=>h('div')}}));app.mount(root);return {state,close:()=>app.unmount()}}
+const config={id:'shared',state:'enabled',dataVersion:'v1',enabledAt:10}
+const value=(targetId,reading)=>({metricId:'quality',value:reading,evaluationTime:100,thingType:'asset',thingId:targetId,dataVersion:'v1',tags:{enabledAt:10,configId:'shared'}})
+test('同一真实配置在多个对象上结果与撤权独立，仅调用结果投影',async()=>{
+  const reads=[],sources=ref([source('A'),source('B')])
+  const fixture=mount(sources,{watchResults:()=>()=>{},getConfig:()=>{throw Error('management forbidden')},configTemplate:()=>{throw Error('management forbidden')},
+    getResultConfig:async(id,target)=>{reads.push([id,target]);return config},resultTemplate:async()=>template})
+  try{
+    await flush();assert.equal(reads.length,2)
+    const idA=metricCardHistoryKey(source('A')),idB=metricCardHistoryKey(source('B'))
+    fixture.state.receiveResult(idA,{kind:'latest',latest:{configId:'shared',outputs:{quality:value('A',1)}}})
+    fixture.state.receiveResult(idB,{kind:'latest',latest:{configId:'shared',outputs:{quality:value('B',9)}}})
+    assert.deepEqual(fixture.state.cards.value.map(card=>card.value.value),[1,9])
+    fixture.state.receiveResult(idA,{kind:'latest',latest:{configId:'shared',outputs:{quality:value('B',88)}}})
+    assert.equal(fixture.state.cards.value[0].value.value,1,'拒绝串入另一实际对象的值')
+    sources.value=[...sources.value,source('C')];await flush()
+    assert.equal(reads.length,3,'追加只读取新增目标，不重读既有卡片')
+    fixture.state.receiveResult(idA,{kind:'inaccessible'})
+    assert.equal(fixture.state.cards.value[0].value,undefined);assert.equal(fixture.state.cards.value[0].config,undefined);assert.equal(fixture.state.cards.value[0].source,undefined)
+    assert.equal(fixture.state.cards.value[1].value.value,9)
+  }finally{fixture.close()}
+})
+
+test('健康结果伴随事实沿真实对象隔离，展示数据不成为独立卡片',async()=>{
+  const healthTemplate={...template,options:{presentation:{settings:{resultFactsOutput:'facts'}}},outputs:[...template.outputs,{metricId:'facts',latestOnly:true}]}
+  const page=await loadTypeResults('asset','',undefined,new AbortController().signal,{
+    queryObjects:async()=>({data:[{id:'A',name:'对象A'}]}),
+    command:async()=>[{items:[{...entry('A'),template:healthTemplate,outputs:['quality','facts']}]}],
+  })
+  assert.deepEqual(page.items.map(item=>item.reference.outputId),['quality'])
+  const fixture=mount(ref([source('A'),source('B')]),{watchResults:()=>()=>{},getResultConfig:async()=>config,resultTemplate:async()=>healthTemplate})
+  const facts=(target,number)=>({...value(target,number),metricId:'facts'})
+  try{
+    await flush()
+    const id=metricCardHistoryKey(source('A')),accepted=facts('A',1)
+    fixture.state.receiveResult(id,{kind:'latest',latest:{configId:'shared',outputs:{quality:value('A',1),facts:accepted}}})
+    assert.deepEqual(fixture.state.cards.value[0].resultFacts,accepted)
+    assert.equal(fixture.state.cards.value[1].resultFacts,undefined)
+    fixture.state.receiveResult(id,{kind:'latest',latest:{configId:'shared',outputs:{facts:facts('B',9)}}})
+    assert.deepEqual(fixture.state.cards.value[0].resultFacts,accepted,'another target cannot replace the display evidence')
+    fixture.state.receiveResult(id,{kind:'inaccessible'})
+    assert.equal(fixture.state.cards.value[0].resultFacts,undefined,'revocation clears the companion along with the reading')
+  }finally{fixture.close()}
+})
+
+test('结果刷新保留已加载批次和卡片，切换类型取消旧刷新并清空旧对象',async()=>{
+  const {useMetricTypeResults}=load('components/Metric/workspace/useMetricTypeResults.ts')
+  const scope=effectScope(),type=ref('asset'),calls=[];let finish,slow=false
+  const feed=scope.run(()=>useMetricTypeResults(type,ref(''),ref('identity'),async(type,_keyword,cursor,signal)=>{
+    calls.push([type,cursor,signal])
+    if(slow && type==='asset' && !cursor)return new Promise(resolve=>{finish=resolve})
+    return {items:[source(type+(cursor ? 'B' : 'A'))],cursor:{after:'next'},hasMore:!cursor}
+  }))
+  try{
+    await flush();await feed.loadMore();await flush()
+    assert.equal(feed.items.value.length,2)
+    const before=feed.items.value
+    slow=true;const refresh=feed.refresh();await flush()
+    assert.strictEqual(feed.items.value,before,'刷新时保留布局与滚动内容')
+    slow=false;finish({items:[source('assetA')],cursor:{after:'next'},hasMore:true});await refresh;await flush()
+    assert.equal(feed.items.value.length,2);assert.equal(calls.length,4,'仅复查已加载两批')
+    slow=true;const stale=feed.refresh();await flush();const oldFinish=finish,oldSignal=calls.at(-1)[2]
+    type.value='space';await flush()
+    assert.equal(oldSignal.aborted,true)
+    oldFinish({items:[source('stale')],hasMore:false});await stale;await flush()
+    assert.deepEqual(feed.items.value.map(item=>item.id),['spaceA'])
+  }finally{scope.stop()}
+})

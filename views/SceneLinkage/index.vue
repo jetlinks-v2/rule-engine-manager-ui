@@ -273,7 +273,7 @@ const columns = computed(() => [
   { title: t('IotSceneLinkage.column.rule'), dataIndex: 'rule', scopedSlots: true },
   { title: t('IotSceneLinkage.column.lastExecute'), dataIndex: 'runtimeInfo', width: 180, scopedSlots: true },
   { title: t('IotSceneLinkage.column.executionCount'), dataIndex: 'executionCount', width: 140, scopedSlots: true },
-  { title: t('IotSceneLinkage.column.state'), dataIndex: 'state', width: 100, scopedSlots: true },
+  { title: t('IotSceneLinkage.column.state'), dataIndex: 'state', width: 130, scopedSlots: true },
   { title: t('IotSceneLinkage.column.action'), dataIndex: 'actions', width: 96, scopedSlots: true },
 ])
 const stateValue = (scene: any) => scene.state?.value || scene.state

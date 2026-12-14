@@ -105,7 +105,7 @@ header { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: ce
 h3 { min-width: 0; margin: 0; font-size: 15px; font-weight: 600; line-height: 24px; color: #17243b; overflow-wrap: anywhere; }
 .alarm-widget-help { display: inline-flex; margin-inline-start: var(--space-1); vertical-align: middle; }
 .alarm-widget-switch.ant-segmented {
-  max-width: 100%; overflow-x: auto; padding: 3px; border-radius: 9px;
+  height: auto; max-width: 100%; overflow-x: auto; padding: 3px; border-radius: 9px;
   background: #f3f4f6; color: #4e5969;
 }
 .alarm-widget-switch :deep(.ant-segmented-group) { gap: 2px; }

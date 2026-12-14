@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { metricApi } from '../api'
+import { createMetricUuid } from '../metricId'
 import { copy, errorText } from '../service'
 import { configurationObject, configurationSnapshot, encodeConfiguration, type ConfigurationFormat } from './configurationText'
 import type { ValueTranslate } from '../valueSemantics'
@@ -10,7 +11,29 @@ const emptyTemplate = (withInput:boolean): MetricTemplate => ({
   id: '', version: '1', name: '', enabled: true, inputDefinitions: withInput ? [{id:'input1',presence:'required'}] : [], parameterDefinitions: [],
   parameters: {}, definitions: [], outputs: [], options: {}
 })
-export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metricApi, t: ValueTranslate = key => key) {
+const numericVersion = /^([vV]?)([0-9]+)$/
+function nextTemplateVersion(current: string, versions: string[]): string {
+  const prefix = numericVersion.exec(current)?.[1] || ''
+  let max = 0n
+  for (const version of [current, ...versions]) {
+    const parts = numericVersion.exec(version)
+    if (parts && parts[1] === prefix) {
+      const number = BigInt(parts[2])
+      if (number > max) max = number
+    }
+  }
+  return `${prefix}${max + 1n}`
+}
+type TemplateRequestError = { isAxiosError?: boolean; response?: { data?: { message?: unknown; code?: string } } }
+function templateActionError(cause: unknown, fallback: string): string {
+  const requestError = cause as TemplateRequestError | undefined
+  const message = requestError?.response?.data?.message
+  if (typeof message === 'string' && message.trim()) return message
+  if (requestError?.isAxiosError || requestError?.response) return fallback
+  return cause instanceof Error && cause.message.trim() ? cause.message : fallback
+}
+export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metricApi, t: ValueTranslate = key => key,
+  notifyActionError: (description: string) => void = () => {}) {
   const entities = ref<MetricTemplateEntity[]>([])
   const categories = ref<MetricTemplateCategory[]>([])
   const discoveredStarters = ref<MetricTemplateStarter[]>([])
@@ -43,6 +66,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
     try { return configurationSnapshot(prepared()) !== savedText.value }
     catch { return true }
   })
+  let creatingVersion = false
   let generation = 0
   let starterGeneration = 0
   let categoryGeneration = 0
@@ -110,11 +134,12 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   }
   function open(entity?: MetricTemplateEntity, starter?: MetricTemplateStarter) {
     if (saving.value) return
+    creatingVersion = false
     simulationGeneration++
     simulating.value = false
     selected.value = entity ? copy(entity) : undefined
     // 默认输入只属于空白新建，不推断已存模板、业务起点或只读内容。
-    draft.value = entity ? copy(entity.draft || entity.template) : starter ? { ...copy(starter.template), id: `${starter.template.id}-${crypto.randomUUID().slice(0, 8)}` } : emptyTemplate(editable.value)
+    draft.value = entity ? copy(entity.draft || entity.template) : starter ? { ...copy(starter.template), id: `${starter.template.id}-${createMetricUuid().slice(0, 8)}` } : emptyTemplate(editable.value)
     if (!entity && starter) draft.value.options = { ...draft.value.options, ...(starter.groupId ? { category:starter.groupId } : {}), ...(starter.icon ? { icon:starter.icon } : {}) }
     if (!entity && starter && !templateAuthoring(draft.value).reference) {
       draft.value.options = { ...draft.value.options,authoring:{ ...templateAuthoring(draft.value),reference:{ id:starter.template.id,version:starter.template.version,
@@ -154,7 +179,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       if (selected.value?.released && (result.id !== selected.value.template.id || result.version !== selected.value.template.version)) {
         throw new Error(t('publishedTemplateIdentityLocked'))
       }
-      return withAuthoring(result)
+      return result
     }
     return withAuthoring(copy(draft.value))
   }
@@ -182,7 +207,13 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   function switchMode(next: 'form' | 'full') {
     if (next === mode.value) return
     try {
+      const previousExample = configurationSnapshot(templateAuthoring(draft.value!).example)
       draft.value = prepared()
+      if (next === 'form' && previousExample !== configurationSnapshot(templateAuthoring(draft.value).example)) {
+        const example = templateAuthoring(draft.value).example
+        keepExample.value = !!example
+        simulationText.value = encodeConfiguration(exampleFacts(draft.value, example), format.value)
+      }
       fullText.value = encodeConfiguration(draft.value, format.value)
       mode.value = next
       error.value = ''
@@ -200,19 +231,33 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       error.value = ''
     } catch (cause) { error.value = errorText(cause) }
   }
+  function restoreSavedExample(template:MetricTemplate) {
+    const example = templateAuthoring(template).example
+    keepExample.value = !!example
+    if (example) simulationText.value = encodeConfiguration(exampleFacts(template, example), format.value)
+  }
+  function listedVersions(templateId: string): string[] {
+    return entities.value.filter(entity => entity.template.id === templateId).map(entity => entity.template.version)
+  }
   async function save(): Promise<MetricTemplateEntity | undefined> {
     if (readOnly.value || saving.value) return
     saving.value = true
     error.value = ''
     try {
-      const entity = await api.saveTemplate(prepared(), selected.value?.editRevision)
+      const template = prepared()
+      // 新版本没有编辑修订号，不能用已存在的版本号覆盖目录中的草稿。
+      if (creatingVersion && !selected.value && listedVersions(template.id).includes(String(template.version))) {
+        throw new Error(t('templateVersionExists'))
+      }
+      const entity = await api.saveTemplate(template, selected.value?.editRevision)
       selected.value = entity
       draft.value = copy(entity.draft || entity.template)
+      restoreSavedExample(draft.value)
       fullText.value = encodeConfiguration(draft.value, format.value)
       savedText.value = configurationSnapshot(draft.value)
       await load()
       return entity
-    } catch (cause) { error.value = errorText(cause) }
+    } catch (cause) { notifyActionError(templateActionError(cause, t('saveFailed'))) }
     finally { saving.value = false }
   }
   async function release() {
@@ -224,19 +269,21 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       const published = await api.releaseTemplate(entity.id, entity.editRevision)
       selected.value = published || { ...entity, released: true, draft: null }
       draft.value = copy(selected.value.template)
+      restoreSavedExample(draft.value)
       fullText.value = encodeConfiguration(draft.value, format.value)
       savedText.value = configurationSnapshot(draft.value)
       await load()
-    } catch (cause) { error.value = errorText(cause) }
+    } catch (cause) { notifyActionError(templateActionError(cause, t('templateReleaseFailed'))) }
     finally { saving.value = false }
   }
   function newVersion() {
     if (!selected.value || !editable.value || saving.value) return
     try {
       const template = prepared()
-      template.version = ''
+      template.version = nextTemplateVersion(template.version, listedVersions(template.id))
       open({ ...selected.value, template, draft: null, released: false })
       selected.value = undefined
+      creatingVersion = true
     } catch (cause) { error.value = errorText(cause) }
   }
   async function setAvailable(available: boolean) {
@@ -260,6 +307,25 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       return true
     } catch (cause) { error.value = errorText(cause); return false }
     finally { saving.value = false }
+  }
+  async function removePublishedVersion(id: string): Promise<boolean> {
+    if (readOnly.value || saving.value || !selected.value?.released || selected.value.id !== id) return false
+    saving.value = true
+    try {
+      // 使用列表按读权限过滤，是否允许删除以服务端的完整引用检查为准。
+      await api.removeTemplate(id)
+      selected.value = undefined
+      draft.value = undefined
+      invalidateSimulation()
+      entities.value = entities.value.filter(entity => entity.id !== id)
+      await load()
+      return true
+    } catch (cause) {
+      const code = (cause as TemplateRequestError | undefined)?.response?.data?.code
+      notifyActionError(code === 'error.metric_template_referenced'
+        ? t('templateDeleteReferenced') : templateActionError(cause, t('deleteFailed')))
+      return false
+    } finally { saving.value = false }
   }
   async function discardDraft() {
     if (readOnly.value || saving.value || !selected.value?.draft) return
@@ -301,5 +367,5 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   onScopeDispose(() => { generation++; categoryGeneration++; simulationGeneration++; calculatorGeneration++; aggregationGeneration++; starterGeneration++ })
   return { discoveredStarters, startersLoading, starterError, loadStarters, categories, categoriesLoading, categoryError, loadCategories, calculators, calculatorError, loadCalculators, aggregations, aggregationError, loadAggregations, entities, selected, draft, mode, format, fullText, simulationText, keepExample,
     simulationResults, simulationResponse, error, simulationError, loading, saving, simulating, readOnly, hasChanges,
-    load, open, close, switchMode, switchFormat, save, release, newVersion, setAvailable, removeDraft, discardDraft, simulate, invalidateSimulation }
+    load, open, close, switchMode, switchFormat, save, release, newVersion, setAvailable, removeDraft, removePublishedVersion, discardDraft, simulate, invalidateSimulation }
 }

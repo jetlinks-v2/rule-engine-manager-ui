@@ -145,6 +145,7 @@ test('配置向导模板切换和来源选择沿用当前草稿；异步来源�
 test('模板同一DTO在表单和JSON间往返，发布/新版本/可选性与显式样本试算保持原流程', async () => {
   const standard = { ...template, options: {} }
   let saved; let released = 0; let available; let samples; let failSave = false; let failRelease = false; let failSimulation = false
+  const notifications = []
   const scope = effectScope()
   const view = scope.run(() => useMetricTemplates(ref(true), {
     queryTemplates: async () => ({ data: [], total: 0 }),
@@ -152,7 +153,7 @@ test('模板同一DTO在表单和JSON间往返，发布/新版本/可选性与�
     releaseTemplate: async () => { released++; if (failRelease) throw new Error('Release denied') },
     setAvailable: async (_id, value) => { available = value },
     simulate: async request => { if (failSimulation) throw new Error('Simulation denied'); samples = request; return { status: 'success', results: [{ metricId: 'value', value: 0 }], records: [], recordsTruncated: false } },
-  }))
+  }, undefined, message => notifications.push(message)))
   try {
     view.switchMode('full'); assert.ok(view.error.value)
     view.open({ id: 'entity', name: 'Power', available: false, released: false, template: standard })
@@ -160,11 +161,11 @@ test('模板同一DTO在表单和JSON间往返，发布/新版本/可选性与�
     assert.equal(view.hasChanges.value, true)
     view.switchMode('full'); view.switchFormat('json'); assert.equal(JSON.parse(view.fullText.value).options.presentation.settings.warning, false)
     view.switchMode('form'); await view.save(); assert.equal(saved.options.presentation.settings.decimals, 0)
-    failSave = true; await view.save(); assert.equal(view.error.value, 'Save denied'); failSave = false
-    failRelease = true; await view.release(); assert.equal(view.error.value, 'Release denied'); failRelease = false
+    failSave = true; await view.save(); assert.deepEqual(notifications, ['Save denied']); assert.equal(view.error.value, ''); failSave = false
+    failRelease = true; await view.release(); assert.deepEqual(notifications, ['Save denied', 'Release denied']); assert.equal(view.error.value, ''); failRelease = false
     await view.release(); assert.equal(released, 2); assert.equal(view.readOnly.value, false, 'published versions allow compatible edits')
     await view.setAvailable(true); assert.equal(available, true)
-    view.newVersion(); assert.equal(view.draft.value.version, ''); assert.equal(view.selected.value, undefined)
+    view.newVersion(); assert.equal(view.draft.value.version, '2'); assert.equal(view.selected.value, undefined)
     await view.simulate(); assert.equal(view.simulationResults.value[0].value, 0); assert.deepEqual(samples.samples, [])
     failSimulation = true; await view.simulate(); assert.equal(view.simulationError.value, 'Simulation denied')
     view.switchMode('full'); view.fullText.value = '['; view.switchMode('form'); assert.ok(view.error.value)

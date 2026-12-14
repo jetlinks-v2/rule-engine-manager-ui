@@ -14,11 +14,12 @@ import SelectOption from '@jetlinks-web-core/components/SelectOption/index.vue'
 import { metricMessages } from './messages'
 import { metricOutputName } from './presentation'
 import { metricOutputPresentation } from './outputPresentation'
+import { metricVisibleOutputs } from './resultSummary'
 import type { MetricTemplate, MetricTemplateOutput } from './types'
 const props=defineProps<{ template?:MetricTemplate; outputs?:MetricTemplateOutput[]; output?:MetricTemplateOutput; outputId:string }>()
 const emit=defineEmits<{ (event:'change',id:string):void }>()
 const { t }=useI18n({useScope:'local',messages:metricMessages})
-const outputs=computed(()=>props.outputs || props.template?.outputs || [])
+const outputs=computed(()=>props.outputs || metricVisibleOutputs(props.template))
 const selectedOutput=computed(()=>props.output || outputs.value.find(item=>item.metricId===props.outputId))
 const name=computed(()=>metricOutputName(props.output,props.template) || t('unnamedOutput'))
 </script>

@@ -37,7 +37,7 @@ export function useMetricHistoryVersions(reference: Ref<MetricReference>, open: 
     const now = Date.now()
     bounds.value = customRange.value || [now - range.value, now]
     const config = snapshot.configuration, selectedTarget = reference.value
-    const target = config.scope === 'children' ? selectedTarget : { targetType: config.targetType, targetId: config.targetId }
+    const target = ['children','type'].includes(config.scope || '') ? selectedTarget : { targetType: config.targetType, targetId: config.targetId }
     try {
       const response = await api.history(config.id!, { ...metricHistoryRequest([currentOutput.metricId], bounds.value, intervals.value),
         targetType: target.targetType, targetId: target.targetId, dataVersion: config.dataVersion })

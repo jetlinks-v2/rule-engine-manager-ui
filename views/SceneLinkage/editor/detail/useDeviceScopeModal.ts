@@ -155,7 +155,7 @@ export function useDeviceScopeModal(props: DeviceScopeModalProps, emit: DeviceSc
   const deviceColumns = computed(() => [
     { title: t('IotSceneLinkage.form.device'), dataIndex: 'name', key: 'name', ellipsis: { showTitle: false } },
     { title: t('IotSceneLinkage.form.product'), dataIndex: 'productName', key: 'productName', ellipsis: { showTitle: false } },
-    { title: t('IotSceneLinkage.device.status'), key: 'status', width: 90 },
+    { title: t('IotSceneLinkage.device.status'), key: 'status', width: 130 },
   ])
   // 与设备列表使用同一套 Table 勾选列；跨页选择以已有草稿和当前页记录共同解析。
   const deviceRowSelection = computed(() => ({

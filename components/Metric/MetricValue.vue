@@ -1,16 +1,23 @@
 <template>
-  <div class="metric-value" :class="{ 'metric-value--compact': compact, 'metric-value--inline': inline, 'metric-value--summary': summary }">
+  <div class="metric-value" :class="{ 'metric-value--compact': compact, 'metric-value--inline': inline, 'metric-value--summary': summary, 'metric-value--annotated-text': annotation?.text, 'metric-value--state-text': stateText }">
     <div class="metric-value__main">
       <small v-if="renderable && state.key === 'inputExpired'" class="metric-value__last-known">{{ t('lastKnownResult') }}</small>
-      <IconValueView v-if="renderable && appearance.icon" :value="appearance.icon" :size="inline ? 14 : 20" indicator :fallback-text="text" />
-      <slot v-if="renderable" :text="text"><strong :title="text">{{ text }}</strong></slot>
+      <IconValueView v-if="renderable && appearance.icon && !appearance.explicitColor" :value="appearance.icon" :size="inline ? 14 : 20" indicator :fallback-text="text" />
+      <slot v-if="renderable" :text="displayText"><strong :title="displayText" :class="{ 'has-state-color': readingColor }" :style="readingColor ? { '--metric-state-color': readingColor } : undefined"><MetricStateText v-if="stateText && readingColor" :text="displayText" :color="readingColor" /><template v-else>{{ displayText }}</template></strong></slot>
       <strong v-else :title="text">{{ text }}</strong><span v-if="renderable && duration === undefined && displayUnit">{{ displayUnit }}</span>
+      <span v-if="renderable && cardDetail" class="metric-value__card-detail" :class="{ 'has-state-color': detailColor }" :style="detailColor ? { '--metric-state-color': detailColor } : undefined"><MetricStateText v-if="stateText && detailColor" :text="cardDetail" :color="detailColor" /><template v-else>{{ cardDetail }}</template></span>
+      <a-tooltip v-if="!hideFeedback && iconFeedback" :title="feedbackHint">
+        <span class="metric-value__inline-issue" :class="{ 'is-error':state.tone==='error' }" role="img" :aria-label="feedbackHint" :title="feedbackHint">
+          <AIcon :type="state.tone==='error' ? 'ExclamationCircleOutlined' : 'InfoCircleOutlined'" aria-hidden="true" />
+        </span>
+      </a-tooltip>
+      <slot name="result-action" />
     </div>
-    <template v-if="!hideFeedback">
-    <a-tooltip v-if="iconFeedback" :title="feedbackHint"><span class="metric-value__inline-issue" :class="{ 'is-error':state.tone==='error' }" role="img" :aria-label="feedbackHint" :title="feedbackHint"><AIcon :type="state.tone==='error' ? 'ExclamationCircleOutlined' : 'InfoCircleOutlined'" aria-hidden="true" /></span></a-tooltip>
-    <p v-else-if="summary && !disabled && issueCaption" class="metric-value__issue" :title="issueCaption"><AIcon type="ExclamationCircleOutlined" />{{ issueCaption }}</p>
-    <a-tag v-else-if="!inline && (!hideQuality || !['valid', 'unknownQuality'].includes(state.key))" :color="state.tone === 'default' ? undefined : state.tone" :title="!issueCaption && partialCoverage !== undefined ? t('coveragePartialHint') : undefined">{{ !disabled && issueCaption || feedback }}</a-tag>
+    <template v-if="!hideFeedback && !iconFeedback">
+      <p v-if="!disabled && (summary && issueCaption || explainErrors && state.tone==='error')" class="metric-value__issue" :title="issueCaption"><AIcon type="ExclamationCircleOutlined" />{{ explainErrors ? feedbackHint : issueCaption }}</p>
+      <a-tag v-else-if="!inline && (!hideQuality || !['valid', 'unknownQuality'].includes(state.key))" :color="state.tone === 'default' ? undefined : state.tone" :title="!issueCaption && partialCoverage !== undefined ? t('coveragePartialHint') : undefined">{{ !disabled && issueCaption || feedback }}</a-tag>
     </template>
+    <p v-if="annotation?.detail" class="metric-value__annotation" :title="annotation.fullDetail || annotation.detail">{{ annotation.detail }}</p>
     <MetricValueFields v-if="schema && renderable && value?.value && typeof value.value === 'object' && !Array.isArray(value.value)" :value="value.value" :schema="schema" />
     <div v-if="!summary && !inline && compact && value && !disabled" class="metric-value__facts">
       <span v-if="hasTime(value.inputTimeStart) && hasTime(value.inputTimeEnd)">{{ t('inputRange') }} {{ time(value.inputTimeStart) }} — {{ time(value.inputTimeEnd) }}</span>
@@ -38,13 +45,15 @@ import { metricIssueCaption } from './sourceDiagnostics'
 import { semanticValueText, metricValueLabels, metricValueSchema, schemaValueLabels, type ValueSchema } from './valueSemantics'
 import { metricDateText as time } from './time'
 import MetricValueFields from './MetricValueFields.vue'
+import MetricStateText from './MetricStateText.vue'
 import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
-import { stateAppearance, stateLabel } from './stateIntervals'
-const props = defineProps<{ value?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; hideQuality?: boolean; hideFeedback?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
+import { canColorMetricState, stateAppearance, stateLabel } from './stateIntervals'
+import { metricResultSummary } from './resultSummary'
+const props = defineProps<{ value?: MetricValue; cardDetail?: string; cardDetailColor?: string; stateText?: boolean; resultFacts?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; hideQuality?: boolean; hideFeedback?:boolean; explainErrors?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const state = computed(() => props.disabled ? { key: 'disabled', tone: 'default' } : metricState(props.value))
 const issueCaption = computed(()=>metricIssueCaption(props.value,props.template,t))
-const iconFeedback = computed(() => !props.disabled && (props.inline
+const iconFeedback = computed(() => !props.disabled && !(props.explainErrors && state.value.tone==='error') && (props.inline
   ? !['valid', 'unknownQuality', 'waiting', 'noValue'].includes(state.value.key)
   : (props.compact || props.summary) && state.value.tone === 'warning'))
 const schema = computed(()=>props.meaning?.schema || (props.template && props.output ? metricValueSchema(props.template,props.output.metricId) : undefined) || (props.output?.valueType ? {type:props.output.valueType} : undefined))
@@ -56,9 +65,15 @@ const appearance = computed(() => stateAppearance(props.value?.value,labels.valu
 const renderable = computed(() => !props.disabled && props.value?.status !== 'invalid' && props.value?.quality?.valid !== false)
 const displayUnit=computed(()=>metricStatisticUnit(props.output,t,props.value,props.unit))
 const duration = computed(() => renderable.value ? metricDurationText(props.value?.value, displayUnit.value, t) : undefined)
-const text = computed(() => !renderable.value ? props.summary && !props.disabled && state.value.tone === 'error' ? t('issueNoResult') : '—' : props.meaning || ['date','enum','object','array'].includes(String(schema.value?.type)) ? semanticValueText(props.value?.value,{ schema:schema.value,labels:labels.value,locale:String(locale.value), unit:displayUnit.value },t)
+const text = computed(() => !renderable.value ? (props.summary || props.explainErrors) && !props.disabled && state.value.tone === 'error' ? t('issueNoResult') : '—' : props.meaning || ['date','enum','object','array'].includes(String(schema.value?.type)) ? semanticValueText(props.value?.value,{ schema:schema.value,labels:labels.value,locale:String(locale.value), unit:displayUnit.value },t)
   : labels.value.some(item=>item.value===props.value?.value) ? stateLabel(props.value?.value,labels.value,String(locale.value))
     : duration.value ?? (typeof props.value?.value === 'boolean' ? t(props.value.value ? 'conditionTrue' : 'conditionFalse') : metricStatisticSigned(formatMetricValue(props.value?.value, props.settings, props.output),props.value?.value,props.output)))
+const annotation = computed(() => renderable.value ? metricResultSummary(props.output, props.value, props.resultFacts, String(locale.value), t, props.inline || props.compact, !!props.cardDetail, props.template) : undefined)
+// Business color is separate from quality. A retained or estimated state must not look current.
+const canShowStateColor = computed(() => !props.disabled && canColorMetricState(props.value))
+const readingColor = computed(() => canShowStateColor.value ? (props.stateText ? appearance.value.explicitColor : annotation.value?.color || appearance.value.explicitColor) : undefined)
+const detailColor = computed(() => canShowStateColor.value ? props.cardDetailColor : undefined)
+const displayText = computed(() => annotation.value?.text ?? text.value)
 const evaluated = computed(() => props.value && resultTime(props.value))
 // 后端原始时间字段为 long；0 表示尚无来源事实，不能反显为 epoch 日期。
 const hasTime = (value?: number): value is number => value !== undefined && Number.isFinite(value) && value > 0
@@ -66,7 +81,7 @@ const percentage = (value: number) => new Intl.NumberFormat(undefined, { style: 
 // 只展示服务端已有覆盖率，不把未知时段补为正常，也不覆盖具体来源诊断。
 const partialCoverage = computed(()=>{ const coverage=props.value?.quality?.coverage;return state.value.key === 'optionalInputMissing' && typeof coverage === 'number' && Number.isFinite(coverage) && coverage >= 0 && coverage < 1 ? coverage : undefined })
 const feedback = computed(()=>partialCoverage.value !== undefined ? `${t('coverage')} ${percentage(partialCoverage.value)}` : t(state.value.key))
-const feedbackHint = computed(() => issueCaption.value || (partialCoverage.value !== undefined ? `${feedback.value} · ${t('coveragePartialHint')}` : feedback.value))
+const feedbackHint = computed(() => issueCaption.value || (props.explainErrors && state.value.tone==='error' ? feedback.value+' · '+t('issueHistoricalCauseMissing') : partialCoverage.value !== undefined ? `${feedback.value} · ${t('coveragePartialHint')}` : feedback.value))
 </script>
 <style scoped>
 .metric-value__main { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--space-2, 8px) }
@@ -74,6 +89,10 @@ const feedbackHint = computed(() => issueCaption.value || (partialCoverage.value
 .metric-value__last-known { color:var(--ink-3); font-size:12px; font-weight:400 }
 .metric-value__main strong { font-size:var(--fs-20, 20px); font-weight:600; color:var(--ink-1); max-width:26rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .metric-value__main > span { color:var(--ink-2) }
+.metric-value__main > .metric-value__card-detail { font-size:var(--fs-12,12px) }
+.metric-value:not(.metric-value--state-text) .has-state-color::before { content:''; display:inline-block; width:8px; height:8px; margin-inline-end:6px; border-radius:50%; background:var(--metric-state-color); vertical-align:.12em }
+.metric-value--state-text .metric-value__main > strong.has-state-color { white-space:normal; overflow-wrap:anywhere }
+.metric-value--state-text .metric-value__main > .metric-value__card-detail.has-state-color { font-weight:600 }
 .metric-value > .ant-tag { margin-top:var(--space-2,8px) }
 .metric-value--compact .metric-value__main strong { font-size:var(--fs-24,24px) }
 .metric-value--summary .metric-value__main { min-height:46px }
@@ -81,11 +100,14 @@ const feedbackHint = computed(() => issueCaption.value || (partialCoverage.value
 .metric-value--summary > .ant-tag { margin:0 }
 .metric-value__issue { display:flex; align-items:baseline; gap:6px; flex-basis:100%; margin:0; color:var(--ink-2); font-size:var(--fs-12,12px); line-height:1.6; overflow-wrap:anywhere }
 .metric-value__issue :deep(.anticon) { color:var(--color-warning,#faad14); flex:none }
-.metric-value__inline-issue { display:inline-flex; flex:none; font-size:var(--fs-12,12px); color:var(--ink-3) }
+.metric-value__main > .metric-value__inline-issue { display:inline-flex; align-self:center; flex:none; font-size:var(--fs-12,12px); color:var(--ink-3) }
 .metric-value__inline-issue.is-error { color:var(--color-error,#ff4d4f) }
 .metric-value--summary .metric-value__main strong { font-size:var(--fs-32,32px); letter-spacing:-.5px; max-width:100%; line-height:1.4 }
 .metric-value__facts { display:flex; flex-wrap:wrap; gap:var(--space-1,4px) var(--space-4,16px); color:var(--ink-3); font-size:var(--fs-12,12px); margin-top:var(--space-1,4px) }
 .metric-value--inline { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px }
 .metric-value--inline .metric-value__main strong { font-size:var(--fs-14,14px); color:var(--ink-2) }
+.metric-value__annotation { flex-basis:100%; min-width:0; margin:0; color:var(--ink-3); font-size:var(--fs-12,12px); line-height:1.5; overflow-wrap:anywhere }
+.metric-value--inline:has(.metric-value__annotation) { justify-content:flex-start }
+.metric-value--annotated-text .metric-value__main strong { white-space:normal; overflow-wrap:anywhere }
 .metric-value--inline > .ant-tag { margin:0; font-size:var(--fs-12,12px) }
 </style>

@@ -344,16 +344,18 @@ test('撤销与配置往返忽略对象顺序及空值字面量省略，保留�
 })
 
 test('完整配置校验定位业务区块，失败时保留原文与草稿且不发出保存', async () => {
-  const scope=effectScope(),calls=[]
+  const scope=effectScope(),calls=[],notifications=[]
   const view=scope.run(()=>useMetricTemplates(ref(true),{saveTemplate:async()=>{calls.push('save')}},
-    (key,args)=>key==='templateConfigurationArray' ? `${args.section}:${args.field}` : `localized:${key}`))
+    (key,args)=>key==='templateConfigurationArray' ? `${args.section}:${args.field}` : `localized:${key}`,message=>notifications.push(message)))
   try {
     view.open({id:'e',template:template()});view.switchMode('full');view.switchFormat('json')
     const previous=JSON.stringify(view.draft.value)
     for(const field of ['inputDefinitions','parameterDefinitions','definitions','outputs']) {
       const invalid=JSON.stringify({...template(),[field]:{}});view.fullText.value=invalid
-      view.switchMode('form');await view.save()
+      view.switchMode('form')
       assert.equal(view.mode.value,'full');assert.ok(view.error.value.endsWith(`:${field}`))
+      await view.save()
+      assert.ok(notifications.at(-1).endsWith(`:${field}`));assert.equal(view.error.value,'')
       assert.equal(view.fullText.value,invalid);assert.equal(JSON.stringify(view.draft.value),previous)
     }
     view.fullText.value='[]';view.switchMode('form');assert.equal(view.error.value,'localized:invalidObject')

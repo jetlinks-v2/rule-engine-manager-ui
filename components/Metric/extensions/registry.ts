@@ -5,7 +5,7 @@ import type { MetricDimensionProvider, MetricPresentationProvider } from '../typ
 export interface MetricResourceIssue { type: 'invalid-dimension' | 'duplicate-dimension' | 'invalid-presentation'; moduleId: string; key: string }
 export interface RegisteredMetricDimension { moduleId: string; provider: MetricDimensionProvider }
 export interface RegisteredMetricPresentation { id: string; moduleId: string; provider: MetricPresentationProvider }
-export interface MetricResources { dimensions: RegisteredMetricDimension[]; presentations: RegisteredMetricPresentation[]; issues: MetricResourceIssue[] }
+export interface MetricResources { dimensions: RegisteredMetricDimension[]; declaredDimensions: string[]; presentations: RegisteredMetricPresentation[]; issues: MetricResourceIssue[] }
 type Registry = { getAllModules(): Map<string, ModuleResource> }
 const component = (value: unknown) => typeof value === 'function' || (typeof value === 'object' && value !== null && !Array.isArray(value))
 const label = (value: unknown) => typeof value === 'string' || typeof value === 'function'
@@ -21,10 +21,12 @@ const presentationProvider = (value: unknown): value is MetricPresentationProvid
 /** Collect installed resources only. Conflicting dimensions are isolated instead of depending on load order. */
 export function collectMetricResources(registry: Registry = moduleRegistry): MetricResources {
   const candidates: RegisteredMetricDimension[] = []
+  const declaredDimensions = new Set<string>()
   const presentations: RegisteredMetricPresentation[] = [{ id: DEFAULT_METRIC_PRESENTATION, moduleId: 'builtin', provider: defaultProvider }]
   const issues: MetricResourceIssue[] = []
   for (const [moduleId, resources] of registry.getAllModules()) {
     for (const [key, provider] of Object.entries(resources.metricDimensions || {})) {
+      declaredDimensions.add(key)
       if (!dimensionProvider(provider, key)) {
         issues.push({ type: 'invalid-dimension', moduleId, key }); continue
       }
@@ -43,7 +45,7 @@ export function collectMetricResources(registry: Registry = moduleRegistry): Met
     try { return item.provider.available?.() !== false }
     catch { issues.push({ type: 'invalid-dimension', moduleId: item.moduleId, key: item.provider.ownerType }); return false }
   }).sort((a, b) => (a.provider.order || 0) - (b.provider.order || 0))
-  return { dimensions, presentations, issues }
+  return { dimensions, declaredDimensions:[...declaredDimensions], presentations, issues }
 }
 
 /** A backend string is only a lookup key. It can never load a URL or executable component. */

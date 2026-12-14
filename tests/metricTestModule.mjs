@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { dirname, resolve } from 'node:path'
 import { writeFile, rm } from 'node:fs/promises'
 import { rmSync } from 'node:fs'
@@ -17,5 +17,5 @@ export async function loadMetricTestModule(relative,mocks={}) {
   }}]})
   await writeFile(outfile,result.outputFiles[0].text)
   if(!process.env.METRIC_TEST_COVERAGE) process.on('exit',()=>rmSync(outfile,{force:true}))
-  return import(outfile)
+  return import(pathToFileURL(outfile).href)
 }

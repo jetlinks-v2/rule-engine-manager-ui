@@ -178,7 +178,7 @@ const columns = computed(() => {
         {
             title: $t('Device.Product.455639-10'),
             dataIndex: 'state',
-            width: '90px',
+            width: '130px',
             search: {
                 type: 'select',
                 options: [

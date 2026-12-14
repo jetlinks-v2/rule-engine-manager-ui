@@ -25,7 +25,12 @@ export function useMetricAggregate(context:Ref<MetricContext>,scope:Ref<MetricAg
     selectedTemplates.value=ids?.filter(id=>allowed.has(id)).slice(0,128)
     if(!selectedTemplates.value?.length)selectedTemplates.value=undefined
     try {const key=preferenceKey();if(key)localStorage.setItem(key,JSON.stringify(selectedTemplates.value || null))} catch { /* Optional preference storage. */ }
-    epoch++;schedule(0)
+    epoch++
+    const available=new Set(result.value?.groups.map(item=>item.templateId))
+    const requested=selectedTemplates.value || directory.value?.map(item=>item.templateId)
+    // 已读到所选组时只筛选展示；未读到的组仍由原聚合入口查询。
+    if(result.value && requested?.every(id=>available.has(id))){pending=false;schedule();return}
+    schedule(0)
   }
   let epoch=0,running=false,pending=false,active=true,disposed=false,timer:ReturnType<typeof setTimeout> | undefined
   const visibleGroups=ref(new Set<string>()),elements=new Map<string,Element>()

@@ -77,15 +77,15 @@ test('source descriptions merge into an existing host composer and follow its lo
     assert.equal(calls.length,3,'two alarm bindings share one metadata read')
     api.loadMetricOutput = async () => ({config:{id:'source',ownerType:'product',ownerId:'p',targetType:'device',scope:'children',state:'enabled',dataVersion:'v1'},
       template:{name:'Period statistics',inputDefinitions:[],parameterDefinitions:[],definitions:[],outputs:[{metricId:'seconds',label:'Energized',unit:'s',persist:true},{metricId:'from',persist:true},{metricId:'coverage',persist:true}]}})
-    api.loadMetricProductName = async () => 'Machine'
+    api.loadMetricSourceObjectName = async () => 'Machine'
     const statistical = {kind:'metric',configId:'source',id:'seconds',sourceDataVersion:'v1',statistics:{memberType:'device',sourceType:'product',sourceId:'p',operation:'count',operator:'gt',value:0,maxAge:'PT10M',period:'day',zone:'Asia/Shanghai',periodMetricId:'from',coverageMetricId:'coverage'}}
     const counts = await adapter.pickSource.describe(context.value, {count:statistical,seconds:{...statistical,statistics:{...statistical.statistics,operation:'sum',operator:undefined,value:undefined}},
       stale:{...statistical,sourceDataVersion:'v0'}})
     assert.equal(counts.count.unit,undefined)
     assert.equal(counts.seconds.unit,'s')
-    assert.match(counts.count.detail,/Count matching devices.*Greater than 0.*Today/)
+    assert.match(counts.count.detail,/Count matching objects.*Greater than 0.*Today/)
     assert.match(counts.count.detail,/Updated within 10 minutes/)
-    assert.match(counts.count.detail,/Product Machine/)
+    assert.match(counts.count.detail,/Machine/)
     host.locale.value = 'zh'
     const localized = await adapter.pickSource.describe(context.value, {count:statistical})
     assert.match(localized.count.detail,/10 分钟内更新/)
@@ -94,25 +94,32 @@ test('source descriptions merge into an existing host composer and follow its lo
     host.locale.value = 'ja'
     await nextTick()
     const japanese = await adapter.pickSource.describe(context.value, {count:statistical})
-    assert.match(japanese.count.detail,/一致するデバイス数.*より大きい 0.*本日/)
+    assert.match(japanese.count.detail,/一致する対象数.*より大きい 0.*本日/)
     assert.match(japanese.count.detail,/10 分以内に更新/)
     assert.equal(adapter.pickSource.sourceOptions.find(option=>option.value === 'businessQuery').description,'計算時に関連する業務データを取得')
     host.locale.value = 'zh'
     const modelReads=[]
-    api.loadMetricDevice=async id=>{modelReads.push(id);return {device:{id,name:'外部设备'},properties:[{id:'power',name:'外部功率'}],events:[{id:'alarm',name:'外部事件'}]}}
-    api.loadMetricProductSources=async id=>{modelReads.push(id);return {properties:[{id:'power',name:'产品功率'}],events:[{id:'alarm',name:'产品事件'}]}}
+    api.loadMetricDevice=async id=>{modelReads.push(id);return {device:{id,name:'外部设备'},properties:[{id:'power',name:'外部功率'},{id:'$online',name:'平台连接状态'}],events:[{id:'alarm',name:'外部事件'}]}}
+    api.loadMetricProductSources=async id=>{modelReads.push(id);return {properties:[{id:'power',name:'产品功率'},{id:'$online',name:'平台连接状态'}],events:[{id:'alarm',name:'产品事件'}]}}
     api.describeMetricProvider=async spec=>{assert.equal(spec.configuration.thingId,'*');return {name:'业务事件',schema:{type:'number'},capabilities:['subscribe']}}
     const inherited=await adapter.pickSource.describe({ownerType:'product',ownerId:'product',targetType:'device',scope:'children'}, {
       member:{kind:'property',id:'power'},external:{kind:'property',id:'power',thingId:'external'},
+      online:{kind:'property',id:'$online'},externalOnline:{kind:'property',id:'$online',thingId:'external'},
       memberEvent:{kind:'provider',id:'alarm',providerSource:{provider:'device-events',sourceType:'event',configuration:{}}},
       externalEvent:{kind:'provider',id:'alarm',thingId:'external',providerSource:{provider:'device-events',sourceType:'event',configuration:{}}},
       business:{kind:'provider',id:'$',providerSource:{provider:'events',sourceType:'assessment',configuration:{}}},
     })
     assert.equal(inherited.member.label,'当前设备 / 产品功率')
+    assert.equal(inherited.online.label,'当前设备 / 平台连接状态')
+    assert.equal(inherited.externalOnline.label,'外部设备 / 平台连接状态')
     assert.equal(inherited.external.label,'外部设备 / 外部功率')
     assert.equal(inherited.memberEvent.label,'当前设备 / 产品事件')
     assert.equal(inherited.externalEvent.label,'外部设备 / 外部事件')
     assert.equal(inherited.business.detail,'当前设备')
     assert.deepEqual(modelReads.sort(),['external','product'])
+    api.loadMetricTypeSources=async()=>({properties:[{id:'lastSeen',name:'最近通信时间'}],events:[]})
+    const typed=await adapter.pickSource.describe({ownerType:'asset',ownerId:'',targetType:'asset',scope:'type',label:'资产'},
+      {lastSeen:{kind:'property',id:'lastSeen'}})
+    assert.equal(typed.lastSeen.label,'当前对象 / 最近通信时间')
   } finally { app.unmount() }
 })

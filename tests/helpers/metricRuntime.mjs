@@ -69,7 +69,8 @@ export function createMetricLoader(stubs = {}, resolvePath = path => path) {
       const target = [base, `${base}.ts`, `${base}.vue`, resolve(base, 'index.ts')].map(resolvePath).find(item => existsSync(item) && /\.(ts|vue)$/.test(item))
       if (Object.hasOwn(stubs, target)) return stubs[target]
       if (!target) throw new Error(`Unresolved test import ${id} from ${filename}`)
-      if (target.endsWith('.vue') && !target.includes('/components/Metric/') && !target.includes('/components/Expression/')) return { default: passthrough('external-shell'), __esModule: true }
+      const modulePath = target.replaceAll('\\', '/')
+      if (modulePath.endsWith('.vue') && !modulePath.includes('/components/Metric/') && !modulePath.includes('/components/Expression/')) return { default: passthrough('external-shell'), __esModule: true }
       return load(target)
     }
     loaded._compile(code, output)

@@ -136,7 +136,7 @@ const columns = [
   {
     title: $t('Device.DeviceList.372526-4'),
     dataIndex: "state",
-    width: 90,
+    width: 130,
     search: {
       type: "select",
       options: [

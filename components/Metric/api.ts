@@ -18,6 +18,7 @@ export const metricApi: MetricApi = {
   unbindObjectMetric: async (type, objectId, bindingId) => { result(await http.remove(`/metric/bindings/${id(type)}/${id(objectId)}/${id(bindingId)}`, undefined, options)) },
   simulateConfig: async simulation => result(await http.post<MetricSimulationResponse>('/metric/configs/simulate', simulation, options)),
   selectable: async () => result(await http.get<MetricTemplateEntity[]>('/metric/configs/templates', undefined, options)),
+  definition: async (templateId, version, revision) => result(await http.get<MetricTemplate>(`/metric/configs/templates/${id(templateId)}/versions/${id(version)}/revisions/${revision}`, undefined, options)),
   saveConfig: async config => result(await http.post<MetricConfig>('/metric/configs', config, options)),
   outputStorageConstraints: async configId => result(await http.get<string[]>(`/metric/configs/${id(configId)}/output-storage/constraints`, undefined, options)),
   setFeatured: async (configId, revision, featured) => result(await http.post<MetricConfig>(`/metric/configs/${id(configId)}/featured`, { revision, featured }, options)),

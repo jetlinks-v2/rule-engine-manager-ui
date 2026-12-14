@@ -1,16 +1,30 @@
 <template>
   <div class="metric-config-editor">
-    <header class="config-head">
-      <div class="config-head__title"><AIcon :type="metricConfigurationIcon(selectedTemplate, draft)" /><InputEditable v-if="selectedTemplate" :value="draft.name || selectedTemplate.name" :disabled="saving || !context.editable" @change="draft.name = $event" /><b v-else>{{ t('selectTemplate') }}</b><a-tag v-if="dirty">{{ t('unsavedChanges') }}</a-tag><a-button class="config-head__close" type="text" :aria-label="t('cancel')" :disabled="saving" @click="cancel"><AIcon type="CloseOutlined" /></a-button></div>
-      <div class="config-head__context"><span><AIcon type="EnvironmentOutlined" />{{ context.label || context.ownerId }}</span><button v-if="selectedTemplate && !selecting" type="button" :disabled="saving" @click="selecting = true">{{ selectedTemplate.name }} · v{{ selectedTemplate.version }}<AIcon type="SwapOutlined" /></button><a-button v-if="selecting && selectedTemplate" type="text" size="small" @click="selecting = false">{{ t('returnToDiagram') }}</a-button></div>
+    <div class="config-head">
+      <MetricPanelHeader>
+        <template #identity>
+          <AIcon class="config-head__icon" :type="metricConfigurationIcon(selectedTemplate, draft)" />
+          <div class="config-head__title">
+            <InputEditable v-if="selectedTemplate" :value="draft.name || selectedTemplate.name" :disabled="saving || !context.editable" @change="draft.name = $event" />
+            <h3 v-else>{{ configuration ? draft.name || t('edit') : t('selectTemplate') }}</h3>
+            <a-tag v-if="dirty">{{ t('unsavedChanges') }}</a-tag>
+          </div>
+        </template>
+        <template #actions>
+          <a-button class="config-head__close" type="text" :aria-label="t('cancel')" :title="t('cancel')" :disabled="saving" @click="cancel"><AIcon type="CloseOutlined" /></a-button>
+        </template>
+      </MetricPanelHeader>
+      <div class="config-head__context"><span><AIcon :type="context.scope==='type' ? 'GlobalOutlined' : 'EnvironmentOutlined'" />{{ context.scope==='type' ? t('typeConfiguration.typeScope',{type:context.label || context.ownerType}) : context.label || context.ownerId }}</span><template v-if="selectedTemplate && !selecting"><button v-if="!adjustment && !draftTemplate" type="button" :disabled="saving" @click="selecting = true">{{ selectedTemplate.name }} · v{{ selectedTemplate.version }}<AIcon type="SwapOutlined" /></button><span v-else>{{ selectedTemplate.name }} · v{{ selectedTemplate.version }}</span></template><a-button v-if="selecting && selectedTemplate" type="text" size="small" @click="selecting = false">{{ t('returnToConfiguration') }}</a-button></div>
       <div v-if="context.inheritance && !selecting" class="config-head__scope" role="group" :aria-label="t('appliesTo')"><button type="button" :aria-pressed="draft.scope === 'children'" :disabled="saving" @click="changeScope('children')"><AIcon type="ClusterOutlined" />{{ context.inheritance.label }}</button><button type="button" :aria-pressed="draft.scope !== 'children'" :disabled="saving" @click="changeScope('single')"><AIcon type="PieChartOutlined" />{{ t('singleTarget') }}</button></div>
-    </header>
+    </div>
+    <a-alert v-if="context.scope === 'type' && !configuration" type="info" show-icon :message="t('typeConfiguration.typeHint',{type:context.label || context.ownerType})" />
+    <a-alert v-else-if="!configuration && draft.scope!=='children'" type="info" show-icon :message="t('singleConfigurationHint',{name:context.label || context.ownerId})" />
     <a-alert v-if="error || errorKind" type="error" show-icon :message="errorHeading" :description="error || undefined"><template v-if="errorKind === 'load'" #action><a-button type="link" size="small" @click="load">{{ t('retry') }}</a-button></template></a-alert>
     <div v-if="errorKind === 'save' && draft.id" class="config-conflict"><a-button type="link" size="small" :loading="snapshotLoading" @click="readSaved">{{ t('reload') }}</a-button></div>
     <a-alert v-if="savedSnapshot" type="warning" show-icon :message="t('savedConfiguration')"><template #description><div>{{ savedSnapshot.name || selectedTemplate?.name }} · {{ savedSnapshot.templateVersion }}</div><a-popconfirm :title="t('replaceEdits')" @confirm="useSaved"><a-button size="small">{{ t('useSaved') }}</a-button></a-popconfirm></template></a-alert>
     <a-spin v-if="loading" class="config-loading" :spinning="true" />
-    <MetricConfigCatalog v-else-if="selecting || !selectedTemplate" :templates="templates" :categories="categories" @select="selectTemplate" />
-    <template v-else>
+    <MetricConfigCatalog v-else-if="errorKind !== 'load' && (selecting || !selectedTemplate)" :templates="templates" :categories="categories" @select="selectTemplate" />
+    <template v-else-if="errorKind !== 'load' && selectedTemplate">
       <div class="config-tools"><span>{{ t('sourcesAndCalculation') }}</span><a-button v-if="parameters.length" type="text" size="small" @click="showParameters">{{ t('parameters') }} · {{ parameters.length }}</a-button><a-button type="text" size="small" :aria-pressed="storageVisible" @click="showStorage"><AIcon type="HistoryOutlined" />{{ t('historyRecording') }}</a-button><a-tooltip :title="!configTrial.supported.value ? t('configTrialUnsupported') : t('configTrialHint')"><a-button type="text" size="small" :aria-pressed="configTrial.active.value" :disabled="!configTrial.supported.value || saving" @click="toggleTrial"><AIcon type="ExperimentOutlined" />{{ t('simulate') }}</a-button></a-tooltip><a-button type="text" size="small" :aria-label="t(propertiesVisible ? 'configCollapse' : 'configExpand')" @click="toggleProperties"><AIcon :type="propertiesVisible ? 'MenuFoldOutlined' : 'MenuUnfoldOutlined'" /></a-button></div>
       <div ref="workspace" class="config-workspace" :style="{ '--properties-width': `${panelWidth}px` }" :class="{ 'panel-open':panelOpen, 'show-properties':showProperties }">
         <main class="config-diagram" @click.self="background">
@@ -31,7 +45,7 @@
         </main>
         <PanelResizeHandle v-if="panelOpen" class="config-resize" v-model="panelWidth" :container="workspace" :limits="{ initial:320 }" :aria-label="t('resizeProperties')" />
         <aside v-if="panelOpen" class="config-properties" :class="{'is-choosing-source':choosing,'is-storage':storageVisible && !choosing}">
-          <a-button v-if="!choosing" class="config-properties__back" type="text" size="small" @click="hideProperties"><AIcon type="ArrowLeftOutlined" />{{ t('returnToDiagram') }}</a-button>
+          <a-button v-if="!choosing" class="config-properties__back" type="text" size="small" @click="hideProperties"><AIcon type="ArrowLeftOutlined" />{{ t('returnToConfiguration') }}</a-button>
           <component :is="pickSource.editor" v-if="choosing && pickSource?.editor" :key="choosing" />
           <MetricOutputStorageFields v-else-if="storageVisible" v-model="draft.outputStorage" :template="selectedTemplate" :constraints="editor.storageConstraints.value" :loading="editor.storageLoading.value" :error="editor.storageError.value" :disabled="saving || !context.editable" @retry="editor.loadStorageConstraints(true)" />
           <template v-else>
@@ -40,20 +54,27 @@
             <div v-else class="config-properties__subject">
               <b>{{ t('configSubject') }}</b>
               <p>{{ selectedTemplate.options?.description || selectedTemplate.name }}</p>
+            </div>
+            <section v-if="visibleParameters.length" class="config-properties__parameters"><h4><AIcon type="SlidersOutlined" />{{ t('parameters') }}</h4><MetricParameters :definitions="visibleParameters" :values="draft.parameters" :defaults="selectedTemplate.parameters" :disabled="saving || !context.editable" @change="changeParameter" @reset="resetParameter" /></section>
+            <div v-if="!selected" class="config-properties__subject config-properties__presentation">
               <section class="config-properties__display" :aria-label="t('cardDisplay')">
                 <h4><AIcon type="LayoutOutlined" />{{ t('cardDisplay') }}</h4>
                 <MetricDisplayFields :model-value="normalizePresentation(draft.presentation)" :template="selectedTemplate" :defaults="normalizePresentation(selectedTemplate.options?.presentation?.settings)" :provider="presentationProvider" :disabled="saving || !context.editable" @update:model-value="draft.presentation = $event" @failed="extensionFailed = true" />
               </section>
               <span>{{ t('produces') }}</span>
-              <button v-for="(output,index) in selectedTemplate.outputs" :key="output.metricId" type="button" @click="selectNode({ kind:'output', index })"><AIcon type="ExportOutlined" />{{ metricOutputName(output, selectedTemplate) }}<small>{{ output.unit }}</small></button>
+              <button v-for="{output,index} in visibleOutputNodes" :key="output.metricId" type="button" @click="selectNode({ kind:'output', index })"><AIcon type="ExportOutlined" />{{ metricOutputName(output, selectedTemplate) }}<small>{{ output.unit }}</small></button>
             </div>
             <a-alert v-if="sourcesLoading" type="info" :message="t('configResolvingSources')" />
             <a-button v-else-if="selectedInput && sourceDescriptions[selectedInput.id]?.error" type="link" size="small" @click="refreshSources">{{ t('retry') }}</a-button>
             <MetricExtension v-if="presentationProvider?.configFields && !selected" :content="presentationProvider.configFields" :content-props="{ context, template:selectedTemplate, draft:readonly(draft), pickSource }" @change="changeConfigFields" @failed="extensionFailed = true"><template #fallback><a-alert type="error" show-icon :message="t('presentationFailed')" /></template></MetricExtension>
-            <section v-if="visibleParameters.length" class="config-properties__parameters"><h4><AIcon type="SlidersOutlined" />{{ t('parameters') }}</h4><MetricParameters :definitions="visibleParameters" :values="draft.parameters" :defaults="selectedTemplate.parameters" :disabled="saving || !context.editable" @change="changeParameter" @reset="resetParameter" /></section>
             <a-button v-if="configTrial.active.value && selectedInput && pickSource?.readCurrent && sourceDescriptions[selectedInput.id]?.capabilities?.includes('current')" size="small" :loading="configTrial.readingSample.value" :disabled="saving || !context.editable" @click="readCurrentSample"><AIcon type="DownloadOutlined" />{{ t('readCurrentSample') }}</a-button>
             <a-alert v-if="configTrial.sampleReadError.value" type="warning" show-icon :message="t(configTrial.sampleReadError.value)" />
             <TemplateSimulation v-if="configTrial.active.value" ref="simulationPanel" :template="selectedTemplate" :selected="selected" :trial="trial" :error="configTrial.error.value" :disabled="saving || !context.editable" :allow-advanced="false" />
+            <details v-else-if="referenceFacts?.samples.length" :key="selectedTemplate.id" class="config-reference">
+              <summary>{{ t('templateReferenceSamples') }} · {{ referenceFacts.samples.length }}</summary>
+              <p>{{ t('templateReferenceSamplesHint') }}</p>
+              <TemplateSampleEditor :template="selectedTemplate" :facts="referenceFacts" disabled />
+            </details>
             <a-alert v-if="presentationMissing" type="warning" show-icon :message="t('presentationMissing')" />
           </template>
         </aside>
@@ -63,16 +84,21 @@
       <template #hint>
         <span v-if="selectedTemplate && !selecting" class="config-footer__status">
           <button v-if="unresolvedInputs.length" type="button" @click="selectMissing">{{ t('configMissingSources', { count:unresolvedInputs.length }) }}</button>
-          <span v-else>{{ t('configBoundCount', { count:selectedTemplate.inputDefinitions.length }) }}</span>
+          <button v-else-if="parameters.length" type="button" @click="showParameters">{{ t('configCheckParameters') }}</button>
+          <span v-else>{{ selectedTemplate.inputDefinitions.length ? t('configBoundCount', { count:selectedTemplate.inputDefinitions.length }) : t('configNoSourcesRequired') }}</span>
         </span>
       </template>
       <a-button :disabled="saving" @click="cancel">{{ t('cancel') }}</a-button>
       <template v-if="selectedTemplate && !selecting">
-        <a-button v-if="configTrial.active.value" :disabled="trial.invalid || unresolvedInputs.length > 0 || sourcesLoading || !context.editable" :loading="trial.loading" @click="configTrial.run">
+        <a-button v-if="configTrial.active.value" type="text" :disabled="trial.invalid || unresolvedInputs.length > 0 || sourcesLoading || !context.editable" :loading="trial.loading" @click="configTrial.run">
           <AIcon type="PlayCircleOutlined" />{{ t('configRunTrial') }}
         </a-button>
-        <a-button :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(false)">{{ t(draft.id && draft.state === 'enabled' ? 'saveDisable' : 'save') }}</a-button>
-        <a-button type="primary" :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(true)">{{ t('saveEnable') }}</a-button>
+        <a-button v-if="prepareOnly" type="primary" :disabled="!context.editable || presentationMissing || extensionFailed || sourcesLoading" @click="prepareDraft">{{ t('batchApplySettings') }}</a-button>
+        <a-button v-else-if="configuration?.id" type="primary" :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(draft.state === 'enabled')">{{ t('saveChanges') }}</a-button>
+        <template v-else>
+          <a-button :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(false)">{{ t('saveWithoutEnabling') }}</a-button>
+          <a-button type="primary" :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(true)">{{ t('saveEnable') }}</a-button>
+        </template>
       </template>
     </StickyActionBar>
   </div>
@@ -87,8 +113,10 @@ import { Modal } from 'ant-design-vue'
 import InputEditable from '@jetlinks-web-core/components/Editable/InputEditable.vue'
 import StickyActionBar from '@jetlinks-web-core/components/StickyActionBar/index.vue'
 import MetricConfigCatalog from './MetricConfigCatalog.vue'
+import MetricPanelHeader from './MetricPanelHeader.vue'
 import MetricConfigNode from './MetricConfigNode.vue'
 import MetricOutputStorageFields from './MetricOutputStorageFields.vue'
+import { metricFactsOutputId } from './resultSummary'
 import PanelResizeHandle from '@jetlinks-web-core/components/PanelResizeHandle/index.vue'
 import MetricParameters from './MetricParameters.vue'
 import MetricExtension from './extensions/MetricExtension.vue'
@@ -96,24 +124,36 @@ import MetricDisplayFields from './extensions/MetricDisplayFields.vue'
 import TemplateGraph from './template/TemplateGraph.vue'
 import TemplateFormulaDisplay from './template/formula/TemplateFormulaDisplay.vue'
 import TemplateSimulation from './template/TemplateSimulation.vue'
+import TemplateSampleEditor from './template/TemplateSampleEditor.vue'
+import { exampleFacts, templateAuthoring } from './template/templateAuthoring'
 import TemplateSimulationInput from './template/TemplateSimulationInput.vue'
 import TemplateSimulationClock from './template/TemplateSimulationClock.vue'
 import { nodeKey, nodeList, type TemplateNode, type TemplateRule } from './template/designer'
 import { templateParameterReferences } from './template/parameters'
 import { localizedTemplate } from './template/text'
 import { useMetricEditor } from './useMetricEditor'
+import { configurationEditorApi } from './configuration/api'
+import { configurationMessages } from './configuration/messages'
+import { useTypeActivation } from './configuration/useTypeActivation'
 import { useMetricConfigTrial } from './useMetricConfigTrial'
 import { metricOutputName } from './presentation'
 import { metricMessages } from './messages'
 import { applyMetricConfigFields, metricConfigurationIcon, normalizePresentation } from './extensions/presentationSettings'
-import type { MetricConfig, MetricConfigFieldsPatch, MetricContext, MetricSourcePicker, MetricTemplateInput, MetricTemplateReference } from './types'
-const props = defineProps<{ context:MetricContext; configuration?:MetricConfig; initialTemplate?:MetricTemplateReference; pickSource?:MetricSourcePicker }>()
-const emit = defineEmits<{ (event:'saved', configuration:MetricConfig):void; (event:'cancel'):void }>()
-const { t, locale } = useI18n({ useScope:'local', messages:metricMessages })
-const editor = useMetricEditor(toRef(props,'context'), toRef(props,'configuration'), toRef(props,'pickSource'))
+import type { MetricConfig, MetricConfigFieldsPatch, MetricContext, MetricSourcePicker, MetricTemplate, MetricTemplateInput, MetricTemplateReference } from './types'
+const props = defineProps<{ context:MetricContext; configuration?:MetricConfig; initialTemplate?:MetricTemplateReference; pickSource?:MetricSourcePicker; prepareOnly?:boolean; draftTemplate?:MetricTemplate; adjustment?:{id:string;revision:number} }>()
+const emit = defineEmits<{ (event:'saved', configuration:MetricConfig):void; (event:'cancel'):void; (event:'prepared', configuration:MetricConfig, template:MetricTemplate):void }>()
+const composer = useI18n({ useScope:'local', messages:metricMessages })
+const { t, locale } = composer
+for(const [language,messages] of Object.entries(configurationMessages))composer.mergeLocaleMessage(language,{typeConfiguration:messages})
+const confirmTypeActivation=useTypeActivation((key,values)=>t(`typeConfiguration.${key}`,values || {}))
+const editor = useMetricEditor(toRef(props,'context'), toRef(props,'configuration'), toRef(props,'pickSource'), configurationEditorApi(()=>props.adjustment), toRef(props,'draftTemplate'),confirmTypeActivation)
 const { draft, dirty, templates:rawTemplates, categories, selectedTemplate:rawTemplate, parameters:rawParameters, loading, saving, choosing, error, errorKind, sourceLabels, sourceDescriptions, sourcesLoading, refreshSources, cancelChoice, savedSnapshot, snapshotLoading, extensionFailed, load, choose, save, readSaved, useSaved, setScope } = editor
 const { provider:presentationProvider, missing:presentationMissing } = editor.presentation
 const selectedTemplate = computed(() => rawTemplate.value && localizedTemplate(rawTemplate.value, String(locale.value)))
+const visibleOutputNodes = computed(() => {
+  const facts = metricFactsOutputId(selectedTemplate.value)
+  return selectedTemplate.value?.outputs.flatMap((output,index) => output.metricId === facts ? [] : [{ output, index }]) || []
+})
 const templates = computed(() => rawTemplates.value.map(item => ({ ...item, template:localizedTemplate(item.template,String(locale.value)) })))
 const parameters = computed(() => rawParameters.value.map(item => selectedTemplate.value?.parameterDefinitions.find(value => value.id === item.id) || item))
 const selected = ref<TemplateNode>(), panelOpen = ref(true), showProperties = ref(false), selecting = ref(!props.configuration)
@@ -135,6 +175,7 @@ const visibleParameters = computed(() => !selected.value ? parameters.value : se
 const configTrial = useMetricConfigTrial(rawTemplate, draft, computed(() => !!props.context.editable), undefined,
   () => !saving.value && !selecting.value && !sourcesLoading.value && unresolvedInputs.value.length === 0)
 const { trial } = configTrial
+const referenceFacts = computed(() => selectedTemplate.value && exampleFacts(selectedTemplate.value, templateAuthoring(selectedTemplate.value).example))
 let initialTemplateApplied = false
 watch([() => props.initialTemplate,rawTemplates],([reference,available])=>{
   if (initialTemplateApplied || props.configuration || !reference || !props.context.editable) return
@@ -172,29 +213,30 @@ function locate(id:string) {
   if (node) { viewMode.value = 'graph'; selectNode(node); void nextTick(() => graph.value?.locate(node)) }
 }
 watch(selectedTemplate,async template=>{ if (template && pendingLocation.value) { const id=pendingLocation.value;pendingLocation.value=undefined;await nextTick();locate(id) } })
-function selectMissing() { const input = unresolvedInputs.value[0]; if (input) locate(input.id) }
+function selectMissing() { const input = unresolvedInputs.value[0]; if (input) bindInput(input,selectedTemplate.value!.inputDefinitions.indexOf(input)) }
 function chooseInline(input:MetricTemplateInput) { if (props.context.editable && !saving.value) void choose(input,true) }
 function bindInput(input:MetricTemplateInput,index:number) { selectNode({kind:'input',index}); chooseInline(input) }
 function changeConfigFields(patch:MetricConfigFieldsPatch) { if (props.context.editable && selectedTemplate.value) draft.value = applyMetricConfigFields(draft.value, selectedTemplate.value, patch) }
 function changeParameter(id:string,value:unknown) { if (!saving.value && props.context.editable) draft.value.parameters[id] = value }
 function resetParameter(id:string) { if (!saving.value && props.context.editable) delete draft.value.parameters[id] }
-function confirmDiscard() { return !dirty.value ? Promise.resolve(true) : new Promise<boolean>(resolve => Modal.confirm({ title:t('discardEdits'), okText:t('continue'), cancelText:t('cancel'), onOk:() => resolve(true), onCancel:() => resolve(false) })) }
+function confirmDiscard() { return !dirty.value ? Promise.resolve(true) : new Promise<boolean>(resolve => Modal.confirm({ title:t('discardEdits'), okText:t('discardChanges'), cancelText:t('keepEditing'), onOk:() => resolve(true), onCancel:() => resolve(false) })) }
 async function canLeave() { if (saving.value) return false; return confirmDiscard() }
 async function cancel() { if (await canLeave()) emit('cancel') }
 async function selectTemplate(key:string) { if (key !== editor.templateSelection.value && await confirmDiscard()) { editor.templateSelection.value = key; selected.value = undefined } selecting.value = false }
 async function changeScope(value:'single'|'children') { if ((draft.value.scope || 'single') === value || saving.value) return; if (!Object.keys(draft.value.inputMappings).length || await confirmDiscard()) { setScope(value); selected.value = undefined } }
 async function submit(activate:boolean) { const saved = await save(activate); if (saved) emit('saved',saved); else if (errorKind.value === 'binding') selectMissing() }
+function prepareDraft() { const config = editor.prepare(); if (config && rawTemplate.value) emit('prepared', config, rawTemplate.value); else if (errorKind.value === 'binding') selectMissing() }
 defineExpose({ canLeave, locate })
 </script>
 <style scoped>
 .metric-config-editor { display:flex; flex-direction:column; height:100%; flex:1; min-height:0; min-width:0; overflow:hidden }
-.config-head { flex:none; padding:16px 20px 12px; border-bottom:1px solid var(--line) }
-.config-head__title,.config-head__context,.config-head__scope { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:28px; min-width:0 }
-.config-head__title { font-size:17px; color:var(--ink-1) }
-.config-head__title>:first-child { color:var(--accent) }
-.config-head__close { margin-left:auto; flex:none; color:var(--ink-3) }
+.config-head { flex:none; padding:var(--space-3,12px) var(--space-4,16px); border-bottom:1px solid var(--line) }
+.config-head__title,.config-head__context,.config-head__scope { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2,8px); min-height:28px; min-width:0 }
+.config-head__title { font-size:var(--fs-16,16px); font-weight:600; color:var(--ink-1) }
+.config-head__icon { display:grid; place-items:center; width:32px; height:32px; flex:none; color:var(--accent); background:var(--accent-soft); border-radius:var(--r-3,8px) }
+.config-head__close { flex:none; color:var(--ink-3) }
 .config-head__title :deep(.input-editable) { max-width:100% }
-.config-head__context { font-size:11px; color:var(--ink-3) }
+.config-head__context { margin-top:var(--space-1,4px); font-size:var(--fs-12,12px); color:var(--ink-2) }
 .config-head__context>span { display:flex; align-items:center; gap:5px }
 .config-head__context button,.config-head__scope button { display:inline-flex; align-items:center; gap:6px; padding:3px 6px; border:0; border-radius:4px; background:transparent; color:var(--ink-3); cursor:pointer; font-size:11px; max-width:100%; overflow-wrap:anywhere }
 .config-head__scope { margin-top:4px }
@@ -236,16 +278,20 @@ defineExpose({ canLeave, locate })
 .config-properties__back { display:none }
 .config-properties__subject-link { margin-bottom:12px; padding:0; color:var(--ink-3) }
 .config-properties__subject { display:grid; gap:12px; font-size:12px }
+.config-properties__presentation { margin-top:16px }
 .config-properties__subject p { color:var(--ink-3); margin:0; line-height:1.8 }
 .config-properties__subject>button { display:flex; align-items:center; gap:6px; border:0; border-radius:4px; background:var(--bg-sunken); padding:8px; color:var(--ink-2); text-align:left; cursor:pointer }
 .config-properties__subject>button small { margin-left:auto; color:var(--ink-3) }
 .config-properties__display { border-top:1px solid var(--line); border-bottom:1px solid var(--line); padding-top:12px; min-width:0 }
 .config-properties__display h4 { display:flex; align-items:center; gap:6px; margin:0; font-size:12px; font-weight:500 }
 .config-properties__parameters { border-top:1px solid var(--line); margin-top:16px; padding-top:12px }
+.config-reference { margin-top:12px; font-size:12px; color:var(--ink-3) }
+.config-reference summary { cursor:pointer; color:var(--ink-2) }
+.config-reference p { margin:8px 0 }
 .config-properties__parameters h4 { display:flex; align-items:center; gap:6px; margin:0 0 12px; font-size:12px; font-weight:500 }
 .config-footer { flex:none; margin-top:auto }
 .config-footer :deep(.sab-actions) { flex-wrap:wrap; justify-content:flex-end; max-width:100% }
-.config-footer__status { margin-inline-end:auto; color:var(--ink-3); font-size:11px }
+.config-footer__status { margin-inline-end:auto; color:var(--ink-2); font-size:var(--fs-12,12px) }
 .config-footer__status button { border:0; background:transparent; color:var(--accent); padding:0; cursor:pointer }
 .config-loading { flex:1; display:grid; place-items:center }
 .metric-config-editor>.config-catalog { flex:1; min-height:0; padding:16px 20px }
