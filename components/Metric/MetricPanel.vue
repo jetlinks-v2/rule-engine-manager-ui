@@ -1,19 +1,18 @@
 <template>
-  <div class="metric-panel">
+  <div class="metric-panel" :class="{ 'metric-panel--device-detail': context.cardPresentation === 'device-detail' }">
     <MetricPanelHeader v-if="!hideIdentity"><template #identity><slot name="object-heading"><span class="metric-panel__object-icon"><AIcon type="DashboardOutlined" /></span><h3 :title="context.label">{{ context.label || t('title') }}</h3></slot><slot name="object-actions" /></template></MetricPanelHeader>
     <div v-if="configurations.length || suppressEmpty || $slots['toolbar-start']" class="metric-panel__tools" :class="{'has-tools-start':!!$slots['toolbar-start']}">
       <slot name="toolbar-start"><div v-if="!hideAdd" class="metric-panel__section-title">{{ t('currentResults') }} <small>{{ t('metricCount', { count: configurations.length }) }}</small></div></slot>
       <div class="metric-panel__time">
         <MetricTimeRange v-model:range="trends.range.value" v-model:custom-range="trends.customRange.value" :hide-label="!!$slots['toolbar-start']" :compact="!!$slots['toolbar-start']" />
-        <MetricRefreshInterval v-if="configurations.length" v-model:value="refreshInterval" />
-        <a-button type="text" size="small" :aria-label="t('refresh')" :title="t('refresh')" :loading="loading" @click="refreshAll"><AIcon type="ReloadOutlined" /></a-button>
+        <div class="metric-panel__updates">
+          <MetricRefreshInterval v-if="configurations.length" v-model:value="refreshInterval" />
+          <a-button type="text" size="small" :aria-label="t('refresh')" :title="t('refresh')" :loading="loading" @click="refreshAll"><AIcon type="ReloadOutlined" /></a-button>
+        </div>
         <a-button v-if="context.editable && !hideAdd" type="primary" size="small" @click="openEditor()"><AIcon type="PlusOutlined" /> {{ t('add') }}</a-button>
       </div>
     </div>
     <div ref="viewport" class="metric-panel__data">
-    <a-alert v-if="error" type="error" show-icon :message="t('readFailed')" :description="error">
-      <template #action><a-button size="small" @click="refreshAll">{{ t('retry') }}</a-button></template>
-    </a-alert>
     <a-alert v-if="actionError" type="error" show-icon :message="t('actionFailed')" :description="actionError" />
     <a-skeleton v-if="loading && !configurations.length" active :paragraph="{rows:4}" />
     <template v-else>
@@ -33,40 +32,55 @@
             'is-boolean': typeof outputs[card.reference.configId]?.[card.reference.outputId]?.value === 'boolean' || card.output.valueType === 'boolean' }">
         <template #drag><button v-if="canOrder(card.config)" type="button" class="metric-order-handle" :class="{'is-saving':busyId===card.config.id && busyAction==='order'}" :aria-label="t('dragMetric')" :title="t('dragMetric')" :aria-busy="busyId===card.config.id && busyAction==='order'" :disabled="!!busyId" @pointerdown="drag.start(card.config,$event)" @pointermove="drag.move" @pointerup="drag.finish" @pointercancel="drag.cancel" @lostpointercapture="drag.cancel" @keydown.up.prevent="moveCard(card.config,-1)" @keydown.down.prevent="moveCard(card.config,1)"><AIcon :type="busyId===card.config.id && busyAction==='order' ? 'LoadingOutlined' : 'HolderOutlined'" :spin="busyId===card.config.id && busyAction==='order'" /></button></template>
         <template #actions>
+          <a-button v-if="!scopeDefinition(card.config) && canRetryCard(card.reference.configId)" type="text" size="small" :loading="cardRetrying(card.reference.configId)" :title="t('retry')" :aria-label="t('retry')" @click="retryReading(card.reference.configId)">
+            <template #icon><AIcon type="SyncOutlined" /></template>
+          </a-button>
           <TemplateFormulaDisplay v-if="cardFormulas[card.reference.configId] && !scopeDefinition(card.config)" :template="templates[card.reference.configId]" :rule="cardFormulas[card.reference.configId].rule" :expression="cardFormulas[card.reference.configId].expression" summary>
             <template #trigger><a-button type="text" size="small" class="metric-panel__formula" :aria-label="t('formula')" :title="t('formula')">ƒx</a-button></template>
           </TemplateFormulaDisplay>
           <span v-if="context.scope !== 'type' && !canManage(card.config) && ['children','type'].includes(card.config.scope || '')" class="metric-panel__inherited" :title="t('scopeManaged')"><AIcon type="LinkOutlined" />{{ t('inherited') }}</span>
           <MetricStar :featured="metricFeatured(card.config)" :editable="canFeature(card.config)" :busy="busyId===card.config.id && busyAction==='featured'" :disabled="!!busyId" @toggle="setFeatured(card.config)" />
-          <MetricConfigActions v-if="canManage(card.config) || $slots['card-actions']" class="metric-panel__actions" :configuration="card.config" :editable="canManage(card.config)" :busy="busyId===card.config.id && busyAction==='config'" :disabled="!!busyId" @edit="openEditor(card.config)" @toggle="toggleConfig(card.config)" @remove="confirmRemove(card.config)"><template #extra><slot name="card-actions" :configuration="card.config" :template="templates[card.reference.configId]" /></template></MetricConfigActions>
+          <MetricConfigActions v-if="canManage(card.config) || $slots['card-actions']" class="metric-panel__actions" :configuration="card.config" :editable="canManage(card.config)" :busy="busyId===card.config.id && busyAction==='config'" :disabled="!!busyId" @edit="openEditor(card.config)" @toggle="toggleConfig(card.config)" @remove="confirmRemove(card.config)">
+            <template #extra>
+              <slot name="card-actions" :configuration="card.config" :template="templates[card.reference.configId]" />
+            </template>
+          </MetricConfigActions>
         </template>
         <slot name="card-context" :configuration="card.config" />
         <slot v-if="scopeDefinition(card.config)" name="scope-content" :configuration="card.config" :template="templates[card.reference.configId]"><MetricScopeSummary :ref="element => setScopeElement(card.reference.configId, element)" :state="scopeOverview.state(card.config)" @refresh="scopeOverview.refresh" @inspect="emit('inspectScope', { memberType:card.config.targetType || context.inheritance?.targetType || '', templateId:card.config.templateId, group:$event })" /></slot>
-        <div v-else-if="!templates[card.reference.configId]" class="metric-panel__card metric-panel__placeholder" aria-busy="true"><a-skeleton active :title="false" :paragraph="{ rows: 3 }" /></div>
-        <button v-else type="button"
-          :ref="element => setPrimaryElement(card.reference, element)"
-          class="metric-panel__card" :class="{ 'is-selected': reference?.configId === card.reference.configId && reference?.outputId === card.reference.outputId, 'is-stopped': card.config.state === 'disabled' }"
-          :aria-label="configName(card.config)"
-          :disabled="inaccessibleIds.includes(card.reference.configId) || !!error || !!latestErrors[card.reference.configId]"
-          :aria-pressed="reference?.configId === card.reference.configId && reference?.outputId === card.reference.outputId"
-          aria-haspopup="dialog" @click="select(card.reference.configId, card.reference.outputId)">
-          <div v-if="inaccessibleIds.includes(card.reference.configId) || error || latestErrors[card.reference.configId]" class="metric-panel__unavailable">
+        <div v-else-if="!templates[card.reference.configId]" class="metric-panel__placeholder" aria-busy="true"><a-skeleton active :title="false" :paragraph="{ rows: 3 }" /></div>
+        <div v-else class="metric-panel__primary" :class="{ 'is-stopped': card.config.state === 'disabled' }" @click="inspectCard(card.reference, $event)">
+          <button type="button"
+            :ref="element => setPrimaryElement(card.reference, element)"
+            class="metric-panel__card"
+            :aria-label="configName(card.config)"
+            :disabled="cardReadBlocked(card.reference.configId)"
+            :aria-pressed="reference?.configId === card.reference.configId && reference?.outputId === card.reference.outputId"
+            aria-haspopup="dialog" @click="inspectCard(card.reference)" />
+          <div v-if="cardReadBlocked(card.reference.configId)" class="metric-panel__unavailable">
             <strong>—</strong><a-tag>{{ t(error || latestErrors[card.reference.configId] ? 'readFailed' : 'noAccess') }}</a-tag>
             <small v-if="latestErrors[card.reference.configId]">{{ latestErrors[card.reference.configId] }}</small>
           </div>
-          <MetricCardContent v-else :context="configurationContext ? configurationContext(card.config) : context" :configuration="card.config" :template="templates[card.reference.configId]" :output="card.output" :value="outputs[card.reference.configId]?.[card.reference.outputId]" :runtime="runtimes[card.reference.configId]" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])" />
-        </button>
+          <MetricCardContent v-else :context="configurationContext ? configurationContext(card.config) : context" :configuration="card.config" :template="templates[card.reference.configId]" :output="card.output" :device-detail="context.cardPresentation === 'device-detail'" :value="outputs[card.reference.configId]?.[card.reference.outputId]" :runtime="runtimes[card.reference.configId]" :related-results="outputs[card.reference.configId]" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])">
+            <template #result-action><MetricCardResultButton :action="resultAction(card.reference)" :output-name="metricOutputName(card.output, templates[card.reference.configId])" /></template>
+          </MetricCardContent>
+        </div>
         <template v-if="templates[card.reference.configId] && !scopeDefinition(card.config)" #footer>
         <div class="metric-panel__secondary-outputs" :class="{ 'is-link': card.config.state === 'disabled' || !card.secondary.length }">
-          <button v-for="secondary in card.config.state === 'disabled' ? [] : card.secondary" :key="secondary.reference.outputId" type="button" class="metric-panel__secondary" :class="{ 'is-score':secondary.output.metricKind === 'score' || secondary.output.options?.readAggregation?.semantic === 'score' }"
-            :ref="element => setCardElement(secondary.reference, element)"
-            :disabled="inaccessibleIds.includes(card.reference.configId) || !!error || !!latestErrors[card.reference.configId]"
-            :aria-pressed="reference?.configId === secondary.reference.configId && reference?.outputId === secondary.reference.outputId"
-            aria-haspopup="dialog" @click="select(secondary.reference.configId, secondary.reference.outputId)">
-            <span :title="metricOutputName(secondary.output, templates[card.reference.configId]) || t('unnamedOutput')">{{ metricOutputName(secondary.output, templates[card.reference.configId]) || t('unnamedOutput') }}</span>
-            <span v-if="inaccessibleIds.includes(card.reference.configId) || error || latestErrors[card.reference.configId]">— <a-tag>{{ t(error || latestErrors[card.reference.configId] ? 'readFailed' : 'noAccess') }}</a-tag></span>
-            <MetricValueView v-else :value="outputs[card.reference.configId]?.[secondary.reference.outputId]" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])" :template="templates[card.reference.configId]" :output="secondary.output" :unit="secondary.output.unit" :settings="card.settings" :disabled="card.config.state === 'disabled'" hide-quality inline />
-          </button>
+          <div v-for="secondary in card.config.state === 'disabled' ? [] : card.secondary" :key="secondary.reference.outputId" class="metric-panel__secondary-cell"
+            :class="{ 'is-score':secondary.output.metricKind === 'score' || secondary.output.options?.readAggregation?.semantic === 'score' }" @click="inspectCard(secondary.reference, $event)">
+            <button type="button" class="metric-panel__secondary"
+              :aria-label="metricOutputName(secondary.output, templates[card.reference.configId]) || t('unnamedOutput')"
+              :ref="element => setCardElement(secondary.reference, element)"
+              :disabled="cardReadBlocked(card.reference.configId)"
+              :aria-pressed="reference?.configId === secondary.reference.configId && reference?.outputId === secondary.reference.outputId"
+              aria-haspopup="dialog" @click="inspectCard(secondary.reference)" />
+            <MetricOutputLabel :label="metricOutputName(secondary.output, templates[card.reference.configId]) || t('unnamedOutput')" :hint="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.hint" />
+            <span v-if="cardReadBlocked(card.reference.configId)">— <a-tag>{{ t(error || latestErrors[card.reference.configId] ? 'readFailed' : 'noAccess') }}</a-tag></span>
+            <MetricValueView v-else :state-text="metricCardUsesStateText(templates[card.reference.configId])" :value="outputs[card.reference.configId]?.[secondary.reference.outputId]" :card-detail="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.detail" :card-detail-color="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.detailColor" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])" :template="templates[card.reference.configId]" :output="secondary.output" :unit="secondary.output.unit" :settings="card.settings" :disabled="card.config.state === 'disabled'" hide-quality inline>
+              <template #result-action><MetricCardResultButton :action="resultAction(secondary.reference)" :output-name="metricOutputName(secondary.output, templates[card.reference.configId])" /></template>
+            </MetricValueView>
+          </div>
           <button v-if="card.config.state === 'disabled' || !card.secondary.length" type="button" class="metric-panel__details" :disabled="inaccessibleIds.includes(card.reference.configId) || !!error || !!latestErrors[card.reference.configId]" @click="select(card.reference.configId, card.reference.outputId)">{{ t(tracksStateIntervals(templates[card.reference.configId], card.reference.outputId) ? 'viewRecords' : 'viewTrend') }}<AIcon type="RightOutlined" /></button>
         </div>
         </template>
@@ -86,13 +100,13 @@
       <template v-if="!editorOpen && reference" #head-extra>
         <a-space>
           <a-button v-if="selected && canManage(selected) && selected.state === 'enabled' && runtimes[selectedId]?.state === 'failed'" size="small" :loading="busyId === selected.id" @click="setEnabled(selected, true)">{{ t('retryLoad') }}</a-button>
+          <a-button v-if="error || latestErrors[selectedId]" size="small" @click="refreshAll">{{ t('retry') }}</a-button>
           <a-button v-if="detailLinkLabel" type="text" size="small" @click="openDetailLink">{{ detailLinkLabel }}</a-button>
           <MetricConfigActions v-if="selected && canManage(selected)" :configuration="selected" :busy="busyId===selected.id && busyAction==='config'" :disabled="!!busyId" @edit="openEditor(selected)" @toggle="toggleConfig(selected)" @remove="confirmRemove(selected)" />
         </a-space>
       </template>
       <MetricConfigEditor v-if="editorOpen" ref="configEditor" :context="editorContext" :configuration="editing" :initial-template="!editing ? applyingTemplate : undefined" :pick-source="pickSource" @saved="saved" @cancel="closeDrawer" />
       <template v-else-if="reference">
-        <a-alert v-if="error || latestErrors[selectedId]" type="warning" show-icon :message="t('readFailed')" :description="error || latestErrors[selectedId]"><template #action><a-button size="small" @click="refreshAll">{{ t('retry') }}</a-button></template></a-alert>
         <MetricResult :key="metricResultKey(selected, reference.outputId)" :reference="reference" :latest="selectedLatest" :output="selectedOutput" :context="resultContext" :template="templates[selectedId]" @select-output="select(reference.configId, $event)" @edit-source="editSource" />
       </template>
     </JlDrawerShell>
@@ -106,6 +120,9 @@ import JlDrawerShell from '@jetlinks-web-core/components/JlDrawerShell/index.vue
 import MetricRefreshInterval from './MetricRefreshInterval.vue'
 import MetricConfigEditor from './MetricConfigEditor.vue'
 import MetricResult from './MetricResult.vue'
+import MetricCardResultButton from './MetricCardResultButton.vue'
+import MetricOutputLabel from './MetricOutputLabel.vue'
+import { resolveMetricCardResultAction } from './cardResultAction'
 import MetricTimeRange from './MetricTimeRange.vue'
 import MetricPanelHeader from './MetricPanelHeader.vue'
 import MetricStreamTail from './MetricStreamTail.vue'
@@ -120,8 +137,11 @@ import { ruleExpression, type TemplateRule } from './template/designer'
 import MetricScopeSummary from './collection/MetricScopeSummary.vue'
 import { useMetricScopeOverview } from './collection/useMetricScopeOverview'
 import MetricValueView from './MetricValue.vue'
-import { metricResultFacts } from './resultSummary'
+import { metricCardUsesStateText } from './builtinReading'
+import { metricCardReading, metricResultFacts } from './resultSummary'
 import { useMetricPanel } from './useMetricPanel'
+import { metricApi } from './api'
+import { useMetricReadNotification } from './useMetricReadNotification'
 import { metricHistoryKey, useMetricTrends } from './useMetricTrends'
 import { metricRecordingOutputIds } from './outputStorage'
 import { tracksStateIntervals } from './stateIntervals'
@@ -136,7 +156,7 @@ import { metricMessages } from './messages'
 import { configurationMessages } from './configuration/messages'
 import { useTypeActivation } from './configuration/useTypeActivation'
 import type { MetricApi, MetricAlarmReference, MetricTemplateReference, MetricConfig, MetricContext, MetricReference, MetricSourcePicker } from './types'
-const props = defineProps<{ context: MetricContext; keyword?:string; api?:MetricApi; stream?:{loading:boolean;hasMore:boolean;error?:string}; canManageConfiguration?:(config:MetricConfig)=>boolean; configurationContext?:(config:MetricConfig)=>MetricContext; pickSource?: MetricSourcePicker; initialReference?: MetricReference; initialTemplate?:MetricTemplateReference; detailLinkLabel?: string; hideIdentity?: boolean; hideAdd?:boolean; suppressEmpty?:boolean }>()
+const props = defineProps<{ context: MetricContext; keyword?:string; api?:MetricApi; stream?:{loading:boolean;hasMore:boolean;error?:string}; canManageConfiguration?:(config:MetricConfig)=>boolean; configurationContext?:(config:MetricConfig)=>MetricContext; pickSource?: MetricSourcePicker; initialReference?: MetricReference; initialTemplate?:MetricTemplateReference; detailLinkLabel?: string; hideIdentity?: boolean; hideAdd?:boolean; suppressEmpty?:boolean; linkedReadError?:string }>()
 const emit = defineEmits<{ (event:'loadMore'):void; (event:'applyStarted'):void; (event:'refresh'):void; (event: 'openDetailLink', reference: MetricAlarmReference): void; (event:'inspectScope', selection:{memberType:string;templateId:string;group?:string}):void }>()
 const configEditor = ref<InstanceType<typeof MetricConfigEditor>>()
 async function requestDismiss() { if (!editorOpen.value || await configEditor.value?.canLeave()) dismissDrawer() }
@@ -147,8 +167,9 @@ const confirmTypeActivation=useTypeActivation((key,values)=>t(`typeConfiguration
 provide(metricCalculatorsKey, useMetricCalculators(locale))
 provide(metricAggregationsKey, useMetricAggregations(locale))
 provide(metricSourcePickerKey, toRef(props,'pickSource'))
-const { configurations, templates: rawTemplates, outputs, runtimes, selectedLatest, itemErrors, inaccessibleIds, latestErrors, actionError, loading, error, busyId, busyAction, selectedId, selected,
-  selectedOutput, reference, cardGroups, select, editorOpen, editing, openEditor, closeDrawer, dismissDrawer, takeFocusReference, saved, refresh, refreshQueued, resetPresentationOrder, setEnabled, remove, canManage, canFeature, canOrder, orderGroup, setFeatured, reorder, refreshInterval, receiveResult } = useMetricPanel(toRef(props, 'context'), props.api, toRef(props, 'initialReference'),props.canManageConfiguration)
+const { configurations, templates: rawTemplates, outputs, runtimes, selectedLatest, itemErrors, inaccessibleIds, latestErrors, actionError, loading, error, busyId, busyAction, retryingCards, selectedId, selected,
+  selectedOutput, reference, cardGroups, select, editorOpen, editing, openEditor, closeDrawer, dismissDrawer, takeFocusReference, saved, refresh, refreshQueued, retryCard, resetPresentationOrder, setEnabled, remove, canManage, canFeature, canOrder, orderGroup, setFeatured, reorder, refreshInterval, receiveResult } = useMetricPanel(toRef(props, 'context'), props.api, toRef(props, 'initialReference'),props.canManageConfiguration)
+useMetricReadNotification(() => props.context, () => error.value || props.linkedReadError || (reference.value ? latestErrors.value[selectedId.value] : undefined), () => t('readFailed'))
 const viewport=ref<HTMLElement>()
 const editorContext=computed(()=>editing.value && props.configurationContext ? props.configurationContext(editing.value) : props.context)
 const resultContext=computed(()=>selected.value && props.configurationContext ? props.configurationContext(selected.value) : props.context)
@@ -181,6 +202,41 @@ const trendTargets = computed(() => error.value ? [] : configurations.value.flat
   return [{ id, key: metricResultKey(config, '') + JSON.stringify([outputs, recordingOutputs, intervalOutputs, target]), outputs, recordingOutputs, intervalOutputs, ...target }]
 }))
 function scopeDefinition(config: MetricConfig) { return props.context.scope==='type' ? ['children','type'].includes(config.scope || '') : config.scope === 'children' && config.ownerType === props.context.ownerType && config.ownerId === props.context.ownerId }
+const secondaryReadings = computed(() => new Map(cardGroups.value.map(card => {
+  const id = card.reference.configId
+  const template = templates.value[id]
+  const samples = outputs.value[id]
+  const facts = metricResultFacts(template, samples)
+  return [id, new Map(card.secondary.map(({ reference, output }) => [reference.outputId,
+    metricCardReading(output, samples?.[reference.outputId], facts, template, samples, String(locale.value)),
+  ] as const))] as const
+})))
+const resultActions = computed(() => {
+  const resolve = props.context.cardResultAction
+  return new Map(!resolve || error.value ? [] : cardGroups.value.flatMap(card => {
+    const id = card.reference.configId
+    const template = templates.value[id]
+    const target = metricDataTarget(card.config, props.context)
+    if (!template || !target || scopeDefinition(card.config) || inaccessibleIds.value.includes(id) || latestErrors.value[id]) return []
+    const samples = card.config.state === 'disabled' ? undefined : outputs.value[id]
+    const visible = card.config.state === 'disabled' ? [card] : [card, ...card.secondary]
+    return [[id, new Map(visible.map(({ reference, output }) => [reference.outputId,
+      resolveMetricCardResultAction(resolve, { ...reference, ...target }, output, template,
+        samples?.[reference.outputId], configName(card.config), String(locale.value), { config: card.config, samples }),
+    ] as const))] as const]
+  }))
+})
+function resultAction(reference: MetricReference) {
+  return resultActions.value.get(reference.configId)?.get(reference.outputId)
+}
+function cardReadBlocked(id: string) {
+  return !!error.value || inaccessibleIds.value.includes(id) || !!latestErrors.value[id]
+}
+function inspectCard(reference: MetricReference, event?: MouseEvent) {
+  // Reading clicks open detail without intercepting embedded buttons or links.
+  if (event && event.target instanceof Element && event.target.closest('button, a, [role="button"]')) return
+  if (!cardReadBlocked(reference.configId)) select(reference.configId, reference.outputId)
+}
 const scopeConfigs = computed(() => props.context.scope==='type' ? [] : configurations.value.filter(scopeDefinition))
 const visibleReferences=computed(()=>cardGroups.value.flatMap(card=>scopeDefinition(card.config) ? [] : [card.reference,...card.secondary.map(item=>item.reference)]
   .map(reference=>({...reference,...metricDataTarget(card.config,props.context)}))))
@@ -195,7 +251,21 @@ async function editSource(inputId:string) {
   await nextTick()
   configEditor.value?.locate(inputId)
 }
-const trends = useMetricTrends(trendTargets, reference, undefined, undefined, { interval: refreshInterval, onFrame: receiveResult })
+const trends = useMetricTrends(trendTargets, reference, props.api, undefined, { interval: refreshInterval, onFrame: receiveResult })
+const streamingResults = (props.api || metricApi).watchResults
+function cardRetrying(id: string) {
+  const state = trends.entries.value[id]
+  return !!retryingCards.value[id] || !!(streamingResults && state?.retrying && state.loading)
+}
+function canRetryCard(id: string) {
+  return !error.value && !inaccessibleIds.value.includes(id)
+    && (cardRetrying(id) || !!latestErrors.value[id] || !!(streamingResults && trends.entries.value[id]?.error))
+}
+function retryReading(id: string) {
+  if (!canRetryCard(id) || cardRetrying(id)) return
+  if (latestErrors.value[id]) void retryCard(id)
+  else trends.retry(id)
+}
 provide(metricHistoryKey, { ...trends, configurations, refreshLatest: refresh })
 async function refreshAll() { resetPresentationOrder(); await refreshQueued(); trends.refresh(); void scopeOverview.refresh(); emit('refresh') }
 const cardElements = new Map<string, HTMLButtonElement>()
@@ -249,12 +319,16 @@ defineExpose({create:()=>openEditor(),refresh:refreshAll,async canLeave(){if(edi
 .metric-panel__detail-shell :deep(.head-icon) { width:32px; height:32px; border-radius:8px }
 .metric-panel__detail-shell :deep(.drawer-body) { padding:10px 12px; gap:8px }
 .metric-panel__object-icon { display:grid; place-items:center; width:40px; height:40px; border-radius:var(--r-3,8px); color:var(--accent); background:var(--accent-soft); font-size:22px }
-.metric-panel__tools,.metric-panel__time { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.metric-panel__tools,.metric-panel__time { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2,8px); flex-wrap:wrap }
+.metric-panel__updates { display:inline-flex; align-items:center; gap:var(--space-1,4px) }
+.metric-panel__updates :deep(.ant-btn-sm) { height:32px }
+.metric-panel__time :deep(.metric-time-range__choices) { height:32px }
+.metric-panel__time :deep(.metric-time-range__choices button) { height:28px }
 .metric-panel__tools.has-tools-start{gap:8px 16px}.metric-panel__tools.has-tools-start .metric-panel__time{margin-left:auto}
 .metric-panel__tools :deep(.metric-panel__search){flex:1 1 200px;max-width:280px;min-width:160px}
 .metric-panel__section-title { font-weight:600; font-size:var(--fs-14,14px) }
 .metric-panel__section-title small { color:var(--ink-2); font-size:var(--fs-12,12px); font-weight:400; margin-left:8px }
-.metric-panel__grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:var(--space-3,12px) }
+.metric-panel__grid { display:grid; grid-template-columns:var(--metric-card-columns,repeat(2,minmax(0,1fr))); align-items:stretch; gap:var(--space-3,12px) }
 .metric-panel__grid>.metric-panel__group { height:auto }
 .metric-panel__group { min-width:0 }
 .metric-panel__group.is-dragging{opacity:.45;border-style:dashed}.metric-panel__group.is-order-before{box-shadow:0 -3px 0 var(--accent)}.metric-panel__group.is-order-after{box-shadow:0 3px 0 var(--accent)}
@@ -268,30 +342,35 @@ defineExpose({create:()=>openEditor(),refresh:refreshAll,async canLeave(){if(edi
 .metric-panel__actions { margin-left:auto; flex-shrink:0 }
 .metric-panel__drawer-title { display:flex; align-items:center; gap:6px; line-height:22px }
 .metric-panel__drawer-subtitle { margin:0; font-size:12px; line-height:18px; color:var(--ink-3) }
-.metric-panel__card { display:flex; flex:1; flex-direction:column; align-items:stretch; text-align:left; gap:var(--space-1,4px); width:100%; min-width:0; padding:8px var(--space-4,16px) var(--space-3,12px); border:0; background:transparent; color:var(--ink-1); font:inherit; cursor:pointer }
-.metric-panel__card:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
-.metric-panel__card:disabled { cursor:default }
-.metric-panel__card:disabled:hover { border-color:var(--line) }
-.metric-panel__card.is-stopped { background:var(--bg-sunken); color:var(--ink-2) }
+.metric-panel__primary,.metric-panel__placeholder { position:relative; display:flex; flex:1; flex-direction:column; align-items:stretch; text-align:left; gap:var(--space-1,4px); width:100%; min-width:0; padding:8px var(--space-4,16px) var(--space-3,12px); color:var(--ink-1) }
+.metric-panel__primary { cursor:pointer }
+.metric-panel__primary.is-stopped { background:var(--bg-sunken); color:var(--ink-2) }
+.metric-panel__primary > .metric-panel__card,.metric-panel__secondary { position:absolute; inset:0; width:100%; border:0; padding:0; background:transparent; pointer-events:none }
+.metric-panel__card:focus-visible,.metric-panel__secondary:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+.metric-panel__primary:has(> :disabled),.metric-panel__secondary-cell:has(> :disabled) { cursor:default }
 .metric-panel__secondary-outputs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr)); align-content:start; flex:none; gap:12px 20px; padding:12px var(--space-4,16px); border-top:1px solid var(--line) }
 .metric-panel__secondary-outputs.is-link { padding-block:6px }
 .metric-panel__details { grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; border:0; background:transparent; padding:0; color:var(--ink-3); font:inherit; font-size:var(--fs-12,12px); cursor:pointer }
 .metric-panel__details:hover { color:var(--accent) }
 .metric-panel__details:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
 .metric-panel__details:disabled { cursor:default }
-.metric-panel__secondary { display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:4px; min-width:0; padding:0; border:0; background:transparent; color:var(--ink-2); text-align:left; font:inherit; font-size:var(--fs-12,12px); cursor:pointer }
-.metric-panel__secondary > span { min-width:0; max-width:100%; overflow-wrap:anywhere; color:var(--ink-3); line-height:1.5 }
-.metric-panel__secondary :deep(.metric-value) { min-width:0; max-width:100% }
-.metric-panel__secondary :deep(.metric-value__main strong) { white-space:normal; overflow-wrap:anywhere }
-.metric-panel__secondary :deep(.metric-value--inline) { justify-content:flex-start; gap:4px 8px; line-height:1.5 }
-.metric-panel__secondary :deep(.metric-value__main) { align-items:center; gap:6px; min-height:22px }
-.metric-panel__secondary.is-score :deep(.metric-value__main strong) { color:var(--ink-1); font-size:18px; line-height:20px }
-.metric-panel__secondary:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
-.metric-panel__secondary:hover,.metric-panel__secondary[aria-pressed=true] { color:var(--accent) }
-.metric-panel__secondary:disabled { cursor:default }
+.metric-panel__secondary-cell { position:relative; display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:4px; min-width:0; color:var(--ink-2); text-align:left; font-size:var(--fs-12,12px); cursor:pointer }
+.metric-panel__secondary-cell > span { min-width:0; max-width:100%; overflow-wrap:anywhere; color:var(--ink-3); line-height:1.5 }
+.metric-panel__secondary-cell :deep(.metric-value) { min-width:0; max-width:100% }
+.metric-panel__secondary-cell :deep(.metric-value__main strong) { white-space:normal; overflow-wrap:anywhere }
+.metric-panel__secondary-cell :deep(.metric-value--inline) { justify-content:flex-start; gap:4px 8px; line-height:1.5 }
+.metric-panel__secondary-cell :deep(.metric-value__main) { align-items:center; gap:6px; min-height:22px }
+.metric-panel__secondary-cell :deep(.metric-value__main:has(> .has-state-color):has(> .metric-result-action)),
+.metric-panel__secondary-cell :deep(.metric-value--state-text.metric-value--annotated-text .metric-value__main:has(> .metric-result-action)) { flex-wrap:nowrap }
+.metric-panel__secondary-cell.is-score :deep(.metric-value__main strong) { color:var(--ink-1); font-size:18px; line-height:20px }
 .metric-panel__unavailable { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-2,8px) }
 .metric-panel__unavailable strong { font-size:var(--fs-24,24px) }
 .metric-panel__failure { grid-column:1/-1 }
-@container metric-panel (min-width:1300px) { .metric-panel__grid { grid-template-columns:repeat(3,minmax(0,1fr)) } }
-@container metric-panel (max-width:640px) { .metric-panel__grid { grid-template-columns:minmax(0,1fr) } }
+.metric-panel--device-detail .metric-panel__secondary-cell :deep(.metric-value__main strong) { font-variant-numeric:tabular-nums }
+@media (hover:hover) {
+  .metric-panel--device-detail .metric-panel__secondary-cell:not(:has(> :disabled)):hover > .metric-output-label { color:var(--accent) }
+}
+@container metric-panel (min-width:1080px) { .metric-panel--device-detail .metric-panel__data { --metric-card-columns:repeat(3,minmax(0,1fr)) } }
+@container metric-panel (min-width:1300px) { .metric-panel__data { --metric-card-columns:repeat(3,minmax(0,1fr)) } }
+@container metric-panel (max-width:640px) { .metric-panel__data { --metric-card-columns:minmax(0,1fr) } }
 </style>

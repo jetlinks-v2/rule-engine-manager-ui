@@ -13,6 +13,7 @@ export interface MetricHistoryState {
   loading: boolean
   error: string
   latestLoading?: boolean
+  retrying?: boolean
   paging?: boolean
 }
 export interface MetricHistoryScope {
@@ -192,7 +193,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     }
     drain()
   }
-  function refresh(id?: string, restart = false) {
+  function refresh(id?: string, restart = false, retrying = false) {
     const end = Date.now()
     bounds = customRange.value || [end - range.value, end]
     const next = { ...entries.value }
@@ -201,7 +202,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       if (restart && !admitted.value.has(key)) { delete next[key]; continue }
       if ((!id || id === key) && admitted.value.has(key) && previous && (restart || !previous.loading)) {
         stopStream(key)
-        const state = { ...previous, bounds: [...bounds] as [number, number], loading: true, error: '', paging:historyPaging(key) }
+        const state = { ...previous, bounds: [...bounds] as [number, number], loading: true, retrying, error: '', paging:historyPaging(key) }
         next[key] = state
         queued.set(key, { target, state })
       }
@@ -224,5 +225,5 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   onDeactivated(pause)
   onActivated(() => { if (!active) { active = true; refresh() } })
   onScopeDispose(() => { pause(); observer?.disconnect(); elements.clear(); intersections.clear(); if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', visibility) })
-  return { entries, range, customRange, observe, refresh }
+  return { entries, range, customRange, observe, refresh, retry: (id: string) => refresh(id, false, true) }
 }

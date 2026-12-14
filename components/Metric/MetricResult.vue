@@ -53,7 +53,7 @@ import MetricTrend from './MetricTrend.vue'
 import MetricStatisticSummary from './MetricStatisticSummary.vue'
 import MetricStateDuration from './MetricStateDuration.vue'
 import MetricStateHistory from './MetricStateHistory.vue'
-import { stateLabels } from './stateIntervals'
+import { metricRuleStateLabels } from './valueSemantics'
 import { metricOutputPresentation } from './outputPresentation'
 import MetricTimeRange from './MetricTimeRange.vue'
 import MetricLineage from './MetricLineage.vue'
@@ -77,7 +77,7 @@ import type { MetricContext, MetricLatest, MetricReference, MetricTemplate, Metr
 const props = defineProps<{ reference: MetricReference; latest?: MetricLatest; output?: MetricTemplateOutput; context?: MetricContext; template?: MetricTemplate }>()
 const emit = defineEmits<{ (event: 'selectOutput', id: string): void; (event:'editSource',inputId:string):void }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
-const labels = computed(() => props.output ? stateLabels(props.template, props.output.metricId) : [])
+const labels = computed(() => props.output ? metricRuleStateLabels(props.template, props.output.metricId) : [])
 const presentation = computed(() => metricOutputPresentation(props.output,{template:props.template}))
 const intervals = computed(() => presentation.value.history === 'interval')
 const { current, runtime, configuration, inaccessible, values, loading, error, range, customRange, refresh:refreshRaw, bounds, limited } = useMetricResult(toRef(props, 'reference'), undefined, toRef(props, 'latest'), inject(metricHistoryKey, undefined), intervals, toRef(props,'output'))
