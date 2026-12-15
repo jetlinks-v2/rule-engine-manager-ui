@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFile,writeFile,rm} from 'node:fs/promises'
 import {resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import vm from 'node:vm'
 import {build} from 'esbuild'
 import {createRenderer,nextTick,ref} from 'vue'
 import {createI18n} from 'vue-i18n'
 
 const root=new URL('..',import.meta.url)
-const core=process.env.JETLINKS_WEB_CORE_ROOT || resolve(root.pathname,'../../jetlinks-web-core')
+const core=process.env.JETLINKS_WEB_CORE_ROOT || resolve(fileURLToPath(root),'../../jetlinks-web-core')
 const dictionaries=Object.fromEntries(await Promise.all(['zh','en','ja'].map(async lang=>[lang,JSON.parse(await readFile(new URL(`../locales/lang/${lang}.json`,import.meta.url),'utf8')).RuleTemplates])))
 const temporary=new URL(`../.rule-templates-test-${process.pid}.mjs`,import.meta.url)
 const bundled=await build({stdin:{contents:[
@@ -18,7 +19,7 @@ const bundled=await build({stdin:{contents:[
   "export * from './views/Instance/Templates/useResourceOptions'",
   "export * from './views/Instance/useRuleInstanceActions'",
   "export * from './views/Instance/Templates/illustrations'", "export * from './api/ruleTemplates'",
-].join(';'),resolveDir:root.pathname},bundle:true,write:false,platform:'node',format:'esm',external:['vue','vue-i18n','@vueuse/core'],plugins:[{name:'platform-boundaries',setup(b){
+].join(';'),resolveDir:fileURLToPath(root)},bundle:true,write:false,platform:'node',format:'esm',external:['vue','vue-i18n','@vueuse/core'],plugins:[{name:'platform-boundaries',setup(b){
   b.onResolve({filter:/^@jetlinks-web\/core$/},()=>({path:'request',namespace:'mock'}))
   b.onResolve({filter:/^@jetlinks-web-core\/utils$/},()=>({path:'utils',namespace:'mock'}))
   b.onResolve({filter:/^@jetlinks-web\/utils$/},()=>({path:'messages',namespace:'mock'}))
@@ -207,6 +208,31 @@ test('late model results cannot overwrite a changed device scope and complete-me
   waits[1].resolve({result:{metadata:model}});await flush();assert.equal(s.properties.value[0].id,'temperature')
   waits[0].resolve({result:{metadata:{properties:[{id:'stale',valueType:{type:'string'}}]}}});await flush();assert.equal(s.properties.value[0].id,'temperature')
   mounted.close()
+})
+
+test('blank and populated rules submit UUID v4 revisions and node IDs over HTTP without randomUUID',async context=>{
+  const getRandomValues=crypto.getRandomValues.bind(crypto)
+  context.mock.getter(globalThis,'crypto',()=>({getRandomValues}))
+  const writes=[]
+  globalThis.__templateRequest=async(method,url,body)=>{
+    if(method==='GET')return{result:api.ruleTemplates.flatMap(item=>item.nodes).map(type=>({enabled:true,types:[type]}))}
+    writes.push(JSON.parse(body.modelMeta))
+    return {result:{id:'created-rule'}}
+  }
+  const mounted=mount(()=>api.useRuleTemplateCreation(translator('zh'),()=> 'zh'))
+  context.after(()=>mounted.close())
+  await mounted.state.load()
+  for(const id of ['blank','transform-response']){
+    const result=await mounted.state.create(id,api.defaultTemplateParameters())
+    assert.equal(mounted.state.error.value,'')
+    assert.equal(result.rule.id,'created-rule')
+  }
+  assert.equal(writes.length,2)
+  assert.deepEqual(writes[0].flows,[])
+  assert.ok(writes[1].flows.length>0)
+  const ids=writes.flatMap(({rev,flows})=>[rev,...flows.map(node=>node.id)])
+  assert.equal(new Set(ids).size,ids.length)
+  for(const id of ids)assert.match(id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
 })
 
 test('submission is single-flight, posts a complete model once, and keeps input available after failure',async()=>{
