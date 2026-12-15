@@ -2,10 +2,9 @@ import { request } from '@jetlinks-web/core'
 import { parseJsonResponseWithPrecision } from '@jetlinks-web-core/utils/json'
 import type { MetricApi, MetricConfig } from '../types'
 import { metricApi } from '../api'
-import type { OverviewItem } from '../overview/api'
+import { queryMetricConfigurations } from './query'
+export type { ConfigurationPage, ConfigurationQuery } from './query'
 
-export interface ConfigurationPage { data:OverviewItem[]; nextCursor?:string; total:number }
-export interface ConfigurationQuery { types:string[]; keyword?:string; cursor?:string; scope?:MetricConfig['scope']; state?:MetricConfig['state']; limit?:number;templateId?:string;independentOnly?:boolean }
 export interface ConfigurationSource { configuration:MetricConfig; manageable:boolean; settings:{id:string;name:string;value:unknown}[] }
 export type CellStatus = 'missing'|'inherited'|'individual'|'disabled'|'conflict'|'multiple'|'notApplicable'
 export interface ConfigurationCell { key:string; status:CellStatus; current:ConfigurationSource[]; sources:ConfigurationSource[]; restricted:boolean }
@@ -18,7 +17,7 @@ async function post<T>(url:string, body:unknown, signal?:AbortSignal):Promise<T>
   return response.result
 }
 export const configurationApi = {
-  query:(query:ConfigurationQuery,signal?:AbortSignal)=>post<ConfigurationPage>('/metric/workspace/configurations/_query',query,signal),
+  query: queryMetricConfigurations,
   objects:(query:{type:string;objectId?:string;configurations:string[];keyword?:string;cursor?:string;limit?:number},signal?:AbortSignal)=>post<ObjectConfigurationPage>('/metric/workspace/objects/_query',query,signal),
   adjust:(id:string,sourceRevision:number,configuration:MetricConfig)=>post<MetricConfig>(`/metric/configs/${encodeURIComponent(id)}/adjust`,{sourceRevision,configuration}),
   state:(config:MetricConfig,state:MetricConfig['state'])=>post<MetricConfig>(`/metric/configs/${encodeURIComponent(config.id!)}/state`,{revision:config.revision,state}),

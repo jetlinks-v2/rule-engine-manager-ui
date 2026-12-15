@@ -3,7 +3,7 @@ import type { SceneEditorMode } from './editor/editorMode'
 
 export type { SceneEditorMode } from './editor/editorMode'
 
-export type SceneTriggerKind = 'manual' | 'repeat' | 'date' | 'interval' | 'property' | 'event' | 'online' | 'offline' | 'state' | 'alarm' | 'ai-event'
+export type SceneTriggerKind = 'manual' | 'repeat' | 'date' | 'interval' | 'property' | 'event' | 'online' | 'offline' | 'state' | 'alarm' | 'ai-event' | 'metric'
 
 type SceneTranslator = (key: string, values?: Record<string, unknown>) => string
 
@@ -128,6 +128,7 @@ export interface SceneLinkageForm {
   debounceMode: 'continuous' | 'interval'
   debounceTime: number
   triggerKind: SceneTriggerKind
+  metric?: { configId: string; outputId: string; name: string; label: string; type: 'number' | 'boolean' | 'string'; unit?: string }
   productId?: string
   productName?: string
   dynamicScope: boolean
@@ -165,7 +166,7 @@ export interface SceneLinkageForm {
 }
 
 export type SceneMultiTriggerForm = Pick<SceneLinkageForm,
-  'triggerKind' | 'productId' | 'productName'
+  'triggerKind' | 'productId' | 'productName' | 'metric'
   | 'dynamicScope' | 'dynamicScopeType' | 'scopeOptions' | 'allDevices' | 'groupIds' | 'deviceIds'
   | 'propertyId' | 'propertyName' | 'eventId' | 'eventName' | 'eventOutputId' | 'eventOutputName'
   | 'eventTermType' | 'eventTermValue' | 'deviceState' | 'deviceStateTriggerMode' | 'deviceStateSustainedTime'
@@ -567,6 +568,10 @@ export const toForm = (detail: any): SceneLinkageForm => {
   else if (device.operation?.operator === 'offline') form.triggerKind = 'offline'
   else if (device.operation?.operator === 'state') form.triggerKind = 'state'
   else if (trigger.type === 'alarm') form.triggerKind = 'alarm'
+  else if (trigger.type === 'metric') {
+    form.triggerKind = 'metric'
+    form.metric = { ...scene.options?.trigger?.metric, configId: trigger.configuration?.configId, outputId: trigger.configuration?.outputId }
+  }
   else if (trigger.type === 'ai-event') form.triggerKind = 'ai-event'
   else form.triggerKind = 'property'
   return form
@@ -606,12 +611,13 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   const buildTriggerOptions = () => {
     const triggerTypes: Record<SceneTriggerKind, string> = {
       manual: '手动触发', repeat: '重复时间', date: '日期时间', interval: '间隔时间',
-      property: '属性上报', event: '事件上报', online: '上线', offline: '离线', state: '设备状态变化', alarm: '告警状态变化', 'ai-event': '视觉事件',
+      property: '属性上报', event: '事件上报', online: '上线', offline: '离线', state: '设备状态变化', alarm: '告警状态变化', 'ai-event': '视觉事件', metric: '指标变化',
     }
     return {
       name: form.scopeOptions.names?.join('、') || form.productName || '',
       productName: form.productName || '',
       type: form.multiTriggers?.length ? '多条件触发' : triggerTypes[form.triggerKind],
+      ...(form.triggerKind === 'metric' ? { metric: form.metric } : {}),
       action: form.triggerKind === 'property' ? form.propertyName || form.propertyId : form.triggerKind === 'event' ? form.eventName || form.eventId : '',
       selector: form.allDevices ? 'all' : form.dynamicScope ? form.dynamicScopeType : 'fixed',
       aiEvent: form.triggerKind === 'ai-event' ? {
@@ -658,6 +664,8 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
             },
           },
         }
+      : form.triggerKind === 'metric'
+        ? { type: 'metric', configuration: { configId: form.metric?.configId, outputId: form.metric?.outputId } }
       : form.triggerKind === 'alarm'
         ? {
             type: 'alarm',

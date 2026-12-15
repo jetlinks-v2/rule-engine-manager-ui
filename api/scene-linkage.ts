@@ -16,6 +16,8 @@ export interface SceneProcessProgress {
   validUntil?: number
   expired: boolean
   canRedrive: boolean
+  resolutionOperationId?: string
+  canConfirm?: boolean
 }
 
 export const getSceneProcessProgress = (id: string) =>
@@ -23,6 +25,9 @@ export const getSceneProcessProgress = (id: string) =>
 
 export const recoverSceneProcess = (id: string, data: { requestId: string; reason: string }) =>
   request.post(`/process/executions/${encodeURIComponent(id)}/_redrive`, data)
+
+export const resolveSceneProcess = (id: string, operation: string, data: { requestId: string; reason: string; decision: 'completed' | 'rejected' }) =>
+  request.post(`/process/executions/${encodeURIComponent(id)}/operations/${encodeURIComponent(operation)}/_resolve`, data)
 
 export interface SceneRuntimeInfo {
   instanceId: string
@@ -73,6 +78,7 @@ export interface SceneProviderInfo {
   name?: string
   description?: string
   reliableExecution?: boolean
+  executionManagement?: boolean
 }
 
 export interface AiTaskTargetOption {

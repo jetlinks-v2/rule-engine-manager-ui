@@ -11,7 +11,7 @@ export interface SceneCompatibilityResult {
 
 type SceneRecord = Record<string, any>
 
-const SUPPORTED_TRIGGERS = new Set(['manual', 'timer', 'device', 'alarm', 'ai-event', 'multi'])
+const SUPPORTED_TRIGGERS = new Set(['manual', 'timer', 'device', 'alarm', 'ai-event', 'metric', 'multi'])
 const SUPPORTED_DEVICE_OPERATORS = new Set(['reportProperty', 'reportEvent', 'online', 'offline', 'state'])
 const SUPPORTED_ACTIONS = new Set(['delay', 'device', 'sceneNotify', 'device-data', 'alarm-record-query', PROCESS_EXECUTOR])
 const TEMPLATE_OMIT_KEYS = new Set([
@@ -74,7 +74,7 @@ function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
   if (type === 'multi') {
     const triggers = asArray(trigger.multi?.triggers)
     if (!triggers.length || triggers.some(item => !isRecord(item.trigger)
-      || !validateTrigger(item.trigger).supported
+      || item.trigger.type === 'metric' || !validateTrigger(item.trigger).supported
       || asArray(item.terms).some(term => !isSupportedTerm(term)))) {
       return unsupported('IotSceneLinkage.message.unsupportedTrigger')
     }

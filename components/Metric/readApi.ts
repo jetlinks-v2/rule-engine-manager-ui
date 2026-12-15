@@ -1,3 +1,5 @@
+import { loadTypes, metricConfiguration } from './configuration/query'
+export { loadMetricSubjectTypes, type MetricObjectType } from './configuration/query'
 import { request, type Request } from '@jetlinks-web/core'
 import { subscribeSocketTopic } from '@jetlinks-web-core/utils/websocket-subscriptions'
 import { createRuntimeNdJson } from '@jetlinks-web-core/utils/ndjson'
@@ -24,18 +26,7 @@ function result<T>(response: { result: T; status?: number; message?: string }): 
   if (response.status && response.status >= 400) throw new Error(response.message || String(response.status))
   return response.result
 }
-/** 类型目录只声明实际后端来源；前端注册负责呈现，不能补造服务端能力。 */
-export interface MetricObjectType {
-  id:string; name:string; description?:string; icon?:string; i18nName?:string
-  metricSource?:{root:boolean;icon?:string}
-  expands?:{metricSource?:MetricObjectType['metricSource'];[key:string]:unknown}
-}
-const loadTypes = async (path:string):Promise<MetricObjectType[]> => {
-  const types = result(await http.get<MetricObjectType[]>(path, undefined, options))
-  return types.map(type => type.metricSource || !type.expands?.metricSource ? type : {...type,metricSource:type.expands.metricSource})
-}
 export const loadMetricObjectTypes = () => loadTypes('/metric/configs/sources/types')
-export const loadMetricSubjectTypes = () => loadTypes('/metric/configs/subjects/types')
 
 export const metricApi: MetricReadApi = {
   objectBindings: async (type, objectId, cursor, includeDescendants) => result(await http.get<import('./types').MetricObjectBindingPage>(`/metric/bindings/${id(type)}/${id(objectId)}`, {cursor,includeDescendants}, options)),
@@ -59,11 +50,10 @@ export const metricApi: MetricReadApi = {
   },
   calculators: async () => result(await http.get<MetricCalculatorDescriptor[]>('/metric/templates/calculators', undefined, options)),
   aggregations: async () => result(await http.get<MetricAggregationDescriptor[]>('/metric/templates/aggregations', undefined, options)),
-  getConfig: async (configId, target) => result(await http.get<MetricConfig>(`/metric/configs/${id(configId)}`, target, options)),
+  ...metricConfiguration,
   getResultConfig: async (configId, target) => result(await http.get<MetricConfig>(`/metric/configs/${id(configId)}/result`, target, options)),
   resultTemplate: async (configId, target) => result(await http.get<MetricTemplate>(`/metric/configs/${id(configId)}/result/template`, target, options)),
   byOwner: async (type, ownerId) => result(await http.get<MetricConfig[]>(`/metric/configs/owner/${id(type)}/${id(ownerId)}`, undefined, options)).sort(compareMetricPresentation),
-  configTemplate: async (configId, target) => result(await http.get<MetricTemplate>(`/metric/configs/${id(configId)}/template`, target, options)),
   latest: async (configIds, target) => result(await http.post<MetricLatest[]>('/metric/configs/_latest', { configIds, ...target }, options)),
   watchResults: (configId, query, next, error) => {
     // 完整历史沿 HTTP 流的背压读取，分页概览继续使用轻量逻辑订阅。

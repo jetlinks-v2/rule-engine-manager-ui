@@ -27,12 +27,33 @@ export function eventOutputs(event?: TriggerEventMetadata): ObjectPropertyMetada
 // 保存与启用共用来源校验。事件输出和设备属性可能重名，不能仅按字段名重新绑定。
 export function triggerReading(form: SceneLinkageForm, properties: ObjectPropertyMetadata[], events: TriggerEventMetadata[]): Reading | undefined {
   if (form.multiTriggers?.length || form.additionalConditions.some(item => item.type !== 'timeRange')) return
+  if (form.triggerKind === 'metric' && form.metric?.type && form.metric.configId && form.metric.outputId) {
+    const { configId, outputId, label, type, unit } = form.metric
+    return { configId, id: outputId, name: label, type, unit }
+  }
   const event = form.triggerKind === 'event' && form.eventId && form.eventOutputId
     && form.eventTermValue !== undefined && form.eventTermValue !== '' ? events.find(item => item.id === form.eventId) : undefined
   const source = event ? eventOutputs(event).find(field => field.id === form.eventOutputId)
     : form.triggerKind === 'property' ? properties.find(field => field.id === form.propertyId) : undefined
   const type = scalarType(source?.valueType)
   if (source?.name && type) return { id: source.id, name: source.name, type, unit: source.valueType.unit, ...(event ? { eventId: event.id } : {}) }
+}
+
+export function metricSelection(config: { id?: string; state: string; name?: string }, output: {
+  publish?: boolean; valueType?: string; unit?: string; metricId: string; label?: string
+}): SceneLinkageForm['metric'] {
+  const type = output.valueType && scalarType({ type: output.valueType })
+  if (config.id && config.state === 'enabled' && output.publish === true && type && output.metricId) {
+    return { configId: config.id, outputId: output.metricId, name: config.name || config.id,
+      label: output.label || output.metricId, type, unit: output.unit }
+  }
+}
+
+export async function currentMetric(selection: NonNullable<SceneLinkageForm['metric']>) {
+  const { metricConfiguration } = await import('../../../../components/Metric/configuration/query')
+  const [config, template] = await Promise.all([metricConfiguration.getConfig(selection.configId), metricConfiguration.configTemplate(selection.configId)])
+  const output = template.outputs.find(item => item.metricId === selection.outputId)
+  if (config.id === selection.configId && output) return metricSelection(config, output)
 }
 
 export async function checkSceneOperations(scene: SavedRule) {
@@ -49,11 +70,17 @@ export async function checkSceneOperations(scene: SavedRule) {
     let reading: Reading | undefined
     if (steps.some(step => step.args.some(arg => arg.reading))) {
       const form = toForm(scene)
-      if (!form.productId) return false
-      const response = await getProduct(form.productId)
-      const raw = (response.result || response).metadata
-      const metadata = typeof raw === 'string' ? JSON.parse(raw) : raw
-      reading = triggerReading(form, metadata.properties || [], metadata.events || [])
+      if (form.triggerKind === 'metric') {
+        if (!form.metric) return false
+        form.metric = await currentMetric(form.metric)
+        reading = triggerReading(form, [], [])
+      } else {
+        if (!form.productId) return false
+        const response = await getProduct(form.productId)
+        const raw = (response.result || response).metadata
+        const metadata = typeof raw === 'string' ? JSON.parse(raw) : raw
+        reading = triggerReading(form, metadata.properties || [], metadata.events || [])
+      }
       if (!reading) return false
     }
     return matchesGroup(steps, await loadCatalogs(steps), reading, reliable)

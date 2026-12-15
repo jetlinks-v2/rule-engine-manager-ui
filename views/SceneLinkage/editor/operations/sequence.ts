@@ -4,8 +4,9 @@ import { PROCESS_EXECUTOR } from '../../utils'
 
 export const AUTOMATABLE = 'scene:automatable'
 type Scalar = number | boolean | string
+const readingPath = (reading: Reading) => reading.configId ? ['value'] : [reading.eventId ? 'data' : 'properties', reading.id]
 export type ScalarType = 'number' | 'string' | 'boolean'
-export interface Reading { eventId?: string; id: string; name: string; type: ScalarType; unit?: string }
+export interface Reading { eventId?: string; configId?: string; id: string; name: string; type: ScalarType; unit?: string }
 export interface Argument {
   path: string[]
   name: string
@@ -43,7 +44,8 @@ export function sequenceAction(operations: Operation[], reliable?: boolean, vali
     }
     labels[id] = {
       target: operation.target.name || '', fields: operation.args.map(arg => ({
-        parameter: arg.path[0], name: arg.name, ...(arg.reading ? { source: arg.reading.name, unit: arg.reading.unit || '', ...(arg.reading.eventId ? { eventId: arg.reading.eventId } : {}) } : {}),
+        parameter: arg.path[0], name: arg.name, ...(arg.reading ? { source: arg.reading.name, unit: arg.reading.unit || '', ...(arg.reading.eventId ? { eventId: arg.reading.eventId } : {}),
+          ...(arg.reading.configId ? { configId: arg.reading.configId, outputId: arg.reading.id } : {}) } : {}),
       })),
     }
     for (const [position, arg] of operation.args.entries()) {
@@ -53,7 +55,7 @@ export function sequenceAction(operations: Operation[], reliable?: boolean, vali
       if (arg.reading) {
         const param = id + '_arg' + position
         defaults[param] = type === 'number' ? 0 : type === 'boolean' ? false : ''
-        parameters[param] = expression({ type: 'reference', id: 'data', path: [arg.reading.eventId ? 'data' : 'properties', arg.reading.id] })
+        parameters[param] = expression({ type: 'reference', id: 'data', path: readingPath(arg.reading) })
         node = { type: 'reference', id: param, path: [] }
       } else {
         if (!scalar(arg.value)) throw new Error('Invalid operation argument')
@@ -115,11 +117,17 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
       if (node.type === 'literal' && scalar(node.value)) args.push({ name: label.name, path, value: node.value })
       else if (node.type === 'reference' && nonBlank(node.id)) {
         const param = parameters[node.id], value = template.parameters[node.id]
-        if (!record(param) || !record(param.root) || !Array.isArray(param.root.path) || !nonBlank(param.root.path[1])
-          || !scalar(value) || !nonBlank(label.source)) return
-        if (!validFieldKey(param.root.path[1]) || (label.eventId !== undefined && !nonBlank(label.eventId))) return
-        args.push({ name: label.name, path, reading: { ...(label.eventId ? { eventId: label.eventId } : {}), id: param.root.path[1], name: label.source, type: typeof value as ScalarType,
-          unit: typeof label.unit === 'string' ? label.unit : '' } })
+        if (!record(param) || !record(param.root) || !Array.isArray(param.root.path)
+          || !scalar(value) || !nonBlank(label.source) || (label.eventId !== undefined && !nonBlank(label.eventId))) return
+        const metric = nonBlank(label.configId) && nonBlank(label.outputId)
+        const id = metric ? label.outputId : param.root.path[1]
+        if (!nonBlank(id) || (!metric && !validFieldKey(id))) return
+        const reading: Reading = { id, name: label.source, type: typeof value as ScalarType,
+          unit: typeof label.unit === 'string' ? label.unit : '' }
+        if (nonBlank(label.eventId)) reading.eventId = label.eventId
+        if (nonBlank(label.configId)) reading.configId = label.configId
+        if (!isEqual(param.root.path, readingPath(reading))) return
+        args.push({ name: label.name, path, reading })
       } else return
     }
     operations.push({

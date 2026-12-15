@@ -42,6 +42,10 @@ export function quickTriggerSummaryParts(form: QuickTriggerSummaryForm, t: Summa
       : options.deviceName || options.productName || labels.alarmTarget
     return validSummaryParts([...(resource ? [summaryField(resource), summaryPlainText(t('IotSceneLinkage.alarmPhrase.ofAlarm'))] : []), summaryField(labels.alarm || options.alarmConfigName || t('IotSceneLinkage.detail.previewUnconfigured')), summaryPlainText(' '), summaryField(state)])
   }
+  if (form.triggerKind === 'metric') {
+    return validSummaryParts([summaryField(form.metric?.name || t('IotSceneLinkage.detail.previewUnconfigured')),
+      summaryPlainText(' · '), summaryField(form.metric?.label || t('IotSceneLinkage.metric.output'))])
+  }
   if (form.triggerKind === 'ai-event') {
     const event = form.aiEvent
     const cameras = (event.mediaTargets || []).map(item => item.name).filter(Boolean).join('、') || ((event.mediaTargets || []).length ? t('IotSceneLinkage.aiEvent.cameraCount', { count: event.mediaTargets?.length || 0 }) : t('IotSceneLinkage.aiEvent.allCameras'))

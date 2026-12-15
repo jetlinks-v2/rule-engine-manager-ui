@@ -9,7 +9,7 @@ import { AUTOMATABLE, readSequence, sequenceAction, type Operation } from '../vi
 import { matchesOperation, operationFields, operationOptions } from '../views/SceneLinkage/editor/operations/catalog'
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
-import { triggerReading } from '../views/SceneLinkage/editor/operations/service'
+import { currentMetric, metricSelection, triggerReading } from '../views/SceneLinkage/editor/operations/service'
 import { checkSceneOperations } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
@@ -283,4 +283,80 @@ test('recovery reloads the execution, prevents double submission and reuses an u
   assert.equal(model.progress.value?.state, 'pending')
   assert.equal(model.canSubmit.value, false)
   assert.equal(model.problem.value, '')
+})
+
+test('single metric binds the published value and retains configuration and output identity', () => {
+  const form = defaultForm()
+  const config = { id: 'pressure', state: 'enabled', name: 'Pressure' }
+  const output = { metricId: 'avg', label: 'Mean', valueType: 'double', unit: 'kPa', publish: true }
+  assert.equal(metricSelection(config, { ...output, publish: false }), undefined)
+  assert.equal(metricSelection({ ...config, state: 'disabled' }, output), undefined)
+  assert.equal(metricSelection(config, { ...output, valueType: 'object' }), undefined)
+  form.triggerKind = 'metric'
+  form.metric = metricSelection(config, output)
+  const value = triggerReading(form, [], [])!
+  const action = sequenceAction([{ ...first, args: [{ ...first.args[0], reading: value }] }])
+  form.actions = [action]
+  const scene = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(reactive(form)))))
+  assert.deepEqual(scene.trigger.configuration, { configId: 'pressure', outputId: 'avg' })
+  assert.equal(scene.trigger.type, 'metric')
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  assert.deepEqual(triggerReading(toForm(scene), [], []), value)
+  assert.deepEqual(Object.values<any>(action.config.parameters)[0].root.path, ['value'])
+  assert.deepEqual(readSequence(action.config, action.options)?.[0].args[0].reading, value)
+  Object.values<any>(action.config.parameters)[0].root.path = ['properties', 'avg']
+  assert.equal(readSequence(action.config, action.options), undefined)
+})
+
+test('expired manual verification requires evidence and never calls redrive', async t => {
+  let posted = 0
+  setSceneTestRequestHandler(async (method, url, data) => {
+    if (method === 'get') return { result: { state: 'attention', expired: true, resolutionOperationId: 'op', canConfirm: false } }
+    assert.equal(url, '/process/executions/run/operations/op/_resolve')
+    assert.equal((data as any).decision, 'rejected')
+    posted++
+    return { result: { executionId: 'run' } }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const model = useSceneProcessProgress('run')
+  await model.refresh()
+  model.reason.value = 'source ticket 7'
+  assert.equal(model.canSubmit.value, false)
+  model.decision.value = 'completed'
+  await model.recover()
+  assert.equal(posted, 0)
+  model.decision.value = 'rejected'
+  await model.recover()
+  assert.equal(posted, 1)
+})
+
+test('metric selection reloads the authorized configuration and rejects a withdrawn output', async t => {
+  let published = true
+  setSceneTestRequestHandler(async (method, url) => {
+    assert.equal(method, 'get')
+    if (url === '/metric/configs/c') return { result: { id: 'c', state: 'enabled', name: 'Config' } }
+    assert.equal(url, '/metric/configs/c/template')
+    return { result: { outputs: [{ metricId: 'result', label: 'Result', publish: published, valueType: 'boolean' }] } }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const selection = { configId: 'c', outputId: 'result', name: 'old', label: 'old', type: 'number' as const }
+  assert.equal((await currentMetric(selection))?.type, 'boolean')
+  published = false
+  assert.equal(await currentMetric(selection), undefined)
+})
+
+test('record distinguishes denied access, absent management and an expired record', async t => {
+  let status = 403, management = false
+  setSceneTestRequestHandler(async (_, url) => url === '/scene/action/supports'
+    ? { result: [{ provider: 'thing-process', executionManagement: management }] } : { status })
+  t.after(() => setSceneTestRequestHandler())
+  const model = useSceneProcessProgress('run')
+  await model.refresh()
+  assert.equal(model.problem.value, 'progressForbidden')
+  status = 404
+  await model.refresh()
+  assert.equal(model.problem.value, 'managementDisabled')
+  management = true
+  await model.refresh()
+  assert.equal(model.problem.value, 'progressUnavailable')
 })
