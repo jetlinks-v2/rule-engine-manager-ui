@@ -271,7 +271,8 @@ import { useProductMetadata } from './useProductMetadata'
 import { quickTimerValidation } from './quickTimerValidation'
 import { useSceneDraftChanges, useSceneLeaveGuard } from './useSceneLeaveGuard'
 import SceneActionSummary from './components/SceneActionSummary.vue'
-import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { computed, nextTick, provide, reactive, ref, watch } from 'vue'
+import { once } from 'lodash-es'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Modal } from 'ant-design-vue'
@@ -482,7 +483,14 @@ const availableTriggerOptions = computed(() => {
 const isActionSupported = (provider: string) => supportedActions.value.includes(provider)
 const actionIcon = (type: string) => type === 'delay' ? 'ClockCircleOutlined' : 'ControlOutlined'
 async function loadSceneProviders() { const [triggers, actions] = await Promise.all([querySceneSupportedTriggers(), querySceneSupportedActions()]); triggerProviders.value = normalizeResult(triggers).data; supportedTriggers.value = triggerProviders.value.map(item => item.provider); supportedActions.value = normalizeResult(actions).data.map((item: SceneProviderInfo) => item.provider) }
-async function loadThingModelUnits() { const response: any = await queryProtocolUnits(); const units = Array.isArray(response) ? response : response?.result; if (Array.isArray(units)) setThingModelUnitNames(units) }
+
+// 同一场景的触发器、条件和动作在首次选中设备时共用一次单位查询。
+provide('load-scene-units', once(async () => {
+  const response = await queryProtocolUnits().catch(() => undefined)
+  const units = response?.result ?? response
+  if (Array.isArray(units)) setThingModelUnitNames(units)
+}))
+
 async function loadMetadata(open: boolean) { if (open) await reloadMetadata() }
 function addMultiTrigger() { beginMultiTrigger(); if (addingMultiTrigger.value) triggerPickerVisible.value = true }
 function cancelTriggerPicker() { resetMultiTriggerPicker(); triggerPickerVisible.value = false }
@@ -1028,7 +1036,7 @@ watch(() => [form.propertyId, form.termValue], ([propertyId, termValue]) => { if
 watch(() => form.actions, clearActionValidationIfResolved, { deep: true })
 // Keep persisted weekly or monthly selections while the edit form is being populated.
 async function init() {
-  await Promise.all([loadSceneProviders(), loadThingModelUnits().catch(() => undefined)])
+  await loadSceneProviders()
   const id = String(route.params.id || '')
   if (!id) {
     form.triggerKind = '' as SceneTriggerKind
