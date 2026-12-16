@@ -35,7 +35,14 @@
         <a-alert v-if="referenceError" type="error" show-icon :message="t('inputReferenceFailed')" closable @close="referenceError = false" />
         <a-button v-if="selection && invalid && !disabled" type="link" size="small" @click="revert"><AIcon type="UndoOutlined" />{{ t('revertNode') }}</a-button>
         <TemplateNodeEditor v-if="selection" :key="`${nodeKey(selection)}-${editorVersion}`" :template="view" :node="selection" :disabled="disabled" :published="published" :calculators="calculators" @patch="patch" @invalid="invalid = $event" @messages="setMessages">
-          <template v-if="pickSource && !published && selection.kind === 'input'" #input-reference><a-button type="link" size="small" :disabled="disabled || invalid" :loading="referencing" @click="referenceInput"><AIcon type="CopyOutlined" />{{ t('inputReference') }}</a-button></template>
+          <template v-if="selection.kind === 'input'" #input-reference>
+            <span v-if="view.inputDefinitions[selection.index].defaultSource" class="template-designer__default-source">{{ t('inputDefaultSourceSummary', { name:view.inputDefinitions[selection.index].name || view.inputDefinitions[selection.index].id }) }}</span>
+            <template v-if="!published">
+              <a-button v-if="pickSource" type="link" size="small" :disabled="disabled || invalid" :loading="referencing" @click="referenceInput(false)"><AIcon type="CopyOutlined" />{{ t('inputReference') }}</a-button>
+              <a-button v-if="pickSource" type="link" size="small" :disabled="disabled || invalid" :loading="referencing" @click="referenceInput(true)">{{ t(view.inputDefinitions[selection.index].defaultSource ? 'inputDefaultSourceChange' : 'inputDefaultSourceSet') }}</a-button>
+              <a-button v-if="view.inputDefinitions[selection.index].defaultSource" type="link" size="small" :disabled="disabled || invalid" @click="patch({ defaultSource:undefined })">{{ t('inputDefaultSourceClear') }}</a-button>
+            </template>
+          </template>
         </TemplateNodeEditor>
         <div v-if="pendingReference" class="template-designer__reference-confirm" role="status"><span>{{ t('inputReferenceOverwrite') }}</span><a-button size="small" type="primary" :disabled="disabled || invalid" @click="confirmReference">{{ t('inputReferenceApply') }}</a-button><a-button size="small" @click="pendingReference = undefined">{{ t('cancel') }}</a-button></div>
         <section v-if="selection?.kind === 'input' && pickSource?.sourceOptions?.length" class="template-designer__setting">
@@ -182,20 +189,21 @@ function cancelReference() { referenceVersion++; referencing.value = false; pend
 watch([() => props.template.id,() => props.template.version,selection,editorVersion,() => props.disabled,() => props.published],cancelReference,{flush:'sync'})
 onScopeDispose(cancelReference)
 function confirmReference() { if (pendingReference.value && applyInputReference(pendingReference.value,true) === 'applied') pendingReference.value = undefined }
-/** 在当前输入侧栏参考声明，不复制对象身份、绑定参数或触发规则。 */
-async function referenceInput() {
+/** 参考类型与默认来源分别应用；默认来源仅接收选择器给出的无实例声明。 */
+async function referenceInput(useDefault=false) {
   if (!props.pickSource || referencing.value || props.disabled || props.published || invalid.value || selection.value?.kind !== 'input') return
   const version = ++referenceVersion
   referencing.value = true; referenceError.value = false; pendingReference.value = undefined
   try {
     const context = props.sourceContext || { ownerType:'device',ownerId:'',targetType:'device' }
     const input = view.value.inputDefinitions[selection.value.index]
-    const result = await props.pickSource({ context,input,purpose:'declaration',inline:!!props.pickSource.editor,session:`${sourceSession}:${props.template.id}:${props.template.version}` })
+    const result = await props.pickSource({ context,input,...(useDefault && input.defaultSource ? {initialSource:input.defaultSource} : {}),purpose:'declaration',inline:!!props.pickSource.editor,session:`${sourceSession}:${props.template.id}:${props.template.version}` })
     if (!result || version !== referenceVersion) return
     const declaration = result.declaration || (await props.pickSource.describe?.(context,{ input:result.mapping }))?.input
     if (!declaration?.valueType || 'error' in declaration && declaration.error) throw new Error('Missing source schema')
     if (version !== referenceVersion) return
-    const reference = {id:result.declaration?.id || result.mapping.id,name:result.declaration?.name || result.label,valueType:declaration.valueType,unit:declaration.unit}
+    if (useDefault && !result.declaration?.defaultSource) throw new Error('Missing default source declaration')
+    const reference = {id:result.declaration?.id || result.mapping.id,name:result.declaration?.name || result.label,valueType:declaration.valueType,unit:declaration.unit,semantics:declaration.semantics,...(useDefault ? {defaultSource:result.declaration!.defaultSource} : {})}
     if (applyInputReference(reference) === 'confirm') pendingReference.value = reference
   } catch { if (version === referenceVersion) referenceError.value = true }
   finally { if (version === referenceVersion) referencing.value = false }
@@ -216,6 +224,7 @@ function setCategory(value: string) { if (!props.categoriesLoading && !props.cat
 .template-designer__toggle { margin-left:auto }
 .template-designer__panel-content { min-height:0; overflow:auto; padding:12px 16px; overflow-wrap:anywhere }
 .template-designer__navigation { display:flex; flex:none; align-items:center; gap:4px; height:28px; color:var(--ink-3); font-size:12px }
+.template-designer__default-source { color:var(--ink-2); font-size:12px; overflow-wrap:anywhere }
 .template-designer__reference-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 16px; padding:8px; background:var(--bg-sunken,#f7f8fa); border-radius:var(--r-2,4px); font-size:12px }
 .template-designer__reference-confirm > span { flex-basis:100%; color:var(--ink-2) }
 .template-designer__setting { padding-bottom:16px; margin:0 0 16px; border-bottom:1px solid var(--line) }
