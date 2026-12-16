@@ -2026,6 +2026,8 @@
   "IotSceneLinkage.triggerType.multi": "多条件触发",
   "IotSceneLinkage.triggerType.collector": "采集器触发",
   "IotSceneLinkage.triggerTypeDesc.collector": "适用于采集器点位满足触发条件时执行动作。",
+  "IotSceneLinkage.triggerType.metric": "指标变化",
+  "IotSceneLinkage.triggerTypeDesc.metric": "指标值更新时触发场景",
   "IotSceneLinkage.triggerCategory.device": "物联设备触发",
   "IotSceneLinkage.triggerCategoryDesc.device": "设备数据达到条件或状态变化时",
   "IotSceneLinkage.triggerCategory.timer": "定时触发",

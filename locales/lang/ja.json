@@ -1861,6 +1861,8 @@
   "IotSceneLinkage.triggerType.manual": "手動トリガー",
   "IotSceneLinkage.triggerType.collector": "コレクタートリガー",
   "IotSceneLinkage.triggerTypeDesc.collector": "コレクターのポイントが条件を満たしたときに実行します。",
+  "IotSceneLinkage.triggerType.metric": "指標の変化",
+  "IotSceneLinkage.triggerTypeDesc.metric": "指標値が更新されたときにシーンを実行します。",
   "IotSceneLinkage.node.collectorRead": "{channel}の{collector}から{point}を読み取る",
   "IotSceneLinkage.node.collectorWrite": "{channel}の{collector}の{point}に{value}を書き込む",
   "IotSceneLinkage.node.collectorSubscribe": "{channel}の{collector}の{point}を購読する",

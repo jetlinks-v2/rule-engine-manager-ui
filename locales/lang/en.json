@@ -2025,6 +2025,8 @@
   "IotSceneLinkage.triggerType.multi": "Multi-condition trigger",
   "IotSceneLinkage.triggerType.collector": "Collector trigger",
   "IotSceneLinkage.triggerTypeDesc.collector": "Run when a collector point satisfies the trigger condition.",
+  "IotSceneLinkage.triggerType.metric": "Metric change",
+  "IotSceneLinkage.triggerTypeDesc.metric": "Run the scene when the metric value is updated.",
   "IotSceneLinkage.triggerCategory.device": "IoT device trigger",
   "IotSceneLinkage.triggerCategoryDesc.device": "When device data meets a condition or its status changes.",
   "IotSceneLinkage.triggerCategory.timer": "Scheduled trigger",
