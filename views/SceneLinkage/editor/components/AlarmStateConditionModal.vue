@@ -10,6 +10,7 @@
     <template #title>{{ title }}</template>
     <div class="alarm-condition-modal">
       <aside class="alarm-condition-modal__rules">
+        <slot name="source" />
         <div class="alarm-condition-modal__rules-title">
           <strong>{{ listTitle }}</strong>
           <span>{{ $t('IotSceneLinkage.alarmCondition.ruleCount', { count: filteredRules.length }) }}</span>

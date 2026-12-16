@@ -9,3 +9,10 @@ export const SCENE_TRIGGER_CATEGORIES = {
 } as const
 
 export const SCENE_TRIGGER_CATEGORY_ORDER: string[] = Object.keys(SCENE_TRIGGER_CATEGORIES)
+
+/** 两类告警共用 alarm，需要同时具备相应来源。视觉告警目标和 ai-event 由同一后端配置注册。 */
+export function isTriggerCategorySupported(category: string, providers: readonly string[]): boolean {
+  if (category === 'iot-alarm') return providers.includes('alarm') && providers.includes('device')
+  if (category === 'visual-alarm') return providers.includes('alarm') && providers.includes('ai-event')
+  return providers.includes(category)
+}

@@ -11,6 +11,7 @@
 			:show-mode-switch="showEditorModeSwitch"
 			:supported-triggers="supportedTriggers"
 			:trigger-providers="triggerProviders"
+			:action-providers="actionProviders"
 			:locked-trigger-providers="lockedTriggerProviders"
 			:locked-trigger-root="lockedTriggerRoot"
 			:saving="saving"
@@ -254,7 +255,14 @@
 				</template>
 			</div>
 		</a-modal>
-		<ConditionPickerModal :open="conditionVisible" @cancel="conditionVisible = false" @select="addCondition" @select-alarm-source="addAlarmCondition"/>
+		<ConditionPickerModal
+			:open="conditionVisible"
+			:supported-triggers="supportedTriggers"
+			:supported-actions="supportedActions"
+			@cancel="conditionVisible = false"
+			@select="addCondition"
+			@select-alarm-source="addAlarmCondition"
+		/>
 		<a-modal :open="delayEditorVisible" :title="$t('IotSceneLinkage.action.delay')" :width="480" :mask-closable="false" @cancel="cancelDelayEditor" @ok="saveDelayEditor">
       <a-form layout="vertical"><DelayDurationField v-model:time="delayDraft.time" v-model:unit="delayDraft.unit" :submitted="delaySubmitted" /></a-form>
       <SceneConfigPreview><SceneActionSummary :action="{ executor: 'delay', delay: delayDraft }" /></SceneConfigPreview>
@@ -286,7 +294,7 @@ import { createClearedDetailedDraft, mergeDetailedDraft, mergeQuickDraft, resolv
 import { changeSceneNotifyMethod, isSceneNotifyConfigured, requiresSceneNotifyRecipients } from '../../../utils/sceneNotify'
 import IotAlarmTargetSelect, { type IotAlarmTargetSelectOption, type IotAlarmTargetSelectQuery } from './alarm/IotAlarmTargetSelect.vue'
 import { getSceneCompatibility } from '../sceneCompatibility'
-import { SCENE_TRIGGER_CATEGORIES } from './triggerPickerOptions'
+import { isTriggerCategorySupported, SCENE_TRIGGER_CATEGORIES } from './triggerPickerOptions'
 import { hasUnsupportedLegacyAction, hasUnsupportedLegacyAlarmAction } from '../sceneRule'
 import ActionPickerModal from './components/ActionPickerModal.vue'
 import ConditionPickerModal from './components/ConditionPickerModal.vue'
@@ -320,7 +328,12 @@ const savePermission = computed(() => `${sceneRoutePermissionKey.value}:${route.
 // SaaS 只提供标准化的快速配置；详细规则仅在私有化部署中开放。
 const showEditorModeSwitch = isPrivateDeployment()
 // 新编辑路由按当前菜单分别使用 SaaS 的 add/update 与私有化菜单的 add/update 动作权限。
-const route = useRoute(); const { t } = useI18n(); const permissionKey = useScenePermission(); const menuStore = useMenuStore(); const sceneRouteKey = computed(() => String(route.name || permissionKey).replace(/\/Editor$/, '')); const form = reactive<SceneLinkageForm>(defaultForm()); const { metadata: productMetadata, loading: metadataLoading, failed: metadataFailed, load: reloadMetadata } = useProductMetadata(() => form.productId); const properties = computed(() => productMetadata.value.properties); const events = computed(() => productMetadata.value.events); const saving = ref(false); const triggerPickerVisible = ref(false); const actionPickerVisible = ref(false); const scopeVisible = ref(false); const conditionVisible = ref(false); const delayEditorVisible = ref(false); const delayEditingIndex = ref<number>(); const delayCreating = ref(false); const delayDraft = reactive<{ time: number | null; unit: 'seconds' | 'minutes' | 'hours' }>({ time: 1, unit: 'seconds' }); const autoOpenActionIndex = ref<number>(); const autoOpenConditionIndex = ref<number>(); const notifyMethods = ref<SceneNotifyMethod[]>([]); const notifyUsers = ref<SceneNotifyUser[]>([]); const notifyMethodsLoading = ref(false); const notifyUsersLoading = ref(false); const supportedTriggers = ref<string[]>([]); const triggerProviders = ref<SceneProviderInfo[]>([]); const supportedActions = ref<string[]>([]); const validation = reactive({ field: '', message: '' });
+const route = useRoute(); const { t } = useI18n(); const permissionKey = useScenePermission(); const menuStore = useMenuStore(); const sceneRouteKey = computed(() => String(route.name || permissionKey).replace(/\/Editor$/, '')); const form = reactive<SceneLinkageForm>(defaultForm()); const { metadata: productMetadata, loading: metadataLoading, failed: metadataFailed, load: reloadMetadata } = useProductMetadata(() => form.productId); const properties = computed(() => productMetadata.value.properties); const events = computed(() => productMetadata.value.events); const saving = ref(false); const triggerPickerVisible = ref(false); const actionPickerVisible = ref(false); const scopeVisible = ref(false); const conditionVisible = ref(false); const delayEditorVisible = ref(false); const delayEditingIndex = ref<number>(); const delayCreating = ref(false); const delayDraft = reactive<{ time: number | null; unit: 'seconds' | 'minutes' | 'hours' }>({ time: 1, unit: 'seconds' }); const autoOpenActionIndex = ref<number>(); const autoOpenConditionIndex = ref<number>(); const notifyMethods = ref<SceneNotifyMethod[]>([]); const notifyUsers = ref<SceneNotifyUser[]>([]); const notifyMethodsLoading = ref(false); const notifyUsersLoading = ref(false);
+const triggerProviders = ref<SceneProviderInfo[]>([])
+const actionProviders = ref<SceneProviderInfo[]>([])
+const supportedTriggers = computed(() => triggerProviders.value.map(item => item.provider))
+const supportedActions = computed(() => actionProviders.value.map(item => item.provider))
+const validation = reactive({ field: '', message: '' })
 // 新建也需等待能力清单初始化，避免用户切到详细模式后被 init 的默认值覆盖。
 const loadingScene = ref(true); const editorMode = ref<SceneEditorMode>('quick'); const originalSnapshot = ref<SceneRuleRecord>({}); const quickProjectionBase = ref<SceneRuleRecord>({}); const canonicalDraft = ref<SceneRuleRecord>({}); const quickResetFromDetailed = ref(false); const legacyAlarmActionReadOnly = ref(false)
 const quickChanges = useSceneDraftChanges(() => form)
@@ -458,7 +471,7 @@ const triggerOptions = computed(() => [
   { value: 'visual-alarm', icon: 'EyeOutlined', provider: 'alarm', category: 'visual-alarm' },
   { value: 'ai-event', icon: 'RadarChartOutlined', provider: 'ai-event', category: 'ai-event' },
   { value: 'manual', icon: 'ThunderboltOutlined', provider: 'manual', category: 'manual' },
-].filter(item => supportedTriggers.value.includes(item.provider)).map(item => {
+].filter(item => isTriggerCategorySupported(item.category, supportedTriggers.value)).map(item => {
   const category = quickTriggerCategories[item.category as keyof typeof quickTriggerCategories]
   const kind = item.value === 'iot-alarm' || item.value === 'visual-alarm' ? 'alarm' : item.value
   return {
@@ -480,9 +493,13 @@ const availableTriggerOptions = computed(() => {
     : triggerOptions.value
   return options
 })
-const isActionSupported = (provider: string) => supportedActions.value.includes(provider)
 const actionIcon = (type: string) => type === 'delay' ? 'ClockCircleOutlined' : 'ControlOutlined'
-async function loadSceneProviders() { const [triggers, actions] = await Promise.all([querySceneSupportedTriggers(), querySceneSupportedActions()]); triggerProviders.value = normalizeResult(triggers).data; supportedTriggers.value = triggerProviders.value.map(item => item.provider); supportedActions.value = normalizeResult(actions).data.map((item: SceneProviderInfo) => item.provider) }
+async function loadSceneProviders() {
+  // 快速和详细配置使用同一次后端查询结果，切换模式不重复加载动作。
+  const [triggers, actions] = await Promise.all([querySceneSupportedTriggers(), querySceneSupportedActions()])
+  triggerProviders.value = normalizeResult<SceneProviderInfo>(triggers).data
+  actionProviders.value = normalizeResult<SceneProviderInfo>(actions).data
+}
 
 // 同一场景的触发器、条件和动作在首次选中设备时共用一次单位查询。
 provide('load-scene-units', once(async () => {
@@ -602,9 +619,9 @@ function applyAlarmSource(target: { alarm: SceneLinkageForm['alarm'] }, sourceKi
   }
 }
 function selectTrigger(value: QuickTriggerPickerKind) {
-  const option = triggerOptions.value.find(item => item.value === value)
-  // 选择器已过滤；此处仍校验，避免组件回调或旧弹窗状态绕过编辑态的触发类型锁。
-  if (lockedTriggerProviders.value.length && (!option || !lockedTriggerProviders.value.includes(option.provider))) return
+  // 旧弹窗回调也必须满足当前后端能力、编辑态锁和组合触发限制。
+  const option = availableTriggerOptions.value.find(item => item.value === value)
+  if (!option || option.disabled) return
   const sourceKind = value === 'visual-alarm' ? 'visual-ai' : value === 'iot-alarm' ? 'iot-device' : undefined
   const kind = (sourceKind ? 'alarm' : value) as SceneTriggerKind
   const isAddingMultiTrigger = addingMultiTrigger.value
