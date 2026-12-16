@@ -4,6 +4,7 @@ import { createConfig, MetricActivationError, saveAndActivate } from './service'
 import { copy, editableParameters, errorText, parameterOverrides, templateKey } from './service'
 import { useMetricPresentation } from './extensions/useMetricPresentation'
 import { normalizePresentation } from './extensions/presentationSettings'
+import { metricInputHint } from './builtinReading'
 import { sourceScheduleMissing, supportsSnapshotSource } from './sourcePolicy'
 import { metricSourceHasInputConstraint } from './sourceSchema'
 import type { MetricApi, MetricConfig, MetricContext, MetricSourceDescription, MetricSourcePicker, MetricTemplateCategory, MetricTemplateEntity, MetricTemplateInput } from './types'
@@ -141,7 +142,7 @@ export function useMetricEditor(
       const selectableInput = !metricSourceHasInputConstraint(input) && !source?.error && source?.valueType?.type ? {...input,valueType:source.valueType} : input
       const selection = await picker.value({ context: { ...context.value, scope: draft.value.scope,
         targetType: draft.value.targetType, targetId: draft.value.targetId }, configId:draft.value.id, input:selectableInput, mapping: draft.value.inputMappings[input.id],
-        hint:selectedTemplate.value?.options?.inputHints?.[input.id], scheduled:!!selectedTemplate.value && supportsSnapshotSource(selectedTemplate.value, input), inline:inline && !!picker.value.editor })
+        hint:metricInputHint(selectedTemplate.value, input), scheduled:!!selectedTemplate.value && supportsSnapshotSource(selectedTemplate.value, input), inline:inline && !!picker.value.editor })
       if (context.value.editable && selection && choice === choiceVersion && token === generation && version === templateKey({ id: draft.value.templateId, version: draft.value.templateVersion })) {
         draft.value.inputMappings[input.id] = copy(selection.mapping)
         if (sourceKeys[input.id] !== sourceKey(input.id)) delete sourceDescriptions.value[input.id]

@@ -231,7 +231,7 @@ test('持续区间过期后不假装精确结束，使用截至有效期的下�
 
 test('状态外观直接使用平台color/font/image字符串，保持原类型映射和稳定回退', () => {
   const labels=[{ value:1,name:'运行',icon:'color:#22c55e' },{ value:'1',name:'维护',icon:'font:ToolOutlined' },{ value:true,name:'在线',icon:'img:/files/online.png' }]
-  assert.deepEqual(stateAppearance(1,labels),{ icon:'color:#22c55e',color:'#22c55e' })
+  assert.deepEqual(stateAppearance(1,labels),{ icon:'color:#22c55e',explicitColor:'#22c55e',color:'#22c55e' })
   assert.equal(stateAppearance('1',labels).icon,'font:ToolOutlined')
   assert.equal(stateAppearance('1',labels).color,stateAppearance('1').color)
   assert.equal(stateAppearance(true,labels).icon,'img:/files/online.png')

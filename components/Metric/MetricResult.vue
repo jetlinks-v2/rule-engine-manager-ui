@@ -6,8 +6,8 @@
     <a-alert v-if="inaccessible" type="warning" show-icon :message="t('noAccess')" />
     <div v-else>
       <div class="metric-result__summary">
-        <MetricStateDuration v-if="intervals" detail :labels="labels" :value="processValue" :disabled="configuration?.state === 'disabled'" :live="!pinned && configuration?.state === 'enabled'"><template #label><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" @change="emit('selectOutput',$event)" /></template></MetricStateDuration>
-        <template v-else><div class="metric-result__reading"><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" @change="emit('selectOutput',$event)" /><MetricValueView v-if="processValue || configuration?.state === 'disabled' || runtime?.state === 'loaded'" summary :hide-feedback="sourceFeedback && configuration?.state !== 'disabled'" :hide-quality="processValue?.quality?.valid === true" :value="processValue" :result-facts="metricResultFacts(template, latest?.outputs)" :template="template" :output="output" :unit="output?.unit" :disabled="configuration?.state === 'disabled'" :settings="settings" :labels="labels" /><strong v-else>—</strong></div><small v-if="summaryTime" class="metric-result__stamp" :title="t('updatedAtHint')">{{ t('updatedAt') }} <time>{{ time(summaryTime) }}</time></small></template>
+        <MetricStateDuration v-if="intervals" detail :labels="labels" :value="processValue" :disabled="configuration?.state === 'disabled'" :live="!pinned && configuration?.state === 'enabled'"><template #label><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" :hint="reading.hint" @change="emit('selectOutput',$event)" /></template></MetricStateDuration>
+        <template v-else><div class="metric-result__reading"><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" :hint="reading.hint" @change="emit('selectOutput',$event)" /><MetricValueView v-if="processValue || configuration?.state === 'disabled' || runtime?.state === 'loaded'" summary :hide-feedback="sourceFeedback && configuration?.state !== 'disabled'" :hide-quality="processValue?.quality?.valid === true" :value="processValue" :card-detail="reading.detail" :card-detail-color="reading.detailColor" :card-detail-hint="reading.detailHint" :result-facts="metricResultFacts(template, latest?.outputs)" :template="template" :output="output" :unit="output?.unit" :disabled="configuration?.state === 'disabled'" :settings="settings" :labels="labels" /><strong v-else>—</strong></div><small v-if="summaryTime" class="metric-result__stamp" :title="t('updatedAtHint')">{{ t('updatedAt') }} <time>{{ time(summaryTime) }}</time></small></template>
       </div>
       <p v-if="historyStopped" class="metric-result__storage"><AIcon type="HistoryOutlined" />{{ t('storageStopped') }}</p>
       <a-alert v-if="missing || extensionFailed" type="warning" show-icon :message="t(missing ? 'presentationMissing' : 'presentationFailed')" />
@@ -53,7 +53,7 @@ import MetricTrend from './MetricTrend.vue'
 import MetricStatisticSummary from './MetricStatisticSummary.vue'
 import MetricStateDuration from './MetricStateDuration.vue'
 import MetricStateHistory from './MetricStateHistory.vue'
-import { stateLabels } from './stateIntervals'
+import { metricRuleStateLabels } from './valueSemantics'
 import { metricOutputPresentation } from './outputPresentation'
 import MetricTimeRange from './MetricTimeRange.vue'
 import MetricLineage from './MetricLineage.vue'
@@ -64,7 +64,7 @@ import { useMetricResult } from './useMetricResult'
 import { useMetricExecution } from './useMetricExecution'
 import { useMetricSourceTemplate } from './useMetricSourceTemplate'
 import { metricMessages } from './messages'
-import { metricResultFacts } from './resultSummary'
+import { metricCardReading, metricResultFacts } from './resultSummary'
 import { metricOutputWithStorage, metricStorageMode } from './outputStorage'
 import { metricInputDiagnostics } from './sourceDiagnostics'
 import { resultTime, metricSampleInterval, metricState } from './presentation'
@@ -77,7 +77,8 @@ import type { MetricContext, MetricLatest, MetricReference, MetricTemplate, Metr
 const props = defineProps<{ reference: MetricReference; latest?: MetricLatest; output?: MetricTemplateOutput; context?: MetricContext; template?: MetricTemplate }>()
 const emit = defineEmits<{ (event: 'selectOutput', id: string): void; (event:'editSource',inputId:string):void }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
-const labels = computed(() => props.output ? stateLabels(props.template, props.output.metricId) : [])
+const labels = computed(() => props.output ? metricRuleStateLabels(props.template, props.output.metricId) : [])
+const reading = computed(() => metricCardReading(props.output, processValue.value, metricResultFacts(props.template, props.latest?.outputs), props.template, props.latest?.outputs, String(locale.value)))
 const presentation = computed(() => metricOutputPresentation(props.output,{template:props.template}))
 const intervals = computed(() => presentation.value.history === 'interval')
 const { current, runtime, configuration, inaccessible, values, loading, error, range, customRange, refresh:refreshRaw, bounds, limited } = useMetricResult(toRef(props, 'reference'), undefined, toRef(props, 'latest'), inject(metricHistoryKey, undefined), intervals, toRef(props,'output'))

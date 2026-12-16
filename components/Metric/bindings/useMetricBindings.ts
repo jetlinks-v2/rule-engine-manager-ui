@@ -7,7 +7,7 @@ import type {MetricApi,MetricContext,MetricObjectBinding,MetricObjectBindingPage
 /** 对象切换使旧请求失效；关联只负责原宿主上的添加、移除和重新授权读取。 */
 export function useMetricBindings(context:Ref<MetricContext>,picker:Ref<MetricSourcePicker | undefined>,api:MetricApi=metricApi) {
   const page=useDiagnosticQuery<MetricObjectBindingPage>()
-  const busy=ref(false),mutationError=ref('')
+  const busy=ref(false),mutationError=ref(''),readError=ref('')
   const includeDescendants=ref(true)
   const pendingAdd=shallowRef<MetricObjectBinding>()
   let loadedPages=1,writeGeneration=0,readGeneration=0,timer:ReturnType<typeof setTimeout> | undefined,disposed=false
@@ -26,8 +26,9 @@ export function useMetricBindings(context:Ref<MetricContext>,picker:Ref<MetricSo
         if(!next || key.value!==current || token!==readGeneration)break
       }
       return {items,nextCursor:next}
-    },!!owner.ownerId,{retainData:true})
+    },!!owner.ownerId,{retainData:true,errorState:cause=>({status:'error',message:errorText(cause)})})
     if(current!==key.value || token!==readGeneration || disposed)return
+    readError.value=page.state.value.status==='error' ? page.state.value.message || '' : ''
     if(page.state.value.status==='error')page.clear({...page.state.value})
     if(cursor && page.state.value.status==='ready')loadedPages++
     // 与原结果面板同频重新授权；显式加载的页数有界保留，不因后台刷新丢掉后续页。
@@ -67,8 +68,8 @@ export function useMetricBindings(context:Ref<MetricContext>,picker:Ref<MetricSo
     const owner={...context.value}
     return mutate(()=>api.unbindObjectMetric!(owner.ownerType,owner.ownerId,id))
   }
-  watch(key,()=>{picker.value?.cancel?.();page.clear();loadedPages=1;writeGeneration++;busy.value=false;cancelAdd();void refresh()},{immediate:true})
+  watch(key,()=>{picker.value?.cancel?.();page.clear();readError.value='';loadedPages=1;writeGeneration++;busy.value=false;cancelAdd();void refresh()},{immediate:true})
   watch(includeDescendants,()=>{loadedPages=1;page.clear();void refresh()})
   onScopeDispose(()=>{disposed=true;clearTimeout(timer);picker.value?.cancel?.()})
-  return {page,busy,mutationError,pendingAdd,retryAdd,cancelAdd,types,includeDescendants,refresh,add,remove}
+  return {page,busy,readError,mutationError,pendingAdd,retryAdd,cancelAdd,types,includeDescendants,refresh,add,remove}
 }

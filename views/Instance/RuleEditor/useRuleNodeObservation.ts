@@ -2,10 +2,10 @@ import { onActivated, onDeactivated, onScopeDispose, watch, type Ref } from 'vue
 import { useI18n } from 'vue-i18n'
 import type { Subscription } from 'rxjs'
 import { observeRuleNodes } from '../../../api/nodeObservation'
+import { createUuid } from '../../../utils/uuid'
 import { nodeObservationLabels } from './nodeObservationMessages'
 import { hasCommandService } from '@jetlinks-web-core/api/commandSupports'
 import { useValueUnits } from '@jetlinks-web-core/hooks/useValueUnit'
-import { createMetricUuid } from '../../../components/Metric/metricId'
 import type { NodeMetricSnapshot, NodeRuntimeFrame } from '../../../api/nodeObservation'
 
 const CHANNEL = 'jetlinks-rule-node-observation'
@@ -62,7 +62,7 @@ export function useRuleNodeObservation(options: { ruleId: Ref<string>; open: Ref
   }
   const connect = () => {
     stop()
-    connectionId = createMetricUuid()
+    connectionId = createUuid()
     if (visible()) post('connect', { labels: nodeObservationLabels(locale.value), locale: locale.value })
     else post('state', 'inactive')
   }

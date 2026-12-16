@@ -1,11 +1,18 @@
 <template>
   <a-alert v-if="sourceError" type="error" show-icon :message="t('sourcePickerUnavailable')" :description="sourceError" />
-  <MetricScopePanel ref="panel" fill :context="panelContext" :pick-source="binding?.pickSource" :initial-reference="initialReference" :initial-template="initialTemplate" @apply-started="emit('applyStarted')" :detail-link-label="detailLinkLabel" @open-object="emit('openObject',$event)" @open-detail-link="(reference:MetricAlarmReference) => emit('openDetailLink', reference)"><template v-if="$slots['object-heading']" #object-heading><slot name="object-heading" /></template><template #object-actions><slot name="object-actions" /></template><template #batch-actions><a-button @click="batchOpen = true"><AIcon type="AppstoreAddOutlined" />{{ t('batchConfigure') }}</a-button></template><template #card-actions="{configuration}"><a-menu-item key="configuration-source" @click="configurationDetail?.inspect(configuration,panelContext)"><AIcon type="BranchesOutlined" />{{ t('configurationSource') }}</a-menu-item></template></MetricScopePanel>
+  <MetricScopePanel ref="panel" fill :context="panelContext" :pick-source="binding?.pickSource" :initial-reference="initialReference" :initial-template="initialTemplate" @apply-started="emit('applyStarted')" :detail-link-label="detailLinkLabel" @open-object="emit('openObject',$event)" @open-detail-link="(reference:MetricAlarmReference) => emit('openDetailLink', reference)"><template v-if="$slots['object-heading']" #object-heading><slot name="object-heading" /></template><template #object-actions><slot name="object-actions" /></template><template #batch-actions><a-button @click="batchOpen = true"><AIcon type="AppstoreAddOutlined" />{{ t('batchConfigure') }}</a-button></template><template v-if="provider.configurationAction && configurationActionPanel" #configuration-action="{ configuration }">
+      <a-menu-item v-if="provider.configurationAction.supports(configuration, context.ownerId)" key="business-config-action" @click="configurationActionPanel.open(configuration)">
+        <template #icon><AIcon :type="provider.configurationAction.icon" /></template>
+        {{ labelOf(provider.configurationAction.label) }}
+      </a-menu-item>
+    </template><template #card-actions="{configuration}"><a-menu-item key="configuration-source" @click="configurationDetail?.inspect(configuration,panelContext)"><template #icon><AIcon type="BranchesOutlined" /></template>{{ t('configurationSource') }}</a-menu-item></template></MetricScopePanel>
   <MetricObjectConfiguration ref="configurationDetail" :type-label="typeLabel" @changed="panel?.refresh()" />
   <JlDrawerShell :open="batchOpen" :title="t('batchConfigure')" fullscreen hide-head @update:open="!$event && dismissBatch()">
     <MetricBatchWorkspace v-if="batchOpen" ref="batch" :context="panelContext" :provider="provider" @close="batchOpen = false" @changed="panel?.refresh()" />
   </JlDrawerShell>
   <component :is="binding.host" v-if="binding?.host" />
+  <component v-if="provider.configurationAction" :is="provider.configurationAction.panel" :key="context.ownerId"
+             ref="configurationActionPanel" :owner-id="context.ownerId" :owner-label="context.label" />
 </template>
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, toRef } from 'vue'
@@ -17,7 +24,9 @@ const MetricBatchWorkspace = defineAsyncComponent(()=>import('../batch/MetricBat
 import { errorText } from '../service'
 import { useMetricSourceAdapter } from '../source-picker/useMetricSourceAdapter'
 import { metricMessages } from '../messages'
-import type { MetricAlarmReference, MetricTemplateReference, MetricContext, MetricDimensionProvider, MetricReference, MetricSourcePickerBinding,MetricWorkspaceSelection } from '../types'
+import type { MetricConfig, MetricLabel, MetricAlarmReference, MetricTemplateReference, MetricContext, MetricDimensionProvider, MetricReference, MetricSourcePickerBinding,MetricWorkspaceSelection } from '../types'
+const configurationActionPanel = ref<{ open: (configuration: MetricConfig) => void }>()
+const labelOf = (label: MetricLabel) => typeof label === 'function' ? label() : label
 const props = defineProps<{ provider: MetricDimensionProvider; context: MetricContext; initialReference?: MetricReference; initialTemplate?:MetricTemplateReference; detailLinkLabel?: string }>()
 const emit = defineEmits<{ (event:'applyStarted'):void; (event: 'openDetailLink', reference: MetricAlarmReference): void;(event:'openObject',value:MetricWorkspaceSelection):void }>()
 const { t } = useI18n({ useScope: 'local', messages: metricMessages })

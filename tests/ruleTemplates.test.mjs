@@ -258,14 +258,29 @@ test('full deployment offers all templates, partial deployments require the actu
   mounted.close()
 })
 
-test('plain HTTP templates retain independent UUID v4 node and revision IDs', t => {
-  const httpCrypto = { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) }
-  t.mock.getter(globalThis, 'crypto', () => httpCrypto)
-  const flow = api.buildTemplateFlow('parallel-response', api.defaultTemplateParameters(), translator('en'), 'en')
-  const { rev, flows } = JSON.parse(flow.payload.modelMeta)
-  const ids = [rev, ...flows.map(node => node.id)]
-  assert.equal(new Set(ids).size, ids.length)
-  for (const id of ids) assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+test('blank and populated rules submit UUID v4 revisions and node IDs over HTTP without randomUUID',async context=>{
+  const getRandomValues=crypto.getRandomValues.bind(crypto)
+  context.mock.getter(globalThis,'crypto',()=>({getRandomValues}))
+  const writes=[]
+  globalThis.__templateRequest=async(method,url,body)=>{
+    if (method === 'GET') return url === '/command-supports/services' ? deviceDirectory(true) : nodeDirectory()
+    writes.push(JSON.parse(body.modelMeta))
+    return {result:{id:'created-rule'}}
+  }
+  const mounted=mount(()=>api.useRuleTemplateCreation(translator('zh'),()=> 'zh'))
+  context.after(()=>mounted.close())
+  await mounted.state.load()
+  for(const id of ['blank','transform-response']){
+    const result=await mounted.state.create(id,api.defaultTemplateParameters())
+    assert.equal(mounted.state.error.value,'')
+    assert.equal(result.rule.id,'created-rule')
+  }
+  assert.equal(writes.length,2)
+  assert.deepEqual(writes[0].flows,[])
+  assert.ok(writes[1].flows.length>0)
+  const ids=writes.flatMap(({rev,flows})=>[rev,...flows.map(node=>node.id)])
+  assert.equal(new Set(ids).size,ids.length)
+  for(const id of ids)assert.match(id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
 })
 
 test('submission is single-flight, posts a complete model once, and keeps input available after failure',async()=>{

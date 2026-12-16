@@ -1,6 +1,6 @@
 <template>
   <section class="metric-bindings">
-    <a-alert v-if="error" type="error" show-icon :message="t(state.pendingAdd.value ? 'addFailed' : 'failed')" :description="error"><template #action><template v-if="state.pendingAdd.value"><a-button :loading="state.busy.value" @click="state.retryAdd">{{ t('retryAdd') }}</a-button><a-button :disabled="state.busy.value" @click="state.cancelAdd">{{ t('cancel') }}</a-button></template><a-button v-else @click="refresh">{{ t('retry') }}</a-button></template></a-alert>
+    <a-alert v-if="state.mutationError.value" type="error" show-icon :message="t(state.pendingAdd.value ? 'addFailed' : 'failed')" :description="state.mutationError.value"><template v-if="state.pendingAdd.value" #action><a-button :loading="state.busy.value" @click="state.retryAdd">{{ t('retryAdd') }}</a-button><a-button :disabled="state.busy.value" @click="state.cancelAdd">{{ t('cancel') }}</a-button></template></a-alert>
     <a-skeleton v-if="state.page.state.value.status==='loading' && !state.page.data.value || results.query.state.value.status==='loading' && !results.query.data.value" active :paragraph="{rows:3}" />
     <div v-else class="metric-bindings__grid"><MetricBindingCard v-for="card in visibleCards" :key="card.key" :ref="element=>observe(card,element)" :card="card" :context="context" :history="trends.entries.value[bindingHistoryKey(card.links[0])]" :busy="state.busy.value" :managing="managing" @inspect="selected=$event" @remove="state.remove" @manage-location="$emit('manageLocation',$event)" /></div>
     <a-empty v-if="search?.keyword.trim() && !search.loading && !search.hasResults && !visibleCards.length && !error && state.page.state.value.status!=='loading' && results.query.state.value.status!=='loading'" :description="t('noMatchingMetrics')" />
@@ -28,13 +28,12 @@ const results=useMetricBindingResults(computed(()=>props.state.page.data.value?.
 // 重复关联由原卡片的关联来源菜单维护，结果始终只呈现一次。
 const visibleCards=computed(()=>{const excluded=new Set(props.exclude?.map(ref=>JSON.stringify([ref.configId,ref.outputId,ref.targetType,ref.targetId])));return results.cards.value.filter(card=>!excluded.has(card.key) && matchesMetricSearch(props.search?.keyword,card.title,card.template?.name,card.output?.label))})
 const {selected,selectedCard,selectedLatest,trends,observe}=useMetricResultView(visibleCards,results.receiveResult,locale)
-const error=computed(()=>props.state.mutationError.value || (props.state.page.state.value.status==='error' ? props.state.page.state.value.message : ''))
+const error=computed(()=>props.state.mutationError.value || props.state.readError.value)
 function refresh(){void props.state.refresh()}
 watch(()=>[props.context.ownerType,props.context.ownerId],()=>{selected.value=undefined})
 defineExpose({refresh})
 </script>
 <style scoped>
-.metric-bindings{display:grid;gap:12px;min-width:0}
-.metric-bindings__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-@container metric-panel (max-width:580px){.metric-bindings__grid{grid-template-columns:minmax(0,1fr)}}
+.metric-bindings{display:grid;gap:var(--space-3,12px);min-width:0}
+.metric-bindings__grid{display:grid;grid-template-columns:var(--metric-card-columns,repeat(2,minmax(0,1fr)));gap:var(--space-3,12px)}
 </style>

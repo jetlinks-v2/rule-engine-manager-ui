@@ -10,7 +10,7 @@ export const metricMessages = {
     historyIntervalRecordingHint:'距上次记录达到指定间隔时，记录新收到的结果。',
     configPublishEvent:'发布结果事件',
     historyLatestOnlyHint:'不记录新历史，已有记录仍可查看。',
-    configCheckParameters:'检查计算参数',configNoSourcesRequired:'此模板无需选择数据来源',returnToConfiguration:'返回配置',saveChanges:'保存修改',saveWithoutEnabling:'仅保存，不启用',
+    configCheckParameters:'查看计算参数',configNoSourcesRequired:'此模板无需选择数据来源',returnToConfiguration:'返回配置',saveChanges:'保存修改',saveWithoutEnabling:'仅保存，不启用',
     searchMetrics:'搜索指标名称',singleConfigurationHint:'仅为 {name} 配置指标，其他对象不受影响。',
     loadingMore:'正在加载更多指标…',allLoaded:'已显示全部指标',
     configurationSource:'配置来源',
@@ -82,6 +82,7 @@ export const metricMessages = {
     appliesTo:'适用范围', sharedConfiguration:'统一配置，各自计算', singleTarget:'仅当前对象', singleTargetHint:'将多个来源合并为一组结果', currentMember:'当前对象', inherited:'继承指标', scopeApplies:'适用于该范围的每个成员', scopeManaged:'由来源对象统一维护', realtime:'更新方式', refreshSeconds:'每 {seconds} 秒刷新', realtimeFull:'每次结果变化',
     summaryOutputs:'卡片摘要', summaryOutputsHint:'最多两项，其余在详情查看', allOutputs:'全部结果', readAt:'截至', readAtHint:'当前状态时长的截止时间。', updatedAtHint:'本次结果对应的计算时间，与页面刷新时间不同。', sourceTimeHint:'本次结果所用数据的时间。', viewTrend:'查看趋势', viewRecords:'查看记录', trendSampleRangeHint:'图中展示已返回的明细记录；达到读取预算时，不包含更早记录。', intervalRecords:'状态记录', intervalTimelineHint:'颜色表示不同状态，斜纹表示未确认时段；悬停查看区间，点击卡片查看完整记录',
     intervalCurrent:'本次持续', intervalPreviousState:'上次{state}', intervalAtLeast:'至少', intervalStarted:'开始', intervalObserved:'从 {time} 开始记录', intervalObservedHint:'这是开始记录此状态的时间，实际开始时间可能更早。', intervalEnded:'结束', intervalInterrupted:'观测中断', intervalOngoing:'仍在持续',
+    intervalCardElapsed:'已持续 {duration}', intervalCardObserved:'已观测 {duration}', intervalCardObservedHint:'从 {time} 开始记录，实际开始时间可能更早。', intervalCardUnconfirmed:'状态暂无法确认', intervalCardWaiting:'等待观测',
     intervalState_active:'计时中', intervalState_inactive:'已结束', intervalState_unknown:'状态未知', intervalState_waiting:'等待状态',
     intervalUnknownHint:'无法确认当前状态，已停止推算', intervalWaitingHint:'等待状态区间数据', intervalHistory:'历史时长', intervalHistoryHint:'每次持续一条记录，保留完整起止时间', intervalNoHistory:'此范围暂无持续记录', intervalSummaryHint:'本次与上次保持完整；时间范围仅筛选历史区间', intervalTrackSentence:'记录各状态的持续时间', stateCode:'状态值', stateName:'状态名称', addState:'添加状态名称', removeState:'移除状态名称 {name}', stateTrackingHint:'状态名称用于展示；未命名的值仍记录区间。未知不当作停机。持续时长单位为秒，可由下游计算引用。',
     intervalDays:'{count}天', intervalHours:'{count}小时', intervalMinutes:'{count}分', intervalSeconds:'{count}秒', intervalMilliseconds:'{count}毫秒',
@@ -269,8 +270,7 @@ export const metricMessages = {
     releaseConfirm: '发布本次计算更新？已有指标继续使用原计算规则，可在发布后手动更新。', saveBeforeRelease: '请先保存草稿再发布',
     noSourcePicker: '当前页面未提供来源选择', sourceSummary: '已选择的来源', close: '关闭',
     noPermissions: '没有此操作的权限', savedConfiguration: '当前已保存的配置（编辑内容仍保留）',
-    useSaved: '采用已保存配置', replaceEdits: '以当前已保存配置替换本次修改？', saveDisable: '保存并停用',
-    saveDisableHint: '保存并停用将停止新增计算并保留历史。如需继续计算，请选择保存并启用。',
+    useSaved: '采用已保存配置', replaceEdits: '以当前已保存配置替换本次修改？',
     discardEdits: '离开后将放弃未保存的修改，是否继续？', continue: '继续', rangeStart: '开始时间', rangeEnd: '结束时间'
   },
   en: {
@@ -279,7 +279,7 @@ export const metricMessages = {
     historyIntervalRecordingHint:'Record an arriving result once the interval since the last record has elapsed.',
     configPublishEvent:'Publish result events',
     historyLatestOnlyHint:'No new history is recorded. Existing records remain available.',
-    configCheckParameters:'Review calculation parameters',configNoSourcesRequired:'This template does not need a data source',returnToConfiguration:'Back to configuration',saveChanges:'Save changes',saveWithoutEnabling:'Save without enabling',
+    configCheckParameters:'View calculation parameters',configNoSourcesRequired:'This template does not need a data source',returnToConfiguration:'Back to configuration',saveChanges:'Save changes',saveWithoutEnabling:'Save without enabling',
     templateSearchText:'Name or purpose', discardChanges:'Discard changes', keepEditing:'Keep editing',
     templateReferenceSamples:'Reference samples', templateReferenceSamplesHint:'These samples illustrate the template and are not used to try your current metric.',
     searchMetrics:'Search metrics',singleConfigurationHint:'This metric applies only to {name}. Other objects are unaffected.',
@@ -352,6 +352,7 @@ export const metricMessages = {
     appliesTo:'Applies to', sharedConfiguration:'One configuration, independent results', singleTarget:'This object only', singleTargetHint:'Combine sources into one result', currentMember:'Current object', inherited:'Inherited metric', scopeApplies:'Applies to each member of this scope', scopeManaged:'Managed in the source object', realtime:'Update mode', refreshSeconds:'Refresh every {seconds}s', realtimeFull:'Every result',
     summaryOutputs:'Card summary', summaryOutputsHint:'Up to two; view others in details', allOutputs:'All results', readAt:'As of', readAtHint:'The time through which the current state duration is shown.', updatedAtHint:'The calculation time for this result, not the page refresh time.', sourceTimeHint:'The time of the data used for this result.', viewTrend:'View trend', viewRecords:'View records', trendSampleRangeHint:'The chart shows returned records; at the record budget, earlier records are not included.', intervalRecords:'State records', intervalTimelineHint:'Colors distinguish states; stripes mark unconfirmed time. Hover for an interval or open the card for all records.',
     intervalCurrent:'Current duration', intervalPreviousState:'Previous {state}', intervalAtLeast:'At least ', intervalStarted:'started', intervalObserved:'Recorded since {time}', intervalObservedHint:'Recording started at this time. The state may have started earlier.', intervalEnded:'ended', intervalInterrupted:'observation interrupted', intervalOngoing:'ongoing',
+    intervalCardElapsed:'Ongoing for {duration}', intervalCardObserved:'Observed for {duration}', intervalCardObservedHint:'Recording began at {time}. The state may have started earlier.', intervalCardUnconfirmed:'State not confirmed', intervalCardWaiting:'Awaiting observation',
     intervalState_active:'Timing', intervalState_inactive:'Ended', intervalState_unknown:'State unknown', intervalState_waiting:'Awaiting state',
     intervalUnknownHint:'Current state is unconfirmed; duration is no longer extrapolated', intervalWaitingHint:'Awaiting state interval data', intervalHistory:'Duration history', intervalHistoryHint:'One record per interval, with full boundaries', intervalNoHistory:'No intervals in this range', intervalSummaryHint:'Current and previous durations stay complete; the range filters history only', intervalTrackSentence:'Track continuous state durations', stateCode:'State value', stateName:'State name', addState:'Add state name', removeState:'Remove state name {name}', stateTrackingHint:'Names are for display; unnamed values still form intervals. Unknown is not a stop. Downstream calculations can reference duration in seconds.',
     intervalDays:'{count}d', intervalHours:'{count}h', intervalMinutes:'{count}m', intervalSeconds:'{count}s', intervalMilliseconds:'{count}ms',
@@ -544,8 +545,7 @@ export const metricMessages = {
     saveBeforeRelease: 'Save the draft before publishing', noSourcePicker: 'Source selection is not available on this page',
     sourceSummary: 'Selected source', close: 'Close', noPermissions: 'You do not have permission for this action',
     savedConfiguration: 'Saved configuration (your edits are retained)', useSaved: 'Use saved configuration',
-    replaceEdits: 'Replace these edits with the saved configuration?', saveDisable: 'Save and disable',
-    saveDisableHint: 'Save and disable stops new calculations and retains history. Choose save and enable to keep calculating.',
+    replaceEdits: 'Replace these edits with the saved configuration?',
     discardEdits: 'Discard unsaved changes and continue?', continue: 'Continue', rangeStart: 'Start time', rangeEnd: 'End time'
   }
 }
