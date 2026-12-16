@@ -15,8 +15,8 @@ import {
 } from '@jetlinks-web-core/layout/components/AiChat/clientToolApi';
 import { saveAiAgentHandoff } from '@jetlinks-web-core/layout/components/AiChat/agentHandoff';
 import { saveRule } from '../../api/instance';
-import { loadRuleTemplateNodes } from '../../api/ruleTemplates';
-import { getRuleTemplate, missingTemplateNodes, ruleTemplates } from './Templates/catalog';
+import { hasTemplateDeviceService, loadRuleTemplateNodes } from '../../api/ruleTemplates';
+import { getRuleTemplate, missingTemplateNodes, requiresDeviceService, ruleTemplates } from './Templates/catalog';
 import { buildTemplateFlow } from './Templates/buildFlow';
 import { defaultTemplateParameters } from './Templates/types';
 
@@ -276,7 +276,10 @@ const createDraftAndHandoff = async (
     }
     let templateDraft:ReturnType<typeof buildTemplateFlow>|undefined;
     if (template) {
-      const missing=missingTemplateNodes(template,await loadRuleTemplateNodes());
+      const missing = template.nodes.length ? missingTemplateNodes(template, await loadRuleTemplateNodes()) : [];
+      if (!missing.length && requiresDeviceService(template) && !await hasTemplateDeviceService()) {
+        missing.push(i18n.global.t('RuleTemplates.devices'));
+      }
       if(missing.length)return toCreateDraftFailure('rule_engine.template.missing_components',i18n.global.t('RuleTemplates.missingNodes',{nodes:missing.join(', ')}));
       templateDraft=buildTemplateFlow(template.id,defaultTemplateParameters(),i18n.global.t,String(i18n.global.locale.value));
     }
