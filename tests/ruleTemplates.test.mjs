@@ -25,6 +25,7 @@ const bundled=await build({stdin:{contents:[
   b.onResolve({filter:/^@jetlinks-web\/utils$/},()=>({path:'messages',namespace:'mock'}))
   b.onResolve({filter:/^@jetlinks-web\/hooks$/},()=>({path:'router-params',namespace:'mock'}))
   b.onResolve({filter:/^vue-router$/},()=>({path:'router',namespace:'mock'}))
+  b.onResolve({filter:/^@jetlinks-web-core\/api\/commandSupports$/},()=>({path:resolve(core,'src/api/commandSupports.ts')}))
   b.onResolve({filter:/^@jetlinks-web-core\/components\/I18n\/text$/},()=>({path:resolve(core,'src/components/I18n/text.ts')}))
   b.onResolve({filter:/\.svg\?raw$/},args=>({path:resolve(args.resolveDir,args.path.replace(/\?raw$/,'')),namespace:'svg'}))
   b.onLoad({filter:/.*/,namespace:'svg'},async args=>({contents:await readFile(args.path,'utf8'),loader:'text'}))
@@ -210,12 +211,59 @@ test('late model results cannot overwrite a changed device scope and complete-me
   mounted.close()
 })
 
+const allTypes = [...new Set([...api.ruleTemplates.flatMap(template => template.nodes), ...api.forwardingTargets])]
+const nodeDirectory = (types = allTypes) => ({ result: types.map(type => ({ enabled: true, types: [type] })) })
+const deviceDirectory = enabled => ({ success: true, result: enabled ? [{ id: 'deviceService:device' }] : [] })
+
+test('device-free deployments keep generic templates and block device setup, skip and direct creation', async () => {
+  const calls = []
+  globalThis.__templateRequest = async (method, url) => {
+    calls.push([method, url])
+    if (url === '/command-supports/services') return deviceDirectory(false)
+    if (url === '/rule-editor/nodes') return nodeDirectory()
+    throw new Error(url)
+  }
+  const t = translator('zh')
+  const mounted = mount(() => api.useRuleTemplateCreation(t, () => 'zh'))
+  const creation = mounted.state
+  await creation.load()
+  assert.deepEqual(creation.templates.value.map(item => item.id), [
+    'blank', 'transform-response', 'parallel-response', 'scheduled-query', 'scheduled-query-all', 'manual-transform',
+  ])
+  assert.deepEqual(api.searchRuleTemplates('设备', undefined, t, creation.templates.value), [])
+  assert.equal(creation.checkComponents(api.getRuleTemplate('device-forward'), parameters('device-forward')), false)
+  assert.equal(await creation.create('device-query', api.defaultTemplateParameters()), undefined)
+  assert.equal(await creation.create('device-normalize', parameters('device-normalize'), true), undefined)
+  assert.deepEqual(calls, [['GET', '/rule-editor/nodes'], ['GET', '/command-supports/services']])
+  mounted.close()
+})
+
+test('full deployment offers all templates, partial deployments require the actual nodes and forwarding target', async () => {
+  let types = allTypes
+  globalThis.__templateRequest = async (_method, url) => url === '/command-supports/services' ? deviceDirectory(true) : nodeDirectory(types)
+  const mounted = mount(() => api.useRuleTemplateCreation(translator('en'), () => 'en'))
+  const creation = mounted.state
+  await creation.load()
+  assert.deepEqual(creation.templates.value, api.ruleTemplates)
+  types = allTypes.filter(type => !['notify', 'http request', 'mqtt out'].includes(type))
+  await creation.load()
+  assert.ok(!creation.templates.value.some(item => item.id === 'threshold-notify'))
+  const forward = api.getRuleTemplate('device-forward')
+  assert.ok(creation.templates.value.includes(forward))
+  assert.equal(creation.checkComponents(forward, parameters('device-forward')), false)
+  assert.equal(creation.checkComponents(forward, { ...parameters('device-forward'), target: 'kafka-producer' }), true)
+  types = types.filter(type => type !== 'kafka-producer')
+  await creation.load()
+  assert.ok(!creation.templates.value.includes(forward))
+  mounted.close()
+})
+
 test('blank and populated rules submit UUID v4 revisions and node IDs over HTTP without randomUUID',async context=>{
   const getRandomValues=crypto.getRandomValues.bind(crypto)
   context.mock.getter(globalThis,'crypto',()=>({getRandomValues}))
   const writes=[]
   globalThis.__templateRequest=async(method,url,body)=>{
-    if(method==='GET')return{result:api.ruleTemplates.flatMap(item=>item.nodes).map(type=>({enabled:true,types:[type]}))}
+    if (method === 'GET') return url === '/command-supports/services' ? deviceDirectory(true) : nodeDirectory()
     writes.push(JSON.parse(body.modelMeta))
     return {result:{id:'created-rule'}}
   }
@@ -238,7 +286,7 @@ test('blank and populated rules submit UUID v4 revisions and node IDs over HTTP 
 test('submission is single-flight, posts a complete model once, and keeps input available after failure',async()=>{
   let resolveCreate,writes=0
   globalThis.__templateRequest=async(method,url,body)=>{
-    if(method==='GET')return{result:api.ruleTemplates.flatMap(item=>item.nodes).map(type=>({enabled:true,types:[type]}))}
+    if(method==='GET')return url==='/command-supports/services' ? deviceDirectory(true) : nodeDirectory()
     writes++;assert.equal(url,'/rule-editor/flows/_create');assert.ok(JSON.parse(body.modelMeta).flows.length);assert.match(body.metadata.thumbnailSvg,/^<svg/);return new Promise(resolve=>{resolveCreate=resolve})
   }
   const mounted=mount(()=>api.useRuleTemplateCreation(translator('en'),()=> 'en'));await mounted.state.load()
@@ -267,7 +315,7 @@ test('editing uses submission validation and clears repaired issues without hidi
 test('skip creates an unconfigured draft without carrying selected resources or bypassing normal validation',async()=>{
   let writes=0
   globalThis.__templateRequest=async(method,url,body)=>{
-    if(method==='GET')return{result:api.ruleTemplates.flatMap(item=>item.nodes).map(type=>({enabled:true,types:[type]}))}
+    if(method==='GET')return url==='/command-supports/services' ? deviceDirectory(true) : nodeDirectory()
     writes++
     assert.equal(decode(JSON.parse(body.modelMeta).flows[0].sql),'')
     assert.ok(!body.modelMeta.includes('/device/p1/'))
