@@ -2,7 +2,7 @@
   <span class="template-duration" :class="{ 'is-empty':emptyLabel && !modelValue && !editing }" @focusin="editing = true" @focusout="leave">
   <a-input v-if="rawMode" :value="modelValue" :disabled="disabled" :bordered="false" :aria-label="t('durationAmount')" @update:value="setRaw" />
   <template v-else>
-    <Editable class="template-duration__amount" type="number" :value="seconds === undefined ? undefined : seconds / unit" :component-props="{ min, disabled, placeholder:emptyLabel, controls:false, bordered:false, 'aria-label':t('durationAmount') }" @change="update($event as number | string | null)" />
+    <Editable ref="amountEditor" class="template-duration__amount" type="number" :value="seconds === undefined ? undefined : seconds / unit" :component-props="{ min, disabled, placeholder:emptyLabel, controls:false, bordered:false, 'aria-label':t('durationAmount') }" @change="update($event as number | string | null)" />
     <Editable class="template-duration__unit" type="select" :value="unit" :component-props="{ disabled, bordered:false, showArrow:false, defaultOpen:true, dropdownMatchSelectWidth:false, 'aria-label':t('durationUnit'), options:units.map(item => ({ value:item.value, label:durationUnitText(item.label, amount, t), icon:'ClockCircleOutlined', description:t(`unit${item.label[0].toUpperCase()}${item.label.slice(1)}Hint`) })) }" @change="changeUnit($event as number)">{{ durationUnitText(units.find(item=>item.value === unit)?.label || 'seconds', amount, t) }}</Editable>
   </template>
   </span>
@@ -21,6 +21,13 @@ const units = [{ value: 1, label: 'seconds' }, { value: 60, label: 'minutes' }, 
 const seconds = computed(() => durationSeconds(props.modelValue))
 const amount = computed(() => seconds.value === undefined ? undefined : seconds.value / unit.value)
 const rawMode = ref(seconds.value === undefined && !!props.modelValue)
+const amountEditor = ref<InstanceType<typeof Editable>>()
+function edit() {
+  if (props.disabled || !amountEditor.value?.edit) return false
+  void amountEditor.value.edit()
+  return true
+}
+defineExpose({ edit })
 const editing = ref(false)
 const unit = ref([...units].reverse().find(item => seconds.value && seconds.value % item.value === 0)?.value || 1)
 function update(value: number | string | null) {

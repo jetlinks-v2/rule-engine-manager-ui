@@ -16,10 +16,11 @@
         </MetricHistoryView>
       </template>
     </template>
-    <a-alert v-if="error" type="error" show-icon :message="t('readFailed')" :description="error"><template #action><a-button size="small" @click="selected ? refresh() : loadMore(true)">{{ t('retry') }}</a-button></template></a-alert>
+    <MetricRequestFailure v-if="error" :message="t('readFailed')" :description="error"><template #action><a-button type="link" size="small" @click="selected ? refresh() : loadMore(true)">{{ t('retry') }}</a-button></template></MetricRequestFailure>
   </MetricDisclosure>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from './MetricRequestFailure.vue'
 import { computed, ref, toRef } from 'vue'
 import { Empty } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'

@@ -2,7 +2,7 @@
   <section class="member-statistics">
     <header><b><AIcon type="NodeIndexOutlined" /> {{ t('memberStatistics') }}</b><a-button type="text" size="small" @click="state.close"><AIcon type="ArrowLeftOutlined" />{{ t('back') }}</a-button></header>
     <p class="statistics-scope"><AIcon type="ApartmentOutlined" />{{ scopeLabel }} · {{ t(includeChildren ? 'includeChildren' : 'directMembers') }}</p>
-    <a-alert v-if="state.error.value" type="error" :message="t('failed')" show-icon><template #action><a-button type="link" size="small" @click="state.retry">{{ t('retry') }}</a-button></template></a-alert>
+    <MetricRequestFailure v-if="state.error.value" :message="t('failed')"><template #action><a-button type="link" size="small" @click="state.retry">{{ t('retry') }}</a-button></template></MetricRequestFailure>
     <a-spin :spinning="state.loading.value">
       <template v-if="state.choosingSource.value">
         <p class="statistics-sentence">{{ t('statisticsSelectSource') }}<Editable v-if="state.sourceChoices.value.length > 1" :value="state.sourceChoice.value" type="select" :component-props="{ options:state.sourceChoices.value, placeholder:t('statisticsSourceType'), 'aria-label':t('statisticsSourceType') }" @update:value="state.changeSourceType(String($event))" /><b v-else>{{ state.sourceChoices.value[0]?.label }}</b></p>
@@ -60,6 +60,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, onScopeDispose } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Editable from '@jetlinks-web-core/components/Editable/index.vue'

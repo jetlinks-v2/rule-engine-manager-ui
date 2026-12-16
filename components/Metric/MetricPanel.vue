@@ -1,7 +1,7 @@
 <template>
   <div class="metric-panel" :class="{ 'metric-panel--device-detail': context.cardPresentation === 'device-detail' }">
     <MetricPanelHeader v-if="!hideIdentity"><template #identity><slot name="object-heading"><span class="metric-panel__object-icon"><AIcon type="DashboardOutlined" /></span><h3 :title="context.label">{{ context.label || t('title') }}</h3></slot><slot name="object-actions" /></template></MetricPanelHeader>
-    <div v-if="configurations.length || suppressEmpty || $slots['toolbar-start']" class="metric-panel__tools" :class="{'has-tools-start':!!$slots['toolbar-start']}">
+    <div v-if="configurations.length || suppressEmpty || $slots['toolbar-start']" class="metric-panel__tools" :class="{'has-tools-start':!!$slots['toolbar-start'],'has-tools-end':!!$slots['toolbar-end']}">
       <slot name="toolbar-start"><div v-if="!hideAdd" class="metric-panel__section-title">{{ t('currentResults') }} <small>{{ t('metricCount', { count: configurations.length }) }}</small></div></slot>
       <div class="metric-panel__time">
         <MetricTimeRange v-model:range="trends.range.value" v-model:custom-range="trends.customRange.value" :hide-label="!!$slots['toolbar-start']" :compact="!!$slots['toolbar-start']" />
@@ -11,9 +11,10 @@
         </div>
         <a-button v-if="context.editable && !hideAdd" type="primary" size="small" @click="openEditor()"><AIcon type="PlusOutlined" /> {{ t('add') }}</a-button>
       </div>
+      <slot name="toolbar-end" />
     </div>
     <div ref="viewport" class="metric-panel__data">
-    <a-alert v-if="actionError" type="error" show-icon :message="t('actionFailed')" :description="actionError" />
+    <MetricRequestFailure v-if="actionError" :message="t('actionFailed')" :description="actionError" />
     <a-skeleton v-if="loading && !configurations.length" active :paragraph="{rows:4}" />
     <template v-else>
       <template v-if="!configurations.length && !error && !suppressEmpty"><slot name="empty">
@@ -77,7 +78,7 @@
               aria-haspopup="dialog" @click="inspectCard(secondary.reference)" />
             <MetricOutputLabel :label="metricOutputName(secondary.output, templates[card.reference.configId]) || t('unnamedOutput')" :hint="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.hint" />
             <span v-if="cardReadBlocked(card.reference.configId)">— <a-tag>{{ t(error || latestErrors[card.reference.configId] ? 'readFailed' : 'noAccess') }}</a-tag></span>
-            <MetricValueView v-else :state-text="metricCardUsesStateText(templates[card.reference.configId])" :value="outputs[card.reference.configId]?.[secondary.reference.outputId]" :card-detail="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.detail" :card-detail-color="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.detailColor" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])" :template="templates[card.reference.configId]" :output="secondary.output" :unit="secondary.output.unit" :settings="card.settings" :disabled="card.config.state === 'disabled'" hide-quality inline>
+            <MetricValueView v-else :value="outputs[card.reference.configId]?.[secondary.reference.outputId]" :card-detail="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.detail" :card-detail-color="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.detailColor" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])" :template="templates[card.reference.configId]" :output="secondary.output" :unit="secondary.output.unit" :current-source="{ context: configurationContext ? configurationContext(card.config) : context, configuration: card.config }" :settings="card.settings" :disabled="card.config.state === 'disabled'" hide-quality inline>
               <template #result-action><MetricCardResultButton :action="resultAction(secondary.reference)" :output-name="metricOutputName(secondary.output, templates[card.reference.configId])" /></template>
             </MetricValueView>
           </div>
@@ -85,10 +86,10 @@
         </div>
         </template>
         </MetricCardShell>
-        <a-alert v-for="config in matchingConfigurations.filter(item => item.id && itemErrors[item.id])" :key="config.id" class="metric-panel__failure"
-          type="error" show-icon :message="configName(config)" :description="t('missingTemplate') + ': ' + itemErrors[config.id!]">
+        <MetricRequestFailure v-for="config in matchingConfigurations.filter(item => item.id && itemErrors[item.id])" :key="config.id" class="metric-panel__failure"
+          show-status :message="configName(config) + ' · ' + t('missingTemplate')" :description="itemErrors[config.id!]">
           <template v-if="canManage(config)" #action><a-space><a-button size="small" :aria-label="t('edit')" :title="t('edit')" @click="openEditor(config)"><AIcon type="EditOutlined" /></a-button><a-button danger size="small" :loading="busyId === config.id" @click="confirmRemove(config)">{{ t('deleteMetric') }}</a-button></a-space></template>
-        </a-alert>
+        </MetricRequestFailure>
       </div>
     </template>
     <slot :references="visibleReferences" :matched-count="matchingConfigurations.length" :loading="loading" />
@@ -113,6 +114,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from './MetricRequestFailure.vue'
 import { computed, nextTick, provide, ref, toRef, watch, type ComponentPublicInstance } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Empty, Modal } from 'ant-design-vue'
@@ -137,7 +139,6 @@ import { ruleExpression, type TemplateRule } from './template/designer'
 import MetricScopeSummary from './collection/MetricScopeSummary.vue'
 import { useMetricScopeOverview } from './collection/useMetricScopeOverview'
 import MetricValueView from './MetricValue.vue'
-import { metricCardUsesStateText } from './builtinReading'
 import { metricCardReading, metricResultFacts } from './resultSummary'
 import { useMetricPanel } from './useMetricPanel'
 import { metricApi } from './api'
@@ -360,8 +361,7 @@ defineExpose({create:()=>openEditor(),refresh:refreshAll,async canLeave(){if(edi
 .metric-panel__secondary-cell :deep(.metric-value__main strong) { white-space:normal; overflow-wrap:anywhere }
 .metric-panel__secondary-cell :deep(.metric-value--inline) { justify-content:flex-start; gap:4px 8px; line-height:1.5 }
 .metric-panel__secondary-cell :deep(.metric-value__main) { align-items:center; gap:6px; min-height:22px }
-.metric-panel__secondary-cell :deep(.metric-value__main:has(> .has-state-color):has(> .metric-result-action)),
-.metric-panel__secondary-cell :deep(.metric-value--state-text.metric-value--annotated-text .metric-value__main:has(> .metric-result-action)) { flex-wrap:nowrap }
+.metric-panel__secondary-cell :deep(.metric-value__main:has(> .has-state-color):has(> .metric-result-action)) { flex-wrap:nowrap }
 .metric-panel__secondary-cell.is-score :deep(.metric-value__main strong) { color:var(--ink-1); font-size:18px; line-height:20px }
 .metric-panel__unavailable { display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-2,8px) }
 .metric-panel__unavailable strong { font-size:var(--fs-24,24px) }
@@ -372,5 +372,9 @@ defineExpose({create:()=>openEditor(),refresh:refreshAll,async canLeave(){if(edi
 }
 @container metric-panel (min-width:1080px) { .metric-panel--device-detail .metric-panel__data { --metric-card-columns:repeat(3,minmax(0,1fr)) } }
 @container metric-panel (min-width:1300px) { .metric-panel__data { --metric-card-columns:repeat(3,minmax(0,1fr)) } }
-@container metric-panel (max-width:640px) { .metric-panel__data { --metric-card-columns:minmax(0,1fr) } }
+@container metric-panel (max-width:640px) {
+  .metric-panel__data { --metric-card-columns:minmax(0,1fr) }
+  .metric-panel__tools.has-tools-end :deep(.metric-panel__search) { flex-basis:100px;min-width:100px }
+  .metric-panel__tools.has-tools-end .metric-panel__time { max-width:100% }
+}
 </style>

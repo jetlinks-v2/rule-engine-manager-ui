@@ -1,13 +1,22 @@
 <template>
-  <div class="metric-value" :class="{ 'metric-value--compact': compact, 'metric-value--inline': inline, 'metric-value--summary': summary, 'metric-value--annotated-text': annotation?.text, 'metric-value--state-text': stateText }">
+  <div class="metric-value" :class="{ 'metric-value--compact': compact, 'metric-value--inline': inline, 'metric-value--summary': summary, 'metric-value--annotated-text': annotation?.text }">
     <div class="metric-value__main">
-      <small v-if="renderable && state.key === 'inputExpired'" class="metric-value__last-known">{{ t('lastKnownResult') }}</small>
-      <IconValueView v-if="renderable && appearance.icon && !appearance.explicitColor" :value="appearance.icon" :size="inline ? 14 : 20" indicator :fallback-text="text" />
-      <slot v-if="renderable" :text="displayText"><strong :title="displayText" :class="{ 'has-state-color': readingColor }" :style="readingColor ? { '--metric-state-color': readingColor } : undefined"><MetricStateText v-if="stateText && readingColor" :text="displayText" :color="readingColor" /><template v-else>{{ displayText }}</template></strong></slot>
-      <strong v-else :title="cardDetail ? undefined : text">{{ cardDetail ? '—' : text }}</strong><span v-if="renderable && duration === undefined && displayUnit">{{ displayUnit }}</span>
-      <a-tooltip v-if="!disabled && cardDetail" :trigger="['hover', 'focus']">
+      <template v-if="showPrimaryState && cardPrimaryState">
+        <a-tooltip :title="cardDetailHint" :trigger="['hover', 'focus']">
+          <strong class="metric-value__primary-state" :tabindex="cardDetailHint ? 0 : undefined"><MetricStateText :text="cardPrimaryState.text" :color="cardPrimaryState.color" primary /></strong>
+        </a-tooltip>
+        <span v-if="cardPrimaryState.showValue" class="metric-value__card-detail">{{ detailQuantity(displayText, displayUnit) }}</span>
+      </template>
+      <template v-else>
+        <small v-if="renderable && state.key === 'inputExpired'" class="metric-value__last-known">{{ t('lastKnownResult') }}</small>
+        <IconValueView v-if="renderable && appearance.icon && !appearance.explicitColor" :value="appearance.icon" :size="inline ? 14 : 20" indicator :fallback-text="text" />
+        <slot v-if="renderable" :text="displayText"><strong :title="displayText" :class="{ 'has-state-color': readingColor }"><MetricStateText v-if="readingColor" :text="displayText" :color="readingColor" :primary="summary && !inline" /><template v-else>{{ displayText }}</template></strong></slot>
+        <strong v-else :title="cardDetail ? undefined : text">{{ cardDetail ? '—' : text }}</strong><span v-if="renderable && duration === undefined && displayUnit">{{ displayUnit }}</span>
+      </template>
+      <span v-if="!disabled && renderable && cardObservation" class="metric-value__card-detail">{{ cardObservation.label }} {{ detailQuantity(cardObservation.value, observationUnit) }}</span>
+      <a-tooltip v-if="!disabled && cardDetail && !showPrimaryState" :trigger="['hover', 'focus']">
         <template v-if="cardDetailHint" #title><span class="metric-value__detail-hint">{{ cardDetailHint }}</span></template>
-        <span class="metric-value__card-detail" :tabindex="cardDetailHint ? 0 : undefined" :class="{ 'has-state-color': detailColor }" :style="detailColor ? { '--metric-state-color': detailColor } : undefined"><MetricStateText v-if="stateText && detailColor" :text="cardDetail" :color="detailColor" /><template v-else>{{ cardDetail }}</template></span>
+        <span class="metric-value__card-detail" :tabindex="cardDetailHint ? 0 : undefined" :class="{ 'has-state-color': detailColor }"><MetricStateText v-if="detailColor" :text="cardDetail" :color="detailColor" /><template v-else>{{ cardDetail }}</template></span>
       </a-tooltip>
       <a-tooltip v-if="!hideFeedback && iconFeedback" :title="feedbackHint">
         <span class="metric-value__inline-issue" :class="{ 'is-error':state.tone==='error' }" role="img" :aria-label="feedbackHint" :title="feedbackHint">
@@ -38,12 +47,14 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { metricStatisticUnit, metricStatisticSigned, statisticMessages } from './statisticPresentation'
+import { useValueUnit } from '@jetlinks-web-core/hooks/useValueUnit'
+import { metricInputDisplayUnit, metricStatisticUnit, metricStatisticSigned, statisticMessages } from './statisticPresentation'
+import { useMetricSourceTemplate } from './useMetricSourceTemplate'
 import { metricDurationText, metricState, resultTime } from './presentation'
 import { formatMetricValue } from './extensions/presentationSettings'
-import type { MetricStateLabel, MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
+import type { MetricConfig, MetricContext, MetricStateLabel, MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
 import { metricIssueCaption } from './sourceDiagnostics'
 import { semanticValueText, metricValueLabels, metricValueSchema, schemaValueLabels, type ValueSchema } from './valueSemantics'
 import { metricDateText as time } from './time'
@@ -51,8 +62,8 @@ import MetricValueFields from './MetricValueFields.vue'
 import MetricStateText from './MetricStateText.vue'
 import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
 import { canColorMetricState, stateAppearance, stateLabel } from './stateIntervals'
-import { metricResultSummary } from './resultSummary'
-const props = defineProps<{ value?: MetricValue; cardDetail?: string; cardDetailColor?: string; cardDetailHint?: string; stateText?: boolean; resultFacts?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; hideQuality?: boolean; hideFeedback?:boolean; explainErrors?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
+import { canShowEstimatedCardReading, metricResultSummary } from './resultSummary'
+const props = defineProps<{ value?: MetricValue; cardDetail?: string; cardDetailColor?: string; cardDetailHint?: string; cardPrimaryState?: { text:string; color?:string; showValue:boolean }; cardObservation?: { label:string; value:number; unit?:string }; resultFacts?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; currentSource?: { context:MetricContext; configuration:MetricConfig }; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; hideQuality?: boolean; hideFeedback?:boolean; explainErrors?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const state = computed(() => props.disabled ? { key: 'disabled', tone: 'default' } : metricState(props.value))
 const issueCaption = computed(()=>metricIssueCaption(props.value,props.template,t))
@@ -66,15 +77,24 @@ const labels = computed(()=>{
 })
 const appearance = computed(() => stateAppearance(props.value?.value,labels.value))
 const renderable = computed(() => !props.disabled && props.value?.status !== 'invalid' && props.value?.quality?.valid !== false)
-const displayUnit=computed(()=>metricStatisticUnit(props.output,t,props.value,props.unit))
+const needsSourceUnit = computed(() => !!props.currentSource && !props.disabled && renderable.value && typeof props.value?.value === 'number'
+  && (!props.value.dataVersion || props.value.dataVersion === props.currentSource.configuration.dataVersion)
+  && !props.value.unit && !props.unit && !props.output?.unit && !!props.output?.options?.displayUnitFromInput)
+const sourceTemplate = useMetricSourceTemplate(toRef(props,'template'),computed(() => props.currentSource?.configuration),computed(() => props.currentSource?.context),needsSourceUnit)
+const displayUnit = useValueUnit(() => metricStatisticUnit(props.output,t,props.value,props.unit
+  || (needsSourceUnit.value ? metricInputDisplayUnit(props.output,sourceTemplate.value,t) : undefined)))
+const showPrimaryState = computed(() => !props.disabled && props.summary && !props.inline && !!props.cardPrimaryState)
+const observationUnit = useValueUnit(() => props.cardObservation?.unit)
+const detailQuantity = (value: string | number, unit?: string) => `${value}${unit ? (unit === '%' ? unit : ` ${unit}`) : ''}`
 const duration = computed(() => renderable.value ? metricDurationText(props.value?.value, displayUnit.value, t) : undefined)
 const text = computed(() => !renderable.value ? (props.summary || props.explainErrors) && !props.disabled && state.value.tone === 'error' ? t('issueNoResult') : '—' : props.meaning || ['date','enum','object','array'].includes(String(schema.value?.type)) ? semanticValueText(props.value?.value,{ schema:schema.value,labels:labels.value,locale:String(locale.value), unit:displayUnit.value },t)
   : labels.value.some(item=>item.value===props.value?.value) ? stateLabel(props.value?.value,labels.value,String(locale.value))
     : duration.value ?? (typeof props.value?.value === 'boolean' ? t(props.value.value ? 'conditionTrue' : 'conditionFalse') : metricStatisticSigned(formatMetricValue(props.value?.value, props.settings, props.output),props.value?.value,props.output)))
 const annotation = computed(() => renderable.value ? metricResultSummary(props.output, props.value, props.resultFacts, String(locale.value), t, props.inline || props.compact, !!props.cardDetail, props.template) : undefined)
 // Business color is separate from quality. A retained or estimated state must not look current.
-const canShowStateColor = computed(() => !props.disabled && canColorMetricState(props.value))
-const readingColor = computed(() => canShowStateColor.value ? (props.stateText ? appearance.value.explicitColor : annotation.value?.color || appearance.value.explicitColor) : undefined)
+const canShowStateColor = computed(() => !props.disabled && (canColorMetricState(props.value)
+  || props.summary && !props.inline && canShowEstimatedCardReading(props.value, props.output)))
+const readingColor = computed(() => canShowStateColor.value ? appearance.value.explicitColor : undefined)
 const detailColor = computed(() => props.disabled ? undefined : props.cardDetailColor)
 const displayText = computed(() => annotation.value?.text ?? text.value)
 const evaluated = computed(() => props.value && resultTime(props.value))
@@ -94,9 +114,8 @@ const feedbackHint = computed(() => issueCaption.value || (props.explainErrors &
 .metric-value__main strong { font-size:var(--fs-20, 20px); font-weight:600; color:var(--ink-1); max-width:26rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .metric-value__main > span { color:var(--ink-2) }
 .metric-value__main > .metric-value__card-detail { font-size:var(--fs-12,12px) }
-.metric-value:not(.metric-value--state-text) .has-state-color::before { content:''; display:inline-block; width:8px; height:8px; margin-inline-end:6px; border-radius:50%; background:var(--metric-state-color); vertical-align:.12em }
-.metric-value--state-text .metric-value__main > strong.has-state-color { white-space:normal; overflow-wrap:anywhere }
-.metric-value--state-text .metric-value__main > .metric-value__card-detail.has-state-color { font-weight:600 }
+.metric-value--summary .metric-value__main > strong.has-state-color,.metric-value--summary .metric-value__primary-state { white-space:normal; overflow-wrap:anywhere }
+.metric-value__main > .metric-value__card-detail.has-state-color { font-weight:600 }
 .metric-value > .ant-tag { margin-top:var(--space-2,8px) }
 .metric-value--compact .metric-value__main strong { font-size:var(--fs-24,24px) }
 .metric-value--summary .metric-value__main { min-height:46px }

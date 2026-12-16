@@ -15,15 +15,17 @@ const { localizedTemplate, parameterEnumField } = load('components/Metric/templa
 const { templateParameterReferences, updateTemplateParameter, removeTemplateParameter, templateParameterDefault } = load('components/Metric/template/parameters.ts')
 const { templateReferenceKey } = load('components/Metric/template/templateReference.ts')
 const { parameterOverrides } = load('components/Metric/service.ts')
+const { dataCapabilityRequestKey } = load('data-capability/request.ts')
 const base = () => ({
   id:'filter', version:'1', name:'滤网', inputDefinitions:[], outputs:[], definitions:[{ id:'attention', name:'压差偏高', expression:'reading > params.limit' }],
   parameterDefinitions:[{ id:'limit', name:'压差提醒值', description:'压差高于此值时提醒', valueType:{ type:'double', min:0, max:1000, scale:0, unit:'Pa' }, expands:{ editable:true } }],
   parameters:{ limit:0 }, options:{ custom:false, i18nMessages:{ 'parameter.limit.name':{ en:'Pressure limit' }, 'parameter.limit.description':{ en:'Notify above this pressure difference' } } },
 })
-function mount(component, props, context) {
+function mount(component, props, context, request) {
   const view = createMetricRenderer()
   const app = view.renderer.createApp({ setup:() => { if (context) provide(templateReferenceKey, context); return () => h(component, props) } })
   for (const name of ['a-button','a-empty','a-dropdown','a-menu','a-menu-item','AIcon']) app.component(name, defineComponent({ inheritAttrs:false, setup:(_, { attrs, slots }) => () => h(name, attrs, Object.values(slots).flatMap(slot => slot?.())) }))
+  if (request) app.provide(dataCapabilityRequestKey, request)
   app.config.warnHandler = () => {}
   app.mount(view.root)
   return { ...view, close:() => app.unmount() }
@@ -96,6 +98,40 @@ test('业务参数折叠摘要保留false与0，折叠状态不因值更新或�
     props.values.amount = 2; props.definitions = [...props.definitions]; await flush()
     assert.equal(blocks(view.root).every(item => toggle(item).props['aria-expanded'] === false), true)
     assert.match(textContent(walk(blocks(view.root)[1], node => node.props.class === 'metric-parameter__summary')[0]), /2/)
+  } finally { view.close() }
+})
+
+test('工况参数摘要、编辑后缀和范围提示使用单位符号，编辑仍提交原始数值', async () => {
+  const requests = []
+  const props = reactive({ definitions:[
+    { id:'normalLower', valueType:{ type:'double', min:-50, unit:'celsiusDegrees' }, expands:{ editable:true } },
+    { id:'normalUpper', valueType:{ type:'double', unit:'celsiusDegrees' }, expands:{ editable:true } },
+  ], values:{ normalLower:-10, normalUpper:33 }, defaults:{} })
+  const submitted = []
+  props.onChange = (id, value) => { submitted.push([id,value]); props.values[id] = value }
+  const view = mount(Parameters, props, undefined, { get:async path => {
+    requests.push(path)
+    return { status:200, result:[{ id:'celsiusDegrees', symbol:'°C' }] }
+  } })
+  const summary = index => textContent(walk(blocks(view.root)[index], node => node.props.class === 'metric-parameter__summary')[0])
+  const editRow = () => walk(blocks(view.root)[0], node => node.props.class === 'metric-parameter__value')[0]
+  try {
+    await flush()
+    assert.deepEqual(requests, ['/protocol/units'])
+    assert.match(textContent(editRow()), /-10.*°C$/)
+    assert.match(summary(1), /^33\s*°C$/)
+    const constraint = walk(blocks(view.root)[0], node => node.props.class === 'metric-parameter__constraint')[0]
+    assert.match(textContent(constraint), /"unit":"°C"/)
+    assert.doesNotMatch(textContent(view.root), /celsiusDegrees/)
+    fields(editRow())[0].props.onChange(-12.5); await flush()
+    assert.deepEqual(submitted, [['normalLower',-12.5]])
+    assert.equal(props.definitions[0].valueType.unit, 'celsiusDegrees')
+    toggle(blocks(view.root)[0]).props.onClick(); await flush()
+    assert.match(summary(0), /^-12\.5\s*°C$/)
+    props.definitions[0].valueType.unit = '%'; await flush()
+    assert.match(summary(0), /^-12\.5\s*%$/)
+    delete props.definitions[0].valueType.unit; await flush()
+    assert.equal(summary(0), '-12.5')
   } finally { view.close() }
 })
 

@@ -1,7 +1,7 @@
 <template>
   <a-popover v-if="summary" :trigger="$slots.trigger ? ['hover','focus','click'] : ['hover','focus']" placement="top" :get-popup-container="summaryPopupContainer">
     <template #content><div class="template-formula-preview"><ExpressionView v-if="tree" :node="tree.root" :context="context" :show-result="false" /><span v-else class="template-formula-source">{{ label }}</span><small v-if="conditionCount">{{ t('order') }}</small></div></template>
-    <slot name="trigger"><span ref="thumbnailViewport" class="template-formula-summary" :class="{'is-thumbnail':thumbnail}" :style="thumbnail ? { '--formula-thumbnail-size':`${fontSize}px` } : undefined" tabindex="0" :aria-label="label">
+    <slot name="trigger"><span ref="thumbnailViewport" class="template-formula-summary" :class="{'is-thumbnail':thumbnail}" :style="thumbnail ? { [thumbnailFontSize]:`${fontSize}px` } : undefined" tabindex="0" :aria-label="label">
       <span v-if="conditionCount && !thumbnail" class="template-formula-summary__cases"><AIcon type="BranchesOutlined" />{{ t('conditionalSummary',{count:conditionCount}) }}</span>
       <span v-else-if="tree" ref="thumbnailContent" class="template-formula-summary__math"><ExpressionView :node="tree.root" :context="context" compact :show-result="false" /></span>
       <span v-else class="template-formula-summary__source">{{ label }}</span>
@@ -31,7 +31,9 @@ const emit=defineEmits<{(event:'expandedChange',value:boolean):void}>()
 const { label, tree, context } = useFormulaDisplay(props)
 const thumbnailViewport=ref<HTMLElement>(),thumbnailContent=ref<HTMLElement>()
 // 缩略图优先容纳全部分支；长条件保留横向淡出，避免按整式宽度缩成不可辨认的细线。
-const {fontSize,refresh}=useContentFit({viewport:thumbnailViewport,content:thumbnailContent,minSize:() => props.thumbnail ? 4 : 12,maxSize:12,axis:'height'})
+const thumbnailFontSize='--formula-thumbnail-size'
+const {fontSize,refresh}=useContentFit({viewport:thumbnailViewport,content:thumbnailContent,minSize:() => props.thumbnail ? 4 : 12,maxSize:12,
+  axis:'height',fontSizeVariable:thumbnailFontSize})
 watch([tree,context,() => props.thumbnail],refresh,{flush:'post'})
 const { t }=useI18n({useScope:'local',messages:editorMessages})
 const conditionCount=computed(()=>tree.value ? countConditions(tree.value.root) : 0)

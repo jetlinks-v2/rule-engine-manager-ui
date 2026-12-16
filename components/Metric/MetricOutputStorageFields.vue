@@ -1,7 +1,7 @@
 <template>
   <section class="metric-storage-fields" :aria-label="t('historyRecording')">
     <header v-if="!outputId"><b>{{ t('historyRecording') }}</b><small>{{ t('storageCount',{ stored:metricStoredOutputCount(template,modelValue || {}), total:visibleOutputs.length }) }}</small></header>
-    <a-alert v-if="error" type="warning" show-icon :message="t('storageLoadFailed')"><template #action><a-button type="link" size="small" @click="emit('retry')">{{ t('retry') }}</a-button></template></a-alert>
+    <MetricRequestFailure v-if="error" :message="t('storageLoadFailed')" :description="error"><template #action><a-button type="link" size="small" @click="emit('retry')">{{ t('retry') }}</a-button></template></MetricRequestFailure>
     <div class="metric-storage-fields__list" :aria-busy="loading">
       <section v-for="output in outputs" :key="output.metricId" class="metric-storage-fields__row">
         <HistoryRecordingEditor :title="outputId ? undefined : metricOutputName(output,template)" :output="metricOutputWithStorage(output,modelValue?.[output.metricId])" :default-output="output" :inherited="!modelValue?.[output.metricId]" :complete-history="constraints?.includes(output.metricId)" :disabled="disabled || loading || !!error" @patch="change(output,$event)" @inherit="inherit(output.metricId)" />
@@ -12,6 +12,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from './MetricRequestFailure.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import HistoryRecordingEditor from './template/HistoryRecordingEditor.vue'
