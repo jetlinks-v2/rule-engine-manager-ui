@@ -93,6 +93,30 @@ test('同一结果在缩略图和详情中使用相同量纲与对称坐标，�
   } finally {view.app.unmount()}
 })
 
+test('派生结果展示自己的单位，历史趋势不会把当前值的单位套到旧记录上', async () => {
+  const current = { metricId:'deviation', evaluationTime:400, value:16.5, unit:'pp' }
+  const output = { metricId:'deviation', valueType:'double' }
+  const template = { definitions:[{ id:'deviation', options:{ unitFromInput:'point', differenceUnit:true } }] }
+  const props = reactive({ template, output, current, values:[
+    { metricId:'deviation', evaluationTime:100, value:3, unit:'°C' },
+    { metricId:'deviation', evaluationTime:200, value:6, unit:'°C' },
+  ] })
+  const trend = mount('components/Metric/MetricTrend.vue', props)
+  const reading = mount('components/Metric/MetricValue.vue', { output, value:current })
+  const chart = () => walk(trend.root, node => node.type === 'chart')[0].props.option
+  try {
+    assert.match(textContent(reading.root), /16.5.*pp/)
+    assert.equal(chart().yAxis.name, '°C')
+    assert.equal(chart().tooltip.valueFormatter(6), '6 °C')
+    props.values.push({ metricId:'deviation', evaluationTime:300, value:4 })
+    await flush()
+    assert.equal(chart().yAxis.name, '', '没有单位的旧记录不借用其他记录的单位')
+    props.values[2].unit = '%'
+    await flush()
+    assert.equal(chart().yAxis.name, '', '混合单位不标记为同一单位')
+  } finally { trend.app.unmount(); reading.app.unmount() }
+})
+
 test('共享目录迟到和语言变动不新增请求，来源卡片和关联卡片使用同一说明',async()=>{
   const directory=ref([]),props=reactive({output:output()})
   const {metricAggregationsKey}=load('components/Metric/calculatorContext.ts')

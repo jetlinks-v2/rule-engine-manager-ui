@@ -48,14 +48,15 @@ import { historyRecords, STATE_SAMPLE_LIMIT } from './history/projection'
 import type { HistoryEntry } from './history/projection'
 import { useHistoryKind } from './history/useHistoryTimeline'
 import { metricOutputPresentation } from './outputPresentation'
-import { metricStatisticBaseline, metricStatisticSigned, metricStatisticUnit, statisticMessages } from './statisticPresentation'
+import { useValueUnit } from '@jetlinks-web-core/hooks/useValueUnit'
+import { metricRecordedUnit, metricStatisticBaseline, metricStatisticSigned, metricStatisticUnit, statisticMessages } from './statisticPresentation'
 import MetricStatisticSummary from './MetricStatisticSummary.vue'
 import type { MetricStateLabel, MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
 const props = defineProps<{ values: MetricValue[]; current?:MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; compact?: boolean; bounds?: [number, number]; limited?: boolean; labels?:MetricStateLabel[]; stateOutput?:boolean; canInspectSource?:boolean; unavailable?:boolean; sampleInterval?:number;integrated?:boolean;resetSelection?:number;selectedValue?:MetricValue;aggregated?:boolean }>()
 const emit = defineEmits<{ (event:'source'):void;(event:'select',entry:HistoryEntry|undefined,pinned:boolean):void }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const { token } = theme.useToken()
-const displayUnit=computed(()=>metricStatisticUnit(props.output,t,props.current,props.unit))
+
 const baseline=computed(()=>metricStatisticBaseline(props.output))
 const observedKind = useHistoryKind(toRef(props, 'values'), toRef(props, 'current'))
 const declared = computed(() => metricOutputPresentation(props.output,{labels:props.labels}).history)
@@ -65,6 +66,13 @@ const visibleValues = computed(() => props.values.filter(value => {
   const time = resultTime(value)
   return time != null && (!props.bounds || time >= props.bounds[0] && time <= props.bounds[1])
 }))
+const inheritsUnit = computed(() => {
+  const rule = props.template?.definitions.find(item => item.id === props.output?.metricId)
+  return typeof (rule?.options as { unitFromInput?: string } | undefined)?.unitFromInput === 'string'
+})
+const displayUnit = useValueUnit(() => inheritsUnit.value
+  ? metricStatisticUnit(undefined,t,{ unit:metricRecordedUnit(visibleValues.value.filter(value => value.value != null)) })
+  : metricStatisticUnit(props.output,t,props.current,props.unit))
 const records = computed(() => historyRecords(visibleValues.value, undefined, !!declaredState.value))
 const numericPoints = computed(() => metricChartPoints(visibleValues.value,props.sampleInterval))
 // 只有两侧都没有连续读数的孤立点需要常显标记，不能因一个孤点打开整条曲线的标记。

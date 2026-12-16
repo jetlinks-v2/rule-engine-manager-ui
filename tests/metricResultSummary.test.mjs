@@ -3,19 +3,56 @@ import test from 'node:test'
 import { h, ref } from 'vue'
 import { createMetricLoader, createMetricRenderer, textContent, walk } from './helpers/metricRuntime.mjs'
 
-const StatusTag = createMetricLoader()('components/StatusTag/index.vue')
-const load = createMetricLoader({ '@jetlinks-web-core/components/StatusTag/index.vue':StatusTag, 'vue-i18n': { useI18n: () => ({ t: translate, locale: ref('zh') }) } })
-const { metricResultSummary, metricCardReading, metricResultFacts, metricVisibleOutputs } = load('components/Metric/resultSummary.ts')
+const load = createMetricLoader({ 'vue-i18n': { useI18n: () => ({ t: translate, locale: ref('zh') }) } })
+const { metricResultSummary, metricCardReading, metricCardCountdown, metricResultFacts, metricVisibleOutputs } = load('components/Metric/resultSummary.ts')
 const { metricMessages } = load('components/Metric/messages.ts')
 const MetricValue = load('components/Metric/MetricValue.vue').default
 const MetricStateDuration = load('components/Metric/MetricStateDuration.vue').default
-const { metricCardUsesStateText } = load('components/Metric/builtinReading.ts')
+const dots = root => walk(root, node => node.props.class === 'metric-state-text__dot')
 function translate(key, params = {}) {
   return (metricMessages.zh[key] || key).replace(/\{(\w+)\}/g, (_, name) => params[name])
 }
 const stamp = Date.UTC(2026, 0, 1)
 const value = (value, options = {}) => ({ metricId:'result', value, evaluationTime:stamp, status:'success', quality:{valid:true}, ...options })
 const companion = (facts, options = {}) => value(facts, {metricId:'facts', ...options})
+
+test('forecast countdown ticks toward the recorded target and stops on stale or mismatched evidence', () => {
+  const output = { metricId:'risk', options:{cardReading:{showEstimated:true,countdown:{ output:'crossing', validityParameter:'h', defaultValidity:60_000,
+    label:{zh:'预计 {duration}后到达井口'},elapsedLabel:{zh:'预计时刻已到，待实测确认'} }}} }
+  const estimated = { status:'fallback', reason:'estimatedInput', inputTimeEnd:stamp-1_000, quality:{valid:true,estimated:true} }
+  const state = value(2,estimated), target = value(stamp+20_000,estimated)
+  const read = (now, crossing=target, parameters) => metricCardCountdown(output,state,{crossing},parameters,stamp+now,'zh-CN',translate)
+  assert.equal(read(0),'预计 20秒后到达井口')
+  assert.equal(read(1_000),'预计 19秒后到达井口')
+  assert.equal(read(20_000),'预计时刻已到，待实测确认')
+  assert.equal(read(59_000),undefined)
+  assert.equal(read(10_000,target,{h:10_000}),undefined)
+  assert.equal(read(0,{...target,evaluationTime:stamp-1000}),undefined)
+  assert.equal(read(0,{...target,inputTimeEnd:stamp-2000}),undefined)
+})
+
+test('opt-in forecast cards show the declared dot and a same-observation countdown beside the state', () => {
+  const risk = { metricId:'risk', valueType:'enum', persist:false, options:{ cardTrendOutput:'margin',
+    cardReading:{ showEstimated:true, detailOutput:'eta', detailLabel:{ zh:'预计剩余' } } } }
+  const template = { id:'custom', inputDefinitions:[], definitions:[{ id:'risk', resultType:{ type:'enum', elements:[{value:2,text:'预计即将到达井口',icon:'color:#fa8c16'}] } }],
+    outputs:[risk,{ metricId:'margin', label:'距井口水位余量', valueType:'double', unit:'m', persist:true },{ metricId:'eta', unit:'min', persist:false }] }
+  const estimated = { status:'fallback', reason:'estimatedInput', quality:{ valid:true, estimated:true }, inputTimeEnd:stamp-1000 }
+  const state = value(2, { ...estimated, metricId:'risk' })
+  const eta = value(6.56, { ...estimated, metricId:'eta' })
+  const margin = value(12.3,{ metricId:'margin', unit:'m' })
+  const latest = { risk:state, eta, margin }
+  assert.equal(metricCardReading(risk,state,undefined,template,latest,'zh',translate).detail,'预计剩余 6分 33秒')
+  for (const blocked of [{evaluationTime:stamp-60000},{inputTimeEnd:stamp-2000},{quality:{estimated:true,stale:true}},{reason:'inputMissing'}]) {
+    assert.equal(metricCardReading(risk,state,undefined,template,{ ...latest, eta:{ ...eta,...blocked } },'zh',translate).detail,undefined)
+  }
+  const { renderer, root } = createMetricRenderer()
+  try {
+    renderer.render(h(MetricValue,{ template, output:risk, value:state, summary:true, hideFeedback:true,
+      cardDetail:metricCardReading(risk,state,undefined,template,latest,'zh',translate).detail }),root)
+    assert.equal(dots(root)[0]?.props.style.backgroundColor,'#fa8c16')
+    assert.match(textContent(root),/预计剩余/)
+  } finally { renderer.render(null,root) }
+})
 const spec = resultSummary => ({metricId:'result', options:{resultSummary}})
 const disk = spec({kind:'readings',readings:[
   { key:'capacity', states:[1,3], name:{zh:'磁盘容量使用率'}, unit:'%', threshold:'limit', showThreshold:true },
@@ -93,6 +130,44 @@ test('card health grade uses the matched enum, not the rounded score', () => {
   assert.equal(metricCardReading(output,value(90),undefined,template,{healthLevel:{...level,evaluationTime:stamp-1}},'zh').detail,undefined)
 })
 
+test('level-first cards keep the score as supporting text and never present a missing score as zero', () => {
+  const output = { metricId:'score', unit:'分', options:{cardReading:{levelOutput:'level',levelFirst:true}} }
+  const template = { definitions:[{id:'level',resultType:{type:'enum',elements:[
+    { value:'healthy', text:'健康', icon:'color:#52c41a' }, { value:'unknown', text:'未评估', icon:'color:#8c8c8c' },
+  ]}}] }
+  const {renderer,root}=createMetricRenderer()
+  const read = (score, level) => metricCardReading(output,score,undefined,template,{level},'zh')
+  const draw = (score, level) => {
+    const presentation = read(score,level)
+    renderer.render(h(MetricValue,{summary:true,hideFeedback:true,value:score,output,cardPrimaryState:presentation.primaryState}),root)
+  }
+  try {
+    assert.equal(read(value(100),value('healthy',{evaluationTime:stamp-1})).primaryState,undefined)
+    assert.equal(read(value(100,{dataVersion:'v2'}),value('healthy',{dataVersion:'v1'})).primaryState,undefined)
+    draw(value(100),value('healthy'))
+    assert.match(textContent(root),/健康100 分/)
+    assert.equal(dots(root)[0].props.style.backgroundColor,'#52c41a')
+    assert.match(dots(root)[0].parent.props.class,/is-primary/)
+    draw(value(null,{status:'invalid'}),value('unknown'))
+    assert.equal(textContent(root),'未评估')
+  } finally { renderer.render(null,root) }
+})
+
+test('the observation caption only uses a valid matching calculation and source timestamp', () => {
+  const output = { metricId:'condition', options:{cardReading:{observationLabel:{zh:'当前值',en:'Reading'}}} }
+  const current = value(2,{inputTimeEnd:stamp-500})
+  const facts = companion(36.5,{inputTimeEnd:stamp-500,unit:'°C'})
+  const read = (result, observation) => metricCardReading(output,result,observation,undefined,undefined,'zh').observation
+  assert.deepEqual(read(current,facts),{label:'当前值',value:36.5,unit:'°C'})
+  assert.equal(read(current,{...facts,value:0,unit:undefined}).value,0)
+  assert.equal(read(current,{...facts,inputTimeEnd:facts.inputTimeEnd-1}),undefined)
+  assert.equal(read(current,{...facts,evaluationTime:stamp-1}),undefined)
+  assert.equal(read(current,{...facts,value:null}),undefined)
+  assert.equal(read(current,{...facts,quality:{stale:true}}),undefined)
+  assert.equal(read({...current,quality:{estimated:true}},facts),undefined)
+  assert.equal(read({...current,reason:'inputExpired'},facts),undefined)
+})
+
 test('periodic reporting hints use counts from the same evaluation and put the scale on the grade', () => {
   const ratio = { metricId:'missingRate', displayHint:{zh:'漏报比例。'}, options:{cardReading:{
     noteWithValues:{zh:'应报 {expected} 条，漏报 {missing} 条。'}, noteOutputs:{expected:'expectedCount',missing:'missingCount'},
@@ -113,7 +188,7 @@ test('periodic reporting hints use counts from the same evaluation and put the s
 test('readings use only declared enum and boolean colors and skip stale, estimated or absent results', () => {
   const { renderer, root } = createMetricRenderer()
   const labels = [{value:0, name:'正常', icon:'color:#52c41a'}, {value:true, name:'状态成立', icon:'color:#fa8c16'}]
-  const color = () => walk(root, node => node.props.class?.includes('has-state-color'))[0]?.props.style['--metric-state-color']
+  const color = () => dots(root)[0]?.props.style.backgroundColor
   try {
     for (const [sample, expected] of [
       [value(0), '#52c41a'], [value(true, {status:'partial'}), '#fa8c16'],
@@ -127,16 +202,7 @@ test('readings use only declared enum and boolean colors and skip stale, estimat
   } finally { renderer.render(null,root) }
 })
 
-test('the pilot uses state text for built-ins and previously saved copies only', () => {
-  assert.equal(metricCardUsesStateText({id:'iot-communication-observation'}),true)
-  assert.equal(metricCardUsesStateText({id:'iot-edge-gateway-operational-health-1a2b34cd'}),true)
-  assert.equal(metricCardUsesStateText({id:'iot-periodic-reporting-quality-1a2b34cd'}),true)
-  assert.equal(metricCardUsesStateText({id:'my-health',options:{authoring:{reference:{builtin:true,id:'iot-edge-gateway-operational-health'}}}}),true)
-  assert.equal(metricCardUsesStateText({id:'iot-edge-gateway-operational-health-report'}),false)
-  assert.equal(metricCardUsesStateText({id:'iot-state-duration'}),false)
-})
-
-test('state-first cards label observed and known durations without changing detail mode', () => {
+test('state-first cards show elapsed time and retain the hint for unknown starts', () => {
   const { renderer, root } = createMetricRenderer()
   const labels = [{value:0,name:'连接正常',icon:'color:#52c41a'}]
   const sample = (startKnown, validUntil = stamp + 5000) => value(0, {state:{
@@ -148,34 +214,40 @@ test('state-first cards label observed and known durations without changing deta
   try {
     draw(sample(false))
     const [reading] = walk(root,node=>node.props.class === 'state-duration__reading')
-    assert.match(textContent(reading),/连接正常已观测 40秒诊断/)
-    assert.doesNotMatch(textContent(root),/至少/)
-    assert.equal(walk(root,node=>node.props.class?.includes('has-state-color'))[0].props.style['--metric-state-color'],'#52c41a')
+    assert.match(textContent(reading),/连接正常已持续 40秒诊断/)
+    assert.doesNotMatch(textContent(root),/至少|已观测/)
+    assert.equal(walk(reading, node => /实际开始时间可能更早/.test(node.props.title || '')).length, 1)
+    assert.equal(dots(root)[0].props.style.backgroundColor,'#52c41a')
+    assert.match(dots(root)[0].parent.props.class,/is-primary/)
     draw(sample(true))
     assert.match(textContent(root),/连接正常已持续 40秒诊断/)
+    assert.equal(walk(root, node => /实际开始时间可能更早/.test(node.props.title || '')).length, 0)
     draw(undefined)
     assert.match(textContent(root),/等待观测/)
     assert.doesNotMatch(textContent(root),/0秒/)
     draw(sample(false,stamp-1))
     assert.match(textContent(root),/状态暂无法确认/)
-    assert.equal(walk(root,node=>node.props.class?.includes('has-state-color')).length,0)
+    assert.equal(dots(root).length,0)
     draw(sample(false),{detail:true})
     assert.match(textContent(root),/至少40秒/)
   } finally { renderer.render(null,root) }
 })
 
-test('colored state readings use the exact enum colors used by state charts', () => {
+test('the shared marker colors only the dot in primary and secondary readings', () => {
   const {renderer,root}=createMetricRenderer()
-  const labels = ['#52c41a','#ff4d4f','#8c8c8c','#fa8c16','#1677ff','#faad14'].map((color,index)=>({value:index,name:`state${index}`,icon:`color:${color}`}))
-  const status = () => walk(root,node=>node.props.class?.includes('status-tag--text'))[0]
+  const colors = ['#52c41a','#ff4d4f','#8c8c8c','#fa8c16','#1677ff','#faad14']
+  const labels = colors.map((color,index)=>({value:index,name:`state${index}`,icon:`color:${color}`}))
   try {
-    for (const [index,tone] of ['success','error','disabled','warning','info','default'].entries()) {
-      renderer.render(h(MetricValue,{inline:true,hideFeedback:true,stateText:true,labels,value:value(index)}),root)
-      assert.match(status().props.class,new RegExp(`status-tag--${tone}`))
-      assert.equal(status().props.style['--status-tag-color'],labels[index].icon.slice('color:'.length))
+    for (const primary of [true, false]) for (const [index,color] of colors.entries()) {
+      renderer.render(h(MetricValue,{summary:primary,inline:!primary,hideFeedback:true,labels,value:value(index)}),root)
+      assert.equal(dots(root).length,1)
+      const [dot] = dots(root)
+      assert.equal(dot.props.style.backgroundColor,color)
+      assert.equal(dot.props['aria-hidden'],'true')
+      assert.equal(dot.parent.props.class.includes('is-primary'),primary)
+      assert.equal(dot.parent.props.style,undefined)
+      assert.equal(textContent(dot.parent),`state${index}`)
     }
-    renderer.render(h(MetricValue,{inline:true,hideFeedback:true,stateText:true,labels,value:value(0,{quality:{valid:true,stale:true}})}),root)
-    assert.equal(status(),undefined)
   } finally { renderer.render(null,root) }
 })
 

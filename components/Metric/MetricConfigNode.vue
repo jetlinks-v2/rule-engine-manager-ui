@@ -12,7 +12,7 @@
       <p v-if="input.minSamples">{{ t('configMinSamples', { count:input.minSamples }) }}</p>
       <p v-if="input.maxGap">{{ t('maxGap') }} · {{ simulationDuration(input.maxGap, t) }}</p>
       <p><AIcon type="SafetyOutlined" />{{ t(input.presence === 'optional' ? 'inputOptionalHint' : input.presence === 'defaultValue' ? 'inputDefaultHint' : 'inputRequiredHint') }}<template v-if="input.presence === 'defaultValue'"> · {{ metricValueText(input.defaultValue) }}</template></p>
-      <p v-if="input.unit">{{ t('inputUnit') }} · {{ input.unit }}<template v-if="description?.unit"> / {{ t('configSourceUnit') }} · {{ description.unit }}</template></p>
+      <p v-if="input.unit || description?.unit"><template v-if="input.unit">{{ t('inputUnit') }} · {{ input.unit }}</template><template v-if="description?.unit">{{ input.unit ? ' / ' : '' }}{{ t('configSourceUnit') }} · {{ description.unit }}</template></p>
       <details v-if="mapping"><summary>{{ t('dataDetails') }}</summary><code>{{ mapping.thingType || configuration.targetType }} / {{ mapping.thingId || (configuration.scope === 'children' ? t('currentMember') : configuration.targetId) }} / {{ mapping.id }}</code></details>
     </template>
     <template v-else-if="rule">

@@ -5,7 +5,7 @@
       <div class="metric-type-results__time"><MetricTimeRange v-model:range="view.trends.range.value" v-model:custom-range="view.trends.customRange.value" compact hide-label /><MetricRefreshInterval v-if="feed.items.value.length" v-model:value="view.interval.value" /><a-button type="text" size="small" :aria-label="t('refresh')" :title="t('refresh')" :loading="feed.loading.value" @click="refresh"><AIcon type="ReloadOutlined" /></a-button></div>
     </div>
     <div ref="viewport" class="metric-type-results__data">
-      <a-alert v-if="results.query.state.value.status==='error'" type="error" show-icon :message="results.query.state.value.message"><template #action><a-button @click="results.refresh">{{ t('retry') }}</a-button></template></a-alert>
+      <MetricRequestFailure v-if="results.query.state.value.status==='error'" :description="results.query.state.value.message"><template #action><a-button type="link" size="small" @click="results.refresh">{{ t('retry') }}</a-button></template></MetricRequestFailure>
       <a-skeleton v-if="!feed.items.value.length && feed.loading.value" active :paragraph="{rows:4}" />
       <div v-else class="metric-type-results__grid">
         <MetricCardShell v-for="group in groups" :key="group.key" :title="group.primary.config?.name || group.primary.template?.name || group.primary.title || t(group.primary.unavailable ? 'noAccess' : 'readFailed')" :icon="metricConfigurationIcon(group.primary.template,group.primary.config)">
@@ -27,6 +27,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import {computed,ref,toRef} from 'vue'
 import {useI18n} from 'vue-i18n'
 import JlDrawerShell from '@jetlinks-web-core/components/JlDrawerShell/index.vue'

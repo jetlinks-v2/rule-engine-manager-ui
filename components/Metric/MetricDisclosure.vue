@@ -1,11 +1,11 @@
 <template>
-  <details class="metric-disclosure">
+  <details class="metric-disclosure" :open="defaultOpen">
     <summary><AIcon type="RightOutlined" class="metric-disclosure__chevron" /><AIcon :type="icon" /><span>{{ title }}</span></summary>
     <div class="metric-disclosure__content"><slot /></div>
   </details>
 </template>
 <script setup lang="ts">
-defineProps<{ title: string; icon: string }>()
+defineProps<{ title: string; icon: string; defaultOpen?: boolean }>()
 </script>
 <style scoped>
 .metric-disclosure { min-width:0; border-top:1px solid var(--line) }

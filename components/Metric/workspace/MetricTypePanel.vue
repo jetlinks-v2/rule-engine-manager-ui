@@ -18,7 +18,7 @@
       <MetricCollection v-if="inspected?.scope==='children'" :context="configurationContext(inspected)" :scope="{memberType:inspected.targetType,label:typeName(inspected.targetType),icon:provider.icon || 'AppstoreOutlined'}" :selection="{templateId:inspected.templateId}" />
       <section v-else-if="inspected" class="metric-type-panel__members">
         <a-input-search v-model:value="memberKeyword" allow-clear :placeholder="t('searchObjects',{type:typeName(inspected.targetType)})" @search="searchMembers" />
-        <a-alert v-if="memberError" type="error" show-icon :message="memberError"><template #action><a-button @click="loadMembers">{{ t('retry') }}</a-button></template></a-alert>
+        <MetricRequestFailure v-if="memberError" :description="memberError"><template #action><a-button type="link" size="small" @click="loadMembers">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <a-table :data-source="members.data" :loading="memberLoading" :pagination="false" row-key="id" size="middle" :columns="memberColumns">
           <template #bodyCell="{column,record}"><a-button v-if="column.key==='name'" type="link" @click="emit('openObject',{ownerType:inspected.targetType,ownerId:record.id})">{{ record.name }}</a-button><span v-else>{{ statusLabel(record) }}</span></template>
           <template #emptyText><a-empty :description="t('noRows',{type:typeName(inspected.targetType)})" /></template>
@@ -30,6 +30,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, defineAsyncComponent, nextTick, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import JlDrawerShell from '@jetlinks-web-core/components/JlDrawerShell/index.vue'

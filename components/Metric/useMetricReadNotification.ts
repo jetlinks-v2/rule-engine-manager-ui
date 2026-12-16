@@ -1,4 +1,4 @@
-import { notification } from 'ant-design-vue'
+import { metricErrorDescription, notifyMetricError } from './metricErrorNotification'
 import { watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { MetricContext } from './types'
@@ -8,9 +8,6 @@ export function useMetricReadNotification(context: () => MetricContext, readErro
   const { t } = useI18n({ useScope: 'global' })
   watch([() => context().ownerType, () => context().ownerId, readError], ([type, id, failure], previous) => {
     if (!failure || (previous[2] && type === previous[0] && id === previous[1])) return
-    notification.error({
-      key: 'metric-result-read', placement: 'topRight', style: { zIndex: 1040 }, message: title(),
-      description: /^timeout of \d+ms exceeded$/i.test(failure) ? t('comm.api.timeout') : failure,
-    })
+    notifyMetricError(title(), metricErrorDescription(failure, () => t('comm.api.timeout')), 'metric-result-read')
   }, { immediate: true })
 }

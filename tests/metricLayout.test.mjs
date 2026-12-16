@@ -90,3 +90,60 @@ test('固定高度缩略图同时适配宽高，复杂分支缩小且内容变�
     height=30;fit.refresh();await settle();assert.equal(fit.fontSize.value,4)
   }finally{app.unmount();Object.assign(globalThis,saved)}
 })
+
+test('公式以固定字号为测量基准，分式高度在像素临界点不会引起反复缩放', async () => {
+  const keys = ['requestAnimationFrame', 'cancelAnimationFrame', 'ResizeObserver', 'getComputedStyle', 'document']
+  const saved = Object.fromEntries(keys.map(key => [key, globalThis[key]]))
+  const queue = new Map(), observers = [], inline = new Map()
+  const variable = '--formula-thumbnail-size'
+  let frame = 0, fit, baseHeight = 50
+  globalThis.requestAnimationFrame = callback => { queue.set(++frame, callback); return frame }
+  globalThis.cancelAnimationFrame = id => queue.delete(id)
+  globalThis.ResizeObserver = class {
+    constructor(callback) { observers.push(callback) }
+    observe() {}
+    disconnect() {}
+  }
+  globalThis.document = undefined
+  const measuredSize = () => parseFloat(inline.get(variable)) || fit.fontSize.value
+  globalThis.getComputedStyle = () => ({ fontSize: String(measuredSize()) })
+  const viewport = ref({ clientWidth: 182, clientHeight: 50 })
+  const content = ref({
+    style: {
+      getPropertyValue: key => inline.get(key) ?? '', getPropertyPriority: () => '',
+      setProperty: (key, value) => inline.set(key, value), removeProperty: key => inline.delete(key),
+    },
+    scrollWidth: 250,
+    // 浏览器实测：按当前字号反推时，11.5px 的 47px 与 11.7px 的 49px 会相互触发。
+    get scrollHeight() { return measuredSize() === 11.5 ? 47 : measuredSize() === 11.7 ? 49 : baseHeight },
+  })
+  const { renderer, root } = createMetricRenderer()
+  const useContentFit = createMetricLoader()('hooks/useContentFit.ts').useContentFit
+  const app = renderer.createApp({ setup() {
+    fit = useContentFit({ viewport, content, minSize: 4, maxSize: 12, axis: 'height', fontSizeVariable: variable })
+    return () => h('div')
+  } })
+  const measure = async () => {
+    await flush()
+    const callbacks = [...queue.values()]
+    queue.clear()
+    callbacks.forEach(callback => callback())
+    await flush()
+  }
+  try {
+    app.mount(root)
+    await measure()
+    assert.equal(fit.fontSize.value, 11.5)
+    for (let step = 0; step < 4; step++) {
+      observers[0](); await measure()
+      assert.equal(fit.fontSize.value, 11.5)
+    }
+    assert.equal(inline.has(variable), false, '基准字号不可留在界面上')
+    viewport.value.clientHeight = 42
+    observers[0](); await measure()
+    assert.equal(fit.fontSize.value, 9.6)
+    baseHeight = 30
+    fit.refresh(); await measure()
+    assert.equal(fit.fontSize.value, 12)
+  } finally { app.unmount(); Object.assign(globalThis, saved) }
+})

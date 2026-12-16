@@ -1,12 +1,13 @@
 <template>
   <div ref="marker" class="metric-panel__stream" role="status">
     <span v-if="state.loading"><a-spin size="small" /> {{ t('loadingMore') }}</span>
-    <a-alert v-else-if="state.error" type="error" show-icon :message="state.error"><template #action><a-button size="small" @click="emit('loadMore')">{{ t('retry') }}</a-button></template></a-alert>
+    <MetricRequestFailure v-else-if="state.error" :description="state.error"><template #action><a-button type="link" size="small" @click="emit('loadMore')">{{ t('retry') }}</a-button></template></MetricRequestFailure>
     <a-button v-else-if="state.hasMore" type="link" @click="emit('loadMore')">{{ t('loadMore') }}</a-button>
     <span v-else>{{ t('allLoaded') }}</span>
   </div>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from './MetricRequestFailure.vue'
 import { computed,ref,watch } from 'vue'
 import { useIntersectionObserver } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'

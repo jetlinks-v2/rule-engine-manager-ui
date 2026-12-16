@@ -1,8 +1,8 @@
 <template>
   <div class="metric-result">
-    <a-alert v-if="error" type="error" show-icon :message="t('readFailed')" :description="error">
-      <template #action><a-button size="small" @click="refresh">{{ t('retry') }}</a-button></template>
-    </a-alert>
+    <MetricRequestFailure v-if="error" :message="t('readFailed')" :description="error">
+      <template #action><a-button type="link" size="small" @click="refresh">{{ t('retry') }}</a-button></template>
+    </MetricRequestFailure>
     <a-alert v-if="inaccessible" type="warning" show-icon :message="t('noAccess')" />
     <div v-else>
       <div class="metric-result__summary">
@@ -41,6 +41,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from './MetricRequestFailure.vue'
 import { computed, inject, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MetricValueView from './MetricValue.vue'
