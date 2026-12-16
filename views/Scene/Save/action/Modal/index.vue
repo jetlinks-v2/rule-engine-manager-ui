@@ -2,7 +2,6 @@
     <ActionPickerModal
       v-if="!actionType"
       open
-      :supported-actions="[]"
       :actions="pickerActions"
       @cancel="onCancel"
       @select="selectAction"

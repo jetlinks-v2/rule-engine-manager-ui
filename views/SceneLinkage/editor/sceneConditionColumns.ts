@@ -19,6 +19,18 @@ const columnOf = (variable?: SceneVariable) => variable?.column || variable?.id
 
 const timeTermType = (variable?: SceneVariable) => variable?.termTypes?.find(item => item.id?.includes('time'))?.id || variable?.termTypes?.find(item => item.id === 'btw')?.id
 
+// 只解析当前动作之前的输出。以最终动作链计数，计入查询动作和手动触发的时间门控节点。
+export async function loadQuickActionVariables(form: SceneLinkageForm, index: number) {
+  if (!form.triggerKind) return []
+  const draft = buildRequest({ ...form, actions: form.actions.slice(0, index) })
+  const action = draft.branches[0].then[0].actions.length
+  try {
+    return resultData(await parseSceneVariables(draft, { branch: 0, branchGroup: 0, action }))
+  } catch {
+    return []
+  }
+}
+
 export const resolveSceneConditionColumns = async (form: SceneLinkageForm): Promise<SceneConditionColumns> => {
   if (!form.additionalConditions.length) return {}
 

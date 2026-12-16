@@ -45,7 +45,6 @@
 import DocumentHelp from '@jetlinks-web-core/components/DocumentHelp'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { SCENE_TRIGGER_CATEGORY_ORDER } from '../triggerPickerOptions'
 
 export type TriggerPickerOption = {
   value: string
@@ -83,18 +82,6 @@ const { t } = useI18n()
 const selectedProvider = ref('')
 // 外部关闭后重新打开始终从入口开始，避免残留上一轮的二级选择。
 watch(() => props.open, () => { selectedProvider.value = '' })
-const providerIcons: Record<string, string> = {
-  device: 'ApiOutlined',
-  timer: 'ClockCircleOutlined',
-  collector: 'DatabaseOutlined',
-  alarm: 'AlertOutlined',
-  'ai-event': 'RadarChartOutlined',
-  manual: 'ThunderboltOutlined',
-  multi: 'ClusterOutlined',
-  'iot-alarm': 'AlertOutlined',
-  'visual-alarm': 'EyeOutlined',
-}
-const providerOrder = [...SCENE_TRIGGER_CATEGORY_ORDER, 'collector', 'alarm', 'multi']
 const categories = computed(() => {
   if (props.mode === 'provider') {
     return props.options.map(item => ({
@@ -111,18 +98,13 @@ const categories = computed(() => {
   }
 
   const categoryId = (item: TriggerPickerOption) => item.category || item.provider
-  const providers = [
-    ...providerOrder.filter(provider => props.options.some(item => categoryId(item) === provider)),
-    ...props.options
-      .map(categoryId)
-      .filter(provider => !providerOrder.includes(provider)),
-  ]
+  const providers = props.options.map(categoryId)
   return [...new Set(providers)].map(provider => {
     const items = props.options.filter(item => categoryId(item) === provider)
     const providerInfo = items[0]
     return {
       provider,
-      icon: providerIcons[provider] || 'ThunderboltOutlined',
+      icon: providerInfo?.icon || 'ThunderboltOutlined',
       label: providerInfo?.categoryLabel || providerInfo?.providerLabel || t(`IotSceneLinkage.triggerType.${provider}`),
       description: providerInfo?.categoryDescription || providerInfo?.providerDescription || t(`IotSceneLinkage.triggerTypeDesc.${provider}`),
       // 快速模式把设备和定时的细分配置放在后续统一弹窗中，类型选择器只承担入口选择。

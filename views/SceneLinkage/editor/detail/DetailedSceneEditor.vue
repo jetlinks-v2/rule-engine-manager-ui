@@ -109,7 +109,7 @@ import { type SceneEditorMode, type SceneRuleRecord } from '../editorMode'
 import { findSceneCondition } from '../../sceneRule'
 import { useDetailedSceneDraft } from './useDetailedSceneDraft'
 import { assignmentKey, defaultBranches } from '@rule-engine-manager-ui/store/scene'
-import { isTriggerCategorySupported, SCENE_TRIGGER_CATEGORIES, SCENE_TRIGGER_CATEGORY_ORDER } from '../triggerPickerOptions'
+import { sceneTriggerOptions } from '../triggerPickerOptions'
 import { provideSceneNotifyLabels } from './useSceneNotifyLabels'
 const props = defineProps({
   rule: {
@@ -162,14 +162,14 @@ const timerTriggerRef = ref<{ openConfig: () => void }>()
 const collectorRef = ref<{ openConfig: () => void }>()
 const multiTriggerRef = ref<{ validate: () => string | undefined; openPicker: () => void }>()
 const saasTriggerRef = ref<{ validate: () => string | undefined; openConfig: () => void }>()
-// 告警查询也需要可选的来源，仅有 alarm-record-query 不能说明物联或视觉服务可用。
-const alarmTriggerOptions = computed(() => ([
-  { value: 'iot-alarm', source: 'iot-device', icon: 'AlertOutlined' },
-  { value: 'visual-alarm', source: 'visual-ai', icon: 'EyeOutlined' },
-] as const).filter(item => isTriggerCategorySupported(item.value, props.supportedTriggers)))
+const triggerOptions = computed(() => sceneTriggerOptions(props.triggerProviders, props.lockedTriggerProviders, t, 'detail'))
+// 触发类型锁只影响触发器编辑，不限制查询动作可以使用的告警来源。
+const alarmSources = computed(() => triggerOptions.value
+  .filter(item => item.provider === 'alarm')
+  .map(item => item.value === 'visual-alarm' ? 'visual-ai' as const : 'iot-device' as const))
 const actionOptions = computed(() => props.actionProviders
   .filter(item => {
-    if (item.provider === 'alarm-record-query') return alarmTriggerOptions.value.length > 0
+    if (item.provider === 'alarm-record-query') return alarmSources.value.length > 0
     if (item.provider === 'device-data') return props.supportedTriggers.includes('device')
     // 旧通知、告警动作只用于历史场景回显。
     return !['notify', 'alarm', 'trigger', 'relieve'].includes(item.provider)
@@ -191,58 +191,11 @@ provideSceneNotifyLabels(data)
 const nameRules = [{ required: true, message: t('IotSceneLinkage.message.nameRequired') }]
 const triggerRules = [{ required: true, message: t('IotSceneLinkage.message.triggerRequired') }]
 provide('action-options', actionOptions)
-provide('scene-alarm-sources', computed(() => alarmTriggerOptions.value.map(item => item.source)))
+provide('scene-alarm-sources', alarmSources)
 provide('readonly-action-providers', readOnlyActionProviders)
 // 详细模式复用原版动作树，但其资源选择入口需要采用新版范围选择流程。
 provide('scene-editor-mode', 'detail')
-const triggerIcons: Record<string, string> = {
-  device: 'ApiOutlined',
-  timer: 'ClockCircleOutlined',
-  collector: 'DatabaseOutlined',
-  alarm: 'AlertOutlined',
-  'ai-event': 'RadarChartOutlined',
-  manual: 'ThunderboltOutlined',
-  multi: 'ClusterOutlined',
-}
 
-/** Provider 可能返回 i18n key 或已翻译文案，两种响应都统一为最终显示文本。 */
-function resolveProviderText(value: string | undefined, fallbackKey: string) {
-  return value?.startsWith('IotSceneLinkage.') ? t(value) : value || t(fallbackKey)
-}
-/**
- * 共有入口复用快速模式的名称和说明，详细模式独有 Provider 保留后端返回的文案。
- */
-function toTriggerPickerOption(item: SceneProviderInfo): TriggerPickerOption {
-  const category = SCENE_TRIGGER_CATEGORIES[item.provider as keyof typeof SCENE_TRIGGER_CATEGORIES]
-  return {
-    value: item.provider,
-    provider: item.provider,
-    icon: triggerIcons[item.provider] || 'ThunderboltOutlined',
-    label: category ? t(category.label) : resolveProviderText(item.name, `IotSceneLinkage.triggerType.${item.provider}`),
-    description: category ? t(category.description) : resolveProviderText(item.description, `IotSceneLinkage.triggerTypeDesc.${item.provider}`),
-  }
-}
-const triggerOptions = computed<TriggerPickerOption[]>(() => props.triggerProviders
-  // 多条件由“添加触发规则”自动升级，不作为独立的首次触发方式入口。
-  .filter(item => item.provider !== 'multi' && props.supportedTriggers.includes(item.provider))
-  .flatMap<TriggerPickerOption>(item => {
-    const disabled = Boolean(props.lockedTriggerProviders.length && !props.lockedTriggerProviders.includes(item.provider))
-    const disabledReason = 'IotSceneLinkage.message.triggerProviderLocked'
-    if (item.provider === 'alarm') {
-      return alarmTriggerOptions.value.map(({ value, icon }) => ({
-        value, icon, provider: item.provider, disabled, disabledReason,
-        label: t(SCENE_TRIGGER_CATEGORIES[value].label),
-        description: t(SCENE_TRIGGER_CATEGORIES[value].description),
-      }))
-    }
-    return [{ ...toTriggerPickerOption(item), disabled, disabledReason }]
-  }).sort((left, right) => {
-    const rank = (value: string) => {
-      const index = SCENE_TRIGGER_CATEGORY_ORDER.indexOf(value)
-      return index < 0 ? SCENE_TRIGGER_CATEGORY_ORDER.length : index
-    }
-    return rank(left.value) - rank(right.value)
-  }))
 // 首次与追加使用相同 Provider 入口，设备、定时的细分方式在后续配置弹窗选择。
 const multiTriggerOptions = computed<TriggerPickerOption[]>(() => triggerOptions.value.map(item => ({
   ...item,

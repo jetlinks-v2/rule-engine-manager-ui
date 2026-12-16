@@ -36,7 +36,7 @@
 					<p v-if="!hasTrigger" class="scene-editor__empty-hint">{{ $t('IotSceneLinkage.editor.triggerEmptyHint') }}</p>
 					<template v-if="isMulti"><MultiTriggerCard v-for="(item, index) in form.multiTriggers" :key="item.clientId" :trigger="item" :index="index" :removable="isEditing || form.multiTriggers.length > 1" :auto-open="pendingMultiTriggerClientId === item.clientId" @opened="pendingMultiTriggerClientId = undefined" @cancel-new="removeMultiTrigger(index)" @remove="removeMultiTrigger(index)"/></template>
 					<SceneNodeCard v-else-if="hasTrigger" :class="{ 'scene-editor__invalid': hasError('trigger') }" variant="trigger" :title="triggerNodeTitle(form.triggerKind, t)" :number="$t('IotSceneLinkage.editor.conditionNumber', { index: 1 })">
-						<template #icon><span class="scene-editor__trigger-icon" :style="{ color: form.triggerKind === 'ai-event' ? '#1E5EFF' : triggerIcon.color, background: form.triggerKind === 'ai-event' ? '#E8F0FF' : triggerIcon.background }"><svg v-if="triggerIcon.path" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path :d="triggerIcon.path"/></svg><AIcon v-else :type="form.triggerKind === 'ai-event' ? 'RadarChartOutlined' : triggerIcon.type"/></span></template>
+						<template #icon><span class="scene-editor__trigger-icon" :style="{ color: triggerIcon.color, background: triggerIcon.background }"><svg v-if="triggerIcon.path" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path :d="triggerIcon.path"/></svg><AIcon v-else :type="triggerIcon.type"/></span></template>
 						<template #actions><a-tooltip :title="$t('IotSceneLinkage.action.edit')"><a-button v-if="isDevice || form.triggerKind !== 'manual'" type="text" :aria-label="$t('IotSceneLinkage.action.edit')" @click="isDevice ? openScope() : openTriggerEditor()"><AIcon type="EditOutlined"/></a-button></a-tooltip><a-button type="text" danger :aria-label="$t('IotSceneLinkage.action.delete')" :title="$t('IotSceneLinkage.action.delete')" @click="clearTrigger"><AIcon type="DeleteOutlined"/></a-button></template>
 						<SceneTriggerSummary :form="form" />
 					</SceneNodeCard>
@@ -86,8 +86,8 @@
 					<DeviceActionRow v-else-if="action.type === 'device'" :action="action" :index="index" :auto-open="autoOpenActionIndex === index"
 					                 @opened="autoOpenActionIndex = undefined" @cancel-new="form.actions.splice(index, 1)" @update="updateAction(index, $event)" @remove="form.actions.splice(index, 1)"/>
 					<SceneNodeCard v-else :title="$t(`IotSceneLinkage.action.${action.type}`)" :icon="actionIcon(action.type)" :number="index + 1">
-						<template #actions><a-tooltip v-if="action.type === 'delay'" :title="$t('IotSceneLinkage.action.edit')"><a-button type="text" :aria-label="$t('IotSceneLinkage.action.edit')" @click="openDelayEditor(index)"><AIcon type="EditOutlined"/></a-button></a-tooltip><a-button type="text" danger :aria-label="$t('IotSceneLinkage.action.delete')" :title="$t('IotSceneLinkage.action.delete')" @click="form.actions.splice(index, 1)"><AIcon type="DeleteOutlined"/></a-button></template>
-						<SceneActionSummary v-if="action.type === 'delay'" :action="{ executor: 'delay', delay: action }" />
+						<template #actions><a-tooltip :title="$t('IotSceneLinkage.action.edit')"><a-button type="text" :aria-label="$t('IotSceneLinkage.action.edit')" @click="action.type === 'collector' ? openCollectorAction(index) : openDelayEditor(index)"><AIcon type="EditOutlined"/></a-button></a-tooltip><a-button type="text" danger :aria-label="$t('IotSceneLinkage.action.delete')" :title="$t('IotSceneLinkage.action.delete')" @click="form.actions.splice(index, 1)"><AIcon type="DeleteOutlined"/></a-button></template>
+						<SceneActionSummary :action="{ executor: action.type, delay: action, collector: action.config, options: action.options }" />
 					</SceneNodeCard>
 				</template>
 					<article v-if="legacyAlarmActionReadOnly" class="scene-editor__rule-card scene-editor__rule-card--action scene-editor__action-row--readonly"><header><span class="scene-editor__action-icon"><AIcon type="AlertOutlined"/></span><strong>{{ $t('IotSceneLinkage.summary.legacyAlarmAction') }}</strong></header><div class="scene-editor__rule-card-description">{{ $t('IotSceneLinkage.message.legacyConfigurationUnsupported') }}</div></article>
@@ -136,13 +136,14 @@
 		</main>
 		<TriggerPickerModal :open="triggerPickerVisible" :options="availableTriggerOptions" @cancel="cancelTriggerPicker"
 		                    @select="selectTriggerFromPicker"/>
-		<ActionPickerModal
-			:open="actionPickerVisible"
-			:supported-actions="supportedActions"
-			@cancel="actionPickerVisible = false"
-			@select-delay="addDelay"
-			@select-device="openAction('device')"
-			@select-notify="addNotifyAction"
+		<ActionPickerModal :open="actionPickerVisible" :actions="quickActions" @cancel="actionPickerVisible = false" @select="selectAction" />
+		<CollectorActionModal
+			v-if="collectorActionIndex !== undefined"
+			:name="collectorActionIndex"
+			:value="form.actions[collectorActionIndex]?.config"
+			:options="form.actions[collectorActionIndex]?.options"
+			@cancel="collectorActionIndex = undefined"
+			@save="saveCollectorAction"
 		/>
 		<DeviceScopeModal :open="scopeVisible" :title="scopeDialogTitle" :width="1180" :product-id="form.productId"
 		                  :model-value="{ selector: form.allDevices ? 'all' : form.dynamicScope ? form.dynamicScopeType : 'fixed', selectorValues: form.dynamicScope ? form.groupIds.map(value => ({ value })) : form.deviceIds.map((value, index) => ({ value, name: form.scopeOptions.names?.[index] })), options: form.scopeOptions, productId: form.productId, productName: form.productName }"
@@ -195,6 +196,13 @@
 			@update:model-value="form.alarm = $event"
 			@cancel="cancelTriggerEditor"
 			@save="saveTriggerEditor"
+		/>
+		<CollectorTriggerModal
+			v-else-if="form.triggerKind === 'collector' && triggerEditorVisible"
+			:value="form.collector"
+			:options="form.collectorOptions || {}"
+			@cancel="cancelTriggerEditor"
+			@save="saveCollectorTrigger"
 		/>
 		<AiEventTriggerRow
 			v-else-if="form.triggerKind === 'ai-event'"
@@ -288,15 +296,18 @@ import { onlyMessage } from '@jetlinks-web-core/utils/comm'
 import { isPrivateDeployment } from '@jetlinks-web-core/utils/deployment'
 import { createSceneLinkage, getProduct, getSceneDetail, queryCurrentSceneNotifyUser, queryProtocolUnits, querySceneNotifyMethods, querySceneNotifyUsers, querySceneSupportedActions, querySceneSupportedTriggers, updateSceneLinkage, type SceneNotifyMethod, type SceneNotifyUser, type SceneProviderInfo } from '../../../api/scene-linkage'
 import { canReceiveProfileBackedNotification, getNotifyUserOrganization, mergeNotifyUsersById } from '../../../utils/notifyUser'
-import { applyMultiTriggerForm, buildRequest, defaultForm, formatSceneDuration, MULTI_TRIGGER_PROVIDERS, normalizeResult, toForm, type SceneConditionForm, type SceneEditorMode, type SceneLinkageForm, type SceneMultiTriggerForm, type SceneTimeRange, type SceneTriggerKind } from '../utils'
+import { applyMultiTriggerForm, buildRequest, defaultForm, formatSceneDuration, MULTI_TRIGGER_PROVIDERS, normalizeResult, toForm, type SceneActionForm, type SceneConditionForm, type SceneEditorMode, type SceneLinkageForm, type SceneMultiTriggerForm, type SceneTimeRange, type SceneTriggerKind } from '../utils'
 import DetailedSceneEditor from './detail/DetailedSceneEditor.vue'
 import { createClearedDetailedDraft, mergeDetailedDraft, mergeQuickDraft, resolveInitialEditorMode, resolveLockedTriggerProviders, type SceneRuleRecord } from './editorMode'
 import { changeSceneNotifyMethod, isSceneNotifyConfigured, requiresSceneNotifyRecipients } from '../../../utils/sceneNotify'
 import IotAlarmTargetSelect, { type IotAlarmTargetSelectOption, type IotAlarmTargetSelectQuery } from './alarm/IotAlarmTargetSelect.vue'
-import { getSceneCompatibility } from '../sceneCompatibility'
-import { isTriggerCategorySupported, SCENE_TRIGGER_CATEGORIES } from './triggerPickerOptions'
+import { getSceneCompatibility, isValidCollectorTrigger, isValidCollectorAction } from '../sceneCompatibility'
+import { sceneTriggerOptions } from './triggerPickerOptions'
 import { hasUnsupportedLegacyAction, hasUnsupportedLegacyAlarmAction } from '../sceneRule'
 import ActionPickerModal from './components/ActionPickerModal.vue'
+import CollectorActionModal from '../../Scene/Save/action/Collector/index.vue'
+import CollectorTriggerModal from '../../Scene/Save/Collector/AddModal.vue'
+import type { TriggerCollector } from '../../Scene/typings'
 import ConditionPickerModal from './components/ConditionPickerModal.vue'
 import DeviceActionRow from './components/DeviceActionRow.vue'
 import SceneNodeCard from './components/SceneNodeCard.vue'
@@ -315,7 +326,7 @@ import ThingModelSelect from './components/ThingModelSelect.vue'
 import ThingModelValueInput from './components/ThingModelValueInput.vue'
 import TriggerPickerModal from './components/TriggerPickerModal.vue'
 import { formatDeviceScopeText, formatDeviceScopeTitle, formatProductScopeText, toTriggerScopeValue } from './deviceScopeLabel'
-import { resolveSceneConditionColumns } from './sceneConditionColumns'
+import { loadQuickActionVariables, resolveSceneConditionColumns } from './sceneConditionColumns'
 import { getTermTypes, setThingModelUnitNames, toThingModelOptions } from './thingModel'
 import { useMultiSceneTrigger } from './useMultiSceneTrigger'
 import { useScenePermission } from '@rule-engine-manager-ui/hook/usePermission'
@@ -428,7 +439,7 @@ const effectivePeriodHint = computed(() => {
   return t('IotSceneLinkage.debounce.effectivePeriodCustomHint', range)
 })
 const { activeMultiTriggerIndex, addingMultiTrigger, isMulti, showMultiTriggerControl, multiTriggerDisabledReason, canAddMultiTrigger, addMultiTrigger: beginMultiTrigger, cancelTriggerPicker: resetMultiTriggerPicker, removeMultiTrigger, selectMultiTrigger, selectTrigger: selectMultiTriggerKind } = useMultiSceneTrigger(form, supportedTriggers, () => { void loadMetadata(true) }, () => Boolean(route.params.id), clearTrigger)
-const hasTrigger = computed(() => Boolean(form.triggerKind)); const isEditing = computed(() => Boolean(route.params.id)); const isDevice = computed(() => ['property', 'event', 'online', 'offline', 'state'].includes(form.triggerKind)); const repeatTime = computed({ get: () => form.repeatTime, set: (value: string) => form.repeatTime = value }); const units = computed(() => ['seconds', 'minutes', 'hours'].map(value => ({ value, label: t(`IotSceneLinkage.unit.${value}`) }))); const weekOptions = computed(() => ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map((day, index) => ({ value: index + 1, label: t(`IotSceneLinkage.weekday.${day}`) }))); const monthDayOptions = computed(() => Array.from({ length: 31 }, (_, index) => ({ value: index + 1, label: t('IotSceneLinkage.monthDay', { day: index + 1 }) }))); const propertyOptions = computed(() => toThingModelOptions(properties.value, 'property')); const eventOptions = computed(() => toThingModelOptions(events.value, 'event')); const selectedProperty = computed(() => propertyOptions.value.find(item => item.value === form.propertyId)); const termOptions = computed(() => getTermTypes(selectedProperty.value?.valueType).map(value => ({ value, label: t(`IotSceneLinkage.term.${value}`) }))); const triggerText = computed(() => hasTrigger.value ? t(`IotSceneLinkage.trigger.${form.triggerKind}`) : t('IotSceneLinkage.rule.noTrigger')); const actionText = computed(() => form.actions.length ? form.actions.map(action => t(`IotSceneLinkage.action.${action.type}`)).join('、') : t('IotSceneLinkage.rule.noAction')); const scopeText = computed(() => formatDeviceScopeText(t, toTriggerScopeValue(form), { emptyText: t('IotSceneLinkage.placeholder.device') })); const scopeTitle = computed(() => formatDeviceScopeTitle(t, toTriggerScopeValue(form), { emptyText: t('IotSceneLinkage.placeholder.device') })); const triggerIcon = computed(() => ({ manual: { background: '#F2F3F5', color: '#4E5969', path: 'M9 1.5 3 9h4l-1 5.5L12 7H8l1-5.5Z' }, repeat: { background: '#E8F0FF', color: '#1E5EFF', path: 'M8 14.5a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13ZM8 4.5V8l2.5 1.5' }, date: { background: '#E6F5EE', color: '#0E8A5F', path: 'M2.5 3.5h11v10h-11ZM2.5 6.5h11M5.5 1.5v3M10.5 1.5v3' }, interval: { background: '#EFEBFF', color: '#6C4FE0', path: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 1.5v3h-3' }, property: { background: '#E6F5EE', color: '#0E8A5F', path: 'M2 12l3.5-3.5 2.5 2.5L14 5M14 5h-3.5M14 5v3.5' }, event: { background: '#FFECF0', color: '#D02F5A', path: 'M1.5 8h3L6 4l3 8 1.5-4h4' }, online: { background: '#E6F5EE', color: '#0E8A5F', type: 'LoginOutlined' }, offline: { background: '#F2F3F5', color: '#4E5969', type: 'LogoutOutlined' }, state: { background: '#EFEBFF', color: '#6C4FE0', type: 'SyncOutlined' }, alarm: { background: '#FFF1F0', color: '#FF4D4F', type: 'AlertOutlined' } }[form.triggerKind] || { background: '#F2F3F5', color: '#4E5969', type: 'ThunderboltOutlined' })); const hasError = (field: string) => validation.field === field; const errorMessage = (field: string) => hasError(field) ? t(validation.message) : ''
+const hasTrigger = computed(() => Boolean(form.triggerKind)); const isEditing = computed(() => Boolean(route.params.id)); const isDevice = computed(() => ['property', 'event', 'online', 'offline', 'state'].includes(form.triggerKind)); const repeatTime = computed({ get: () => form.repeatTime, set: (value: string) => form.repeatTime = value }); const units = computed(() => ['seconds', 'minutes', 'hours'].map(value => ({ value, label: t(`IotSceneLinkage.unit.${value}`) }))); const weekOptions = computed(() => ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].map((day, index) => ({ value: index + 1, label: t(`IotSceneLinkage.weekday.${day}`) }))); const monthDayOptions = computed(() => Array.from({ length: 31 }, (_, index) => ({ value: index + 1, label: t('IotSceneLinkage.monthDay', { day: index + 1 }) }))); const propertyOptions = computed(() => toThingModelOptions(properties.value, 'property')); const eventOptions = computed(() => toThingModelOptions(events.value, 'event')); const selectedProperty = computed(() => propertyOptions.value.find(item => item.value === form.propertyId)); const termOptions = computed(() => getTermTypes(selectedProperty.value?.valueType).map(value => ({ value, label: t(`IotSceneLinkage.term.${value}`) }))); const triggerText = computed(() => hasTrigger.value ? t(`IotSceneLinkage.trigger.${form.triggerKind}`) : t('IotSceneLinkage.rule.noTrigger')); const actionText = computed(() => form.actions.length ? form.actions.map(action => t(`IotSceneLinkage.action.${action.type}`)).join('、') : t('IotSceneLinkage.rule.noAction')); const scopeText = computed(() => formatDeviceScopeText(t, toTriggerScopeValue(form), { emptyText: t('IotSceneLinkage.placeholder.device') })); const scopeTitle = computed(() => formatDeviceScopeTitle(t, toTriggerScopeValue(form), { emptyText: t('IotSceneLinkage.placeholder.device') })); const triggerIcon = computed<{ background: string; color: string; path?: string; type?: string }>(() => ({ manual: { background: '#F2F3F5', color: '#4E5969', path: 'M9 1.5 3 9h4l-1 5.5L12 7H8l1-5.5Z' }, repeat: { background: '#E8F0FF', color: '#1E5EFF', path: 'M8 14.5a6.5 6.5 0 1 1 0-13 6.5 6.5 0 0 1 0 13ZM8 4.5V8l2.5 1.5' }, date: { background: '#E6F5EE', color: '#0E8A5F', path: 'M2.5 3.5h11v10h-11ZM2.5 6.5h11M5.5 1.5v3M10.5 1.5v3' }, interval: { background: '#EFEBFF', color: '#6C4FE0', path: 'M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 1.5v3h-3' }, property: { background: '#E6F5EE', color: '#0E8A5F', path: 'M2 12l3.5-3.5 2.5 2.5L14 5M14 5h-3.5M14 5v3.5' }, event: { background: '#FFECF0', color: '#D02F5A', path: 'M1.5 8h3L6 4l3 8 1.5-4h4' }, online: { background: '#E6F5EE', color: '#0E8A5F', type: 'LoginOutlined' }, offline: { background: '#F2F3F5', color: '#4E5969', type: 'LogoutOutlined' }, state: { background: '#EFEBFF', color: '#6C4FE0', type: 'SyncOutlined' }, 'ai-event': { background: '#E8F0FF', color: '#1E5EFF', type: 'RadarChartOutlined' }, collector: { background: '#E8F0FF', color: '#1E5EFF', type: 'DatabaseOutlined' }, alarm: { background: '#FFF1F0', color: '#FF4D4F', type: 'AlertOutlined' } }[form.triggerKind] || { background: '#F2F3F5', color: '#4E5969', type: 'ThunderboltOutlined' })); const hasError = (field: string) => validation.field === field; const errorMessage = (field: string) => hasError(field) ? t(validation.message) : ''
 const isTimerTrigger = computed(() => ['repeat', 'interval', 'date'].includes(form.triggerKind))
 const timerMethodOptions = computed(() => [
   { value: 'repeat', icon: 'CalendarOutlined', label: t('IotSceneLinkage.timer.fixed'), description: t('IotSceneLinkage.timer.fixedDescription') },
@@ -456,35 +467,7 @@ const selectedEventOutput = computed(() => eventOutputOptions.value.find(item =>
 const eventTermOptions = computed(() => getTermTypes(selectedEventOutput.value?.valueType).map(value => ({ value, label: t(`IotSceneLinkage.term.${value}`) })))
 const scopeDialogTitle = computed(() => t('IotSceneLinkage.title.selectDevices'))
 type QuickTriggerPickerKind = SceneTriggerKind | 'iot-alarm' | 'visual-alarm'
-const quickTriggerCategories = SCENE_TRIGGER_CATEGORIES
-// 快速配置的入口按用户场景排序；物联、视觉告警分别预设来源，但底层仍复用 alarm Provider。
-const triggerOptions = computed(() => [
-  { value: 'property', icon: 'RiseOutlined', provider: 'device', category: 'device' },
-  { value: 'event', icon: 'NotificationOutlined', provider: 'device', category: 'device' },
-  { value: 'online', icon: 'LoginOutlined', provider: 'device', category: 'device' },
-  { value: 'offline', icon: 'LogoutOutlined', provider: 'device', category: 'device' },
-  { value: 'state', icon: 'SyncOutlined', provider: 'device', category: 'device' },
-  { value: 'repeat', icon: 'ClockCircleOutlined', provider: 'timer', category: 'timer' },
-  { value: 'date', icon: 'CalendarOutlined', provider: 'timer', category: 'timer' },
-  { value: 'interval', icon: 'SyncOutlined', provider: 'timer', category: 'timer' },
-  { value: 'iot-alarm', icon: 'AlertOutlined', provider: 'alarm', category: 'iot-alarm' },
-  { value: 'visual-alarm', icon: 'EyeOutlined', provider: 'alarm', category: 'visual-alarm' },
-  { value: 'ai-event', icon: 'RadarChartOutlined', provider: 'ai-event', category: 'ai-event' },
-  { value: 'manual', icon: 'ThunderboltOutlined', provider: 'manual', category: 'manual' },
-].filter(item => isTriggerCategorySupported(item.category, supportedTriggers.value)).map(item => {
-  const category = quickTriggerCategories[item.category as keyof typeof quickTriggerCategories]
-  const kind = item.value === 'iot-alarm' || item.value === 'visual-alarm' ? 'alarm' : item.value
-  return {
-    ...item,
-    label: t(`IotSceneLinkage.trigger.${kind}`),
-    description: t(`IotSceneLinkage.triggerDesc.${kind}`),
-    categoryLabel: t(category.label),
-    categoryDescription: t(category.description),
-    // 编辑态仍展示全部触发器入口，避免用户误以为能力消失；不兼容 Provider 仅禁止选择。
-    disabled: Boolean(lockedTriggerProviders.value.length && !lockedTriggerProviders.value.includes(item.provider)),
-    disabledReason: 'IotSceneLinkage.message.triggerProviderLocked',
-  }
-}))
+const triggerOptions = computed(() => sceneTriggerOptions(triggerProviders.value, lockedTriggerProviders.value, t, 'quick'))
 const availableTriggerOptions = computed(() => {
   const options = addingMultiTrigger.value
     ? triggerOptions.value.map(item => MULTI_TRIGGER_PROVIDERS.some(provider => provider === item.provider)
@@ -493,7 +476,43 @@ const availableTriggerOptions = computed(() => {
     : triggerOptions.value
   return options
 })
-const actionIcon = (type: string) => type === 'delay' ? 'ClockCircleOutlined' : 'ControlOutlined'
+// 查询类动作由附加条件生成。只有提供了快速编辑器的动作才能直接添加。
+const actionEditors = {
+  delay: { icon: 'ClockCircleOutlined', label: 'delay', description: 'delay', open: addDelay },
+  device: { icon: 'ControlOutlined', label: 'device', description: 'device', open: () => openAction('device') },
+  collector: { icon: 'DatabaseOutlined', label: 'collector', description: 'collector', open: () => openCollectorAction() },
+  sceneNotify: { icon: 'NotificationOutlined', label: 'sendNotify', description: 'notify', open: addNotifyAction },
+} satisfies Record<SceneActionForm['type'], { icon: string; label: string; description: string; open: () => void }>
+const actionIcon = (type: SceneActionForm['type']) => actionEditors[type].icon
+const quickActions = computed(() => supportedActions.value
+  .filter((type): type is SceneActionForm['type'] => Object.hasOwn(actionEditors, type))
+  .map(value => {
+    const editor = actionEditors[value]
+    return {
+      value, icon: editor.icon, open: editor.open,
+      label: t(`IotSceneLinkage.action.${editor.label}`),
+      description: t(`IotSceneLinkage.actionDesc.${editor.description}`),
+    }
+  }))
+function selectAction(type: string) {
+  quickActions.value.find(item => item.value === type)?.open()
+}
+
+const collectorActionIndex = ref<number>()
+function openCollectorAction(index = form.actions.length) {
+  actionPickerVisible.value = false
+  collectorActionIndex.value = index
+}
+function saveCollectorAction(config: Record<string, unknown>, options: Record<string, unknown>) {
+  const index = collectorActionIndex.value
+  if (index === undefined) return
+  // 新增时只在确认后插入，编辑时保留 actionId。
+  updateAction(index, { ...form.actions[index], type: 'collector', config, options })
+  collectorActionIndex.value = undefined
+}
+provide('scene-editor-mode', 'quick')
+provide('quick-action-variables', (index: number) => loadQuickActionVariables(form, index))
+
 async function loadSceneProviders() {
   // 快速和详细配置使用同一次后端查询结果，切换模式不重复加载动作。
   const [triggers, actions] = await Promise.all([querySceneSupportedTriggers(), querySceneSupportedActions()])
@@ -536,6 +555,11 @@ function cancelTriggerEditor() {
   triggerEditorSnapshot.value = undefined
   triggerEditorWasNew.value = false
   triggerEditorVisible.value = false
+}
+function saveCollectorTrigger(collector: TriggerCollector, options: Record<string, unknown>) {
+  form.collector = collector
+  form.collectorOptions = options
+  saveTriggerEditor()
 }
 function saveTriggerEditor() {
   triggerEditorError.value = quickTimerValidation(form)
@@ -662,7 +686,7 @@ function confirmAiEventTrigger(value: SceneLinkageForm['aiEvent']) {
   form.aiEvent = value
   saveTriggerEditor()
 }
-function clearTrigger() { form.multiTriggers = undefined; form.triggerKind = '' as SceneTriggerKind; form.productId = undefined; form.productName = undefined; form.deviceIds = []; form.groupIds = []; form.propertyId = undefined; form.eventId = undefined; form.eventOutputId = undefined; form.eventOutputName = undefined; form.eventTermValue = undefined; form.termValue = undefined; form.alarm = { modes: [] }; form.aiEvent = defaultForm().aiEvent; productMetadata.value = { properties: [], functions: [], events: [] }; validation.field = '' }
+function clearTrigger() { form.multiTriggers = undefined; form.triggerKind = '' as SceneTriggerKind; form.productId = undefined; form.productName = undefined; form.deviceIds = []; form.groupIds = []; form.propertyId = undefined; form.eventId = undefined; form.eventOutputId = undefined; form.eventOutputName = undefined; form.eventTermValue = undefined; form.termValue = undefined; form.collector = undefined; form.collectorOptions = undefined; form.alarm = { modes: [] }; form.aiEvent = defaultForm().aiEvent; productMetadata.value = { properties: [], functions: [], events: [] }; validation.field = '' }
 function resetRepeatSelections() { form.repeatWeekdays = []; form.repeatMonthDays = [] }
 function changeRepeatCustomMode() { resetRepeatSelections() }
 function updateTriggerProperty(value: string) { const property = propertyOptions.value.find(item => item.value === value); const termTypes = getTermTypes(property?.valueType); form.propertyName = property?.label || value; form.termType = termTypes.includes(form.termType) ? form.termType : termTypes[0]; form.termValue = undefined; if (value && hasError('property')) { validation.field = ''; validation.message = '' } }
@@ -716,7 +740,7 @@ function saveDelayEditor() {
   cancelDelayEditor()
 }
 function openAction(type: 'device') { actionPickerVisible.value = false; form.actions.push({ type, config: { productId: '', selector: 'fixed', selectorValues: [], message: { messageType: '', properties: [] } } }); autoOpenActionIndex.value = form.actions.length - 1; clearActionValidationIfResolved() }
-function updateAction(index: number, action: any) { form.actions[index] = action; clearActionValidationIfResolved() }
+function updateAction(index: number, action: SceneActionForm) { form.actions[index] = action; clearActionValidationIfResolved() }
 function clearValidationField(field: string) { if (hasError(field)) { validation.field = ''; validation.message = '' } }
 function hasIncompleteDeviceAction(action: any) {
   if (action.type !== 'device') return false
@@ -740,6 +764,7 @@ function clearActionValidationIfResolved() {
   // 用户补齐当前错误对应的动作配置后，立即撤销红框和提示，避免旧校验状态滞留到下一次保存。
   if (hasError('action')) {
     if (validation.message === 'IotSceneLinkage.message.actionRequired' && form.actions.length) return clearValidationField('action')
+    if (validation.message === 'Collector.actions.index-6100078-13' && !form.actions.some(action => action.type === 'collector' && !isValidCollectorAction(action.config))) return clearValidationField('action')
     if (validation.message === 'IotSceneLinkage.message.deviceActionRequired' && !form.actions.some(hasIncompleteDeviceAction)) return clearValidationField('action')
     if (validation.message === 'IotSceneLinkage.message.deviceActionValueRequired' && !form.actions.some(hasMissingWritePropertyValue)) return clearValidationField('action')
   }
@@ -854,6 +879,7 @@ async function validate() {
   }
   if (isDevice.value && !form.productId) return invalid('product', 'IotSceneLinkage.message.selectProductFirst')
   if (isDevice.value && !form.allDevices && (form.dynamicScope ? !form.groupIds.length : !form.deviceIds.length)) return invalid('scope', 'IotSceneLinkage.message.deviceRequired')
+  if (form.triggerKind === 'collector' && !isValidCollectorTrigger(form.collector)) return invalid('trigger', 'Collector.actions.index-6100078-12')
   if (form.triggerKind === 'alarm' && !hasValidAlarmTrigger(form.alarm)) return invalid('alarm', 'IotSceneLinkage.message.alarmTriggerRequired')
   if (form.triggerKind === 'ai-event' && !hasValidAiEventTrigger(form.aiEvent)) return invalid('trigger', 'IotSceneLinkage.message.aiEventTriggerRequired')
   if (form.triggerKind === 'property' && (!form.propertyId || form.termValue === undefined || form.termValue === '')) return invalid('property', 'IotSceneLinkage.message.propertyRequired')
@@ -864,6 +890,7 @@ async function validate() {
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && condition.ranges.some(range => range.start === range.end))) return invalid('condition', 'IotSceneLinkage.message.timeRangeInvalid')
   if (form.additionalConditions.some(condition => condition.type === 'deviceProperty' && isEmptyValue(condition.value))) return invalid('condition', 'IotSceneLinkage.message.conditionValueRequired')
   if (!form.actions.length) return invalid('action', 'IotSceneLinkage.message.actionRequired')
+  if (form.actions.some(action => action.type === 'collector' && !isValidCollectorAction(action.config))) return invalid('action', 'Collector.actions.index-6100078-13')
   if (form.actions.some(hasIncompleteDeviceAction)) return invalid('action', 'IotSceneLinkage.message.deviceActionRequired')
   if (form.actions.some(hasMissingWritePropertyValue)) return invalid('action', 'IotSceneLinkage.message.deviceActionValueRequired')
   const missingFunctionInputs = (await Promise.all(form.actions.filter(action => action.type === 'device').map(getMissingFunctionInputs))).flat()
