@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { h, reactive, ref } from 'vue'
+import { h, provide, reactive, ref } from 'vue'
 import { resolve } from 'node:path'
 import { createMetricLoader, createMetricRenderer, flush, passthrough, sourceRoot, textContent, walk } from './helpers/metricRuntime.mjs'
 
@@ -93,10 +93,49 @@ test('同一结果在缩略图和详情中使用相同量纲与对称坐标，�
   } finally {view.app.unmount()}
 })
 
+test('超限幅度当前值按绑定属性展示单位，来源变化时不沿用旧单位', async () => {
+  const { metricSourcePickerKey } = load('components/Metric/useMetricSourceTemplate.ts')
+  const declared = { metricId:'deviation', valueType:'double', options:{ displayUnitFromInput:{ input:'point', difference:true } } }
+  const template = { inputDefinitions:[{ id:'point', valueType:{ type:'double' } }], definitions:[], outputs:[declared] }
+  const context = { ownerType:'device', ownerId:'device-1' }
+  const props = reactive({ template, output:declared, value:{ metricId:'deviation', value:3, dataVersion:'first' }, currentSource:{ context,
+    configuration:{ id:'config-1', dataVersion:'first', inputMappings:{ point:{ kind:'property', id:'temperature' } } } } })
+  const requests = []
+  const picker = ref({ describe:(_context,mappings) => new Promise(resolve => requests.push({ id:mappings.point.id, resolve })) })
+  const view = mount('components/Metric/MetricValue.vue', props, () => provide(metricSourcePickerKey,picker))
+  try {
+    await flush()
+    assert.equal(requests[0].id,'temperature')
+    requests[0].resolve({ point:{ unit:'°C', valueType:{ type:'double' } } })
+    await flush()
+    assert.match(textContent(view.root),/3.*°C/)
+    props.currentSource.configuration.dataVersion = 'second'
+    props.currentSource.configuration.inputMappings.point.id = 'humidity'
+    await flush()
+    assert.doesNotMatch(textContent(view.root),/°C|pp/)
+    assert.equal(requests.length,1,'旧结果不读取新绑定的单位')
+    props.value.dataVersion = 'second'
+    await flush()
+    assert.equal(requests[1].id,'humidity')
+    requests[1].resolve({ point:{ unit:'%', valueType:{ type:'double' } } })
+    await flush()
+    assert.match(textContent(view.root),/3.*pp/)
+    props.value.unit = 'V'
+    await flush()
+    assert.match(textContent(view.root),/3.*V/)
+    assert.doesNotMatch(textContent(view.root),/pp/)
+    props.value.unit = undefined
+    props.currentSource = undefined
+    await flush()
+    assert.doesNotMatch(textContent(view.root),/°C|pp|V/)
+    assert.equal(requests.length,2,'历史行不查询当前绑定')
+  } finally { view.app.unmount() }
+})
+
 test('派生结果展示自己的单位，历史趋势不会把当前值的单位套到旧记录上', async () => {
   const current = { metricId:'deviation', evaluationTime:400, value:16.5, unit:'pp' }
-  const output = { metricId:'deviation', valueType:'double' }
-  const template = { definitions:[{ id:'deviation', options:{ unitFromInput:'point', differenceUnit:true } }] }
+  const output = { metricId:'deviation', valueType:'double', options:{ displayUnitFromInput:{ input:'point', difference:true } } }
+  const template = { definitions:[{ id:'deviation' }] }
   const props = reactive({ template, output, current, values:[
     { metricId:'deviation', evaluationTime:100, value:3, unit:'°C' },
     { metricId:'deviation', evaluationTime:200, value:6, unit:'°C' },

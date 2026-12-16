@@ -68,7 +68,7 @@ const visibleValues = computed(() => props.values.filter(value => {
 }))
 const inheritsUnit = computed(() => {
   const rule = props.template?.definitions.find(item => item.id === props.output?.metricId)
-  return typeof (rule?.options as { unitFromInput?: string } | undefined)?.unitFromInput === 'string'
+  return !!props.output?.options?.displayUnitFromInput || typeof (rule?.options as { unitFromInput?: string } | undefined)?.unitFromInput === 'string'
 })
 const displayUnit = useValueUnit(() => inheritsUnit.value
   ? metricStatisticUnit(undefined,t,{ unit:metricRecordedUnit(visibleValues.value.filter(value => value.value != null)) })

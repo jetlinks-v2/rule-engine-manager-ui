@@ -7,7 +7,7 @@
     <div v-else>
       <div class="metric-result__summary">
         <MetricStateDuration v-if="intervals" detail :labels="labels" :value="processValue" :disabled="configuration?.state === 'disabled'" :live="!pinned && configuration?.state === 'enabled'"><template #label><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" :hint="reading.hint" @change="emit('selectOutput',$event)" /></template></MetricStateDuration>
-        <template v-else><div class="metric-result__reading"><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" :hint="reading.hint" @change="emit('selectOutput',$event)" /><MetricValueView v-if="processValue || configuration?.state === 'disabled' || runtime?.state === 'loaded'" summary :hide-feedback="sourceFeedback && configuration?.state !== 'disabled'" :hide-quality="processValue?.quality?.valid === true" :value="processValue" :card-detail="reading.detail" :card-detail-color="reading.detailColor" :card-detail-hint="reading.detailHint" :result-facts="metricResultFacts(template, latest?.outputs)" :template="template" :output="output" :unit="output?.unit" :disabled="configuration?.state === 'disabled'" :settings="settings" :labels="labels" /><strong v-else>—</strong></div><small v-if="summaryTime" class="metric-result__stamp" :title="t('updatedAtHint')">{{ t('updatedAt') }} <time>{{ time(summaryTime) }}</time></small></template>
+        <template v-else><div class="metric-result__reading"><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" :hint="reading.hint" @change="emit('selectOutput',$event)" /><MetricValueView v-if="processValue || configuration?.state === 'disabled' || runtime?.state === 'loaded'" summary :hide-feedback="sourceFeedback && configuration?.state !== 'disabled'" :hide-quality="processValue?.quality?.valid === true" :value="processValue" :card-detail="reading.detail" :card-detail-color="reading.detailColor" :card-detail-hint="reading.detailHint" :result-facts="metricResultFacts(template, latest?.outputs)" :template="template" :output="output" :unit="readingUnit" :disabled="configuration?.state === 'disabled'" :settings="settings" :labels="labels" /><strong v-else>—</strong></div><small v-if="summaryTime" class="metric-result__stamp" :title="t('updatedAtHint')">{{ t('updatedAt') }} <time>{{ time(summaryTime) }}</time></small></template>
       </div>
       <p v-if="historyStopped" class="metric-result__storage"><AIcon type="HistoryOutlined" />{{ t('storageStopped') }}</p>
       <a-alert v-if="missing || extensionFailed" type="warning" show-icon :message="t(missing ? 'presentationMissing' : 'presentationFailed')" />
@@ -64,7 +64,7 @@ import { metricHistoryKey } from './useMetricTrends'
 import { useMetricResult } from './useMetricResult'
 import { useMetricExecution } from './useMetricExecution'
 import { useMetricSourceTemplate } from './useMetricSourceTemplate'
-import { metricMessages } from './messages'
+import { metricInputDisplayUnit, statisticMessages } from './statisticPresentation'
 import { metricCardReading, metricResultFacts } from './resultSummary'
 import { metricOutputWithStorage, metricStorageMode } from './outputStorage'
 import { metricInputDiagnostics } from './sourceDiagnostics'
@@ -77,7 +77,7 @@ import { useMetricPresentation } from './extensions/useMetricPresentation'
 import type { MetricContext, MetricLatest, MetricReference, MetricTemplate, MetricTemplateOutput } from './types'
 const props = defineProps<{ reference: MetricReference; latest?: MetricLatest; output?: MetricTemplateOutput; context?: MetricContext; template?: MetricTemplate }>()
 const emit = defineEmits<{ (event: 'selectOutput', id: string): void; (event:'editSource',inputId:string):void }>()
-const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
+const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const labels = computed(() => props.output ? metricRuleStateLabels(props.template, props.output.metricId) : [])
 const reading = computed(() => metricCardReading(props.output, processValue.value, metricResultFacts(props.template, props.latest?.outputs), props.template, props.latest?.outputs, String(locale.value)))
 const presentation = computed(() => metricOutputPresentation(props.output,{template:props.template}))
@@ -109,6 +109,8 @@ function selectHistory(entry:HistoryEntry|undefined, fixed:boolean) {
 function followLatest() { pinned.value = false; selection.value = undefined; selectionReset.value++ }
 watch(historyQueryKey,followLatest)
 const sourceTemplate = useMetricSourceTemplate(toRef(props,'template'),configuration,toRef(props,'context'),computed(()=>!inaccessible.value))
+const readingUnit = computed(() => props.output?.unit || (!pinned.value && (!processValue.value?.dataVersion || processValue.value.dataVersion === configuration.value?.dataVersion)
+  ? metricInputDisplayUnit(props.output,sourceTemplate.value,t) : undefined))
 watch(provider, () => { extensionFailed.value = false })
 </script>
 <style scoped>

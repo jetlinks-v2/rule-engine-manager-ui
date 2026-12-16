@@ -1,4 +1,4 @@
-import type { MetricTemplateOutput, MetricValue } from './types'
+import type { MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
 import { metricMessages } from './messages'
 import { durationParts } from './template/window'
 import { durationUnitText } from './template/durationPresentation'
@@ -10,6 +10,17 @@ export const statisticMessages = {
 }
 
 type Translate = (key:string,values?:Record<string,string|number>)=>string
+
+/** 当前读数可用绑定的元数据补单位；不能把此回退传给历史点。 */
+export function metricInputDisplayUnit(output:MetricTemplateOutput | undefined, sourceTemplate:MetricTemplate | undefined, t:Translate):string | undefined {
+  const spec = output?.options?.displayUnitFromInput
+  if (!spec || typeof spec !== 'object' || !('input' in spec) || typeof spec.input !== 'string') return
+  const input = sourceTemplate?.inputDefinitions.find(input => input.id === spec.input)
+  const declared = input?.unit || input?.valueType?.unit
+  const unit = typeof declared === 'string' ? declared.trim() : undefined
+  if (unit && 'difference' in spec && spec.difference === true && ['%', 'percent', '％'].includes(unit)) return t('statisticPp')
+  return unit || undefined
+}
 
 /** 图表公用单位只取已存读数；混合单位或部分读数缺单位时，不标一个共同单位。 */
 export function metricRecordedUnit(values: Pick<MetricValue,'unit'>[]): string | undefined {

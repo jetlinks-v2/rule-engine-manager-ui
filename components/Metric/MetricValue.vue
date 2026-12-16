@@ -47,13 +47,14 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useValueUnit } from '@jetlinks-web-core/hooks/useValueUnit'
-import { metricStatisticUnit, metricStatisticSigned, statisticMessages } from './statisticPresentation'
+import { metricInputDisplayUnit, metricStatisticUnit, metricStatisticSigned, statisticMessages } from './statisticPresentation'
+import { useMetricSourceTemplate } from './useMetricSourceTemplate'
 import { metricDurationText, metricState, resultTime } from './presentation'
 import { formatMetricValue } from './extensions/presentationSettings'
-import type { MetricStateLabel, MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
+import type { MetricConfig, MetricContext, MetricStateLabel, MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
 import { metricIssueCaption } from './sourceDiagnostics'
 import { semanticValueText, metricValueLabels, metricValueSchema, schemaValueLabels, type ValueSchema } from './valueSemantics'
 import { metricDateText as time } from './time'
@@ -62,7 +63,7 @@ import MetricStateText from './MetricStateText.vue'
 import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
 import { canColorMetricState, stateAppearance, stateLabel } from './stateIntervals'
 import { canShowEstimatedCardReading, metricResultSummary } from './resultSummary'
-const props = defineProps<{ value?: MetricValue; cardDetail?: string; cardDetailColor?: string; cardDetailHint?: string; cardPrimaryState?: { text:string; color?:string; showValue:boolean }; cardObservation?: { label:string; value:number; unit?:string }; resultFacts?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; hideQuality?: boolean; hideFeedback?:boolean; explainErrors?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
+const props = defineProps<{ value?: MetricValue; cardDetail?: string; cardDetailColor?: string; cardDetailHint?: string; cardPrimaryState?: { text:string; color?:string; showValue:boolean }; cardObservation?: { label:string; value:number; unit?:string }; resultFacts?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; currentSource?: { context:MetricContext; configuration:MetricConfig }; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; hideQuality?: boolean; hideFeedback?:boolean; explainErrors?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const state = computed(() => props.disabled ? { key: 'disabled', tone: 'default' } : metricState(props.value))
 const issueCaption = computed(()=>metricIssueCaption(props.value,props.template,t))
@@ -76,7 +77,12 @@ const labels = computed(()=>{
 })
 const appearance = computed(() => stateAppearance(props.value?.value,labels.value))
 const renderable = computed(() => !props.disabled && props.value?.status !== 'invalid' && props.value?.quality?.valid !== false)
-const displayUnit = useValueUnit(() => metricStatisticUnit(props.output,t,props.value,props.unit))
+const needsSourceUnit = computed(() => !!props.currentSource && !props.disabled && renderable.value && typeof props.value?.value === 'number'
+  && (!props.value.dataVersion || props.value.dataVersion === props.currentSource.configuration.dataVersion)
+  && !props.value.unit && !props.unit && !props.output?.unit && !!props.output?.options?.displayUnitFromInput)
+const sourceTemplate = useMetricSourceTemplate(toRef(props,'template'),computed(() => props.currentSource?.configuration),computed(() => props.currentSource?.context),needsSourceUnit)
+const displayUnit = useValueUnit(() => metricStatisticUnit(props.output,t,props.value,props.unit
+  || (needsSourceUnit.value ? metricInputDisplayUnit(props.output,sourceTemplate.value,t) : undefined)))
 const showPrimaryState = computed(() => !props.disabled && props.summary && !props.inline && !!props.cardPrimaryState)
 const observationUnit = useValueUnit(() => props.cardObservation?.unit)
 const detailQuantity = (value: string | number, unit?: string) => `${value}${unit ? (unit === '%' ? unit : ` ${unit}`) : ''}`
