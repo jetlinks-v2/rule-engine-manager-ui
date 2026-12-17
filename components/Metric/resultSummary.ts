@@ -10,6 +10,12 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 const usable = (value?: MetricValue) => value && value.status !== 'invalid' && value.status !== 'fallback'
   && value.quality?.valid !== false && !value.quality?.stale && !value.quality?.estimated
 
+// Opt in only for current estimates, not arbitrary fallback values or stale readings.
+export function canShowEstimatedCardReading(value: MetricValue | undefined, output: MetricTemplateOutput | undefined): boolean {
+  return record(output?.options?.cardReading)?.showEstimated === true && value?.value != null && value.status !== 'invalid' && value.reason === 'estimatedInput'
+    && value.quality?.estimated === true && value.quality.valid !== false && !value.quality.stale
+}
+
 type Translate = (key: string, values?: Record<string, number | string>) => string
 
 export function metricFactsOutputId(template?: MetricTemplate): string | undefined {
@@ -31,6 +37,7 @@ export function metricResultFacts(template: MetricTemplate | undefined, outputs?
 function sameEvaluation(value?: MetricValue, other?: MetricValue): boolean {
   return Boolean(value && other && finite(value.evaluationTime) && value.evaluationTime > 0
     && value.evaluationTime === other.evaluationTime
+    && (!value.dataVersion || !other.dataVersion || value.dataVersion === other.dataVersion)
     && (!value.thingId || !other.thingId || value.thingId === other.thingId)
     && (!value.thingType || !other.thingType || value.thingType === other.thingType))
 }
@@ -49,7 +56,7 @@ const percent = (amount: number, locale: string) => `${new Intl.NumberFormat(loc
 
 export function metricCardReading(
   output: MetricTemplateOutput | undefined, value: MetricValue | undefined, facts: MetricValue | undefined,
-  template: MetricTemplate | undefined, outputs: Record<string, MetricValue> | undefined, locale: string,
+  template: MetricTemplate | undefined, outputs: Record<string, MetricValue> | undefined, locale: string, t?: Translate,
 ) {
   const spec = record(output?.options?.cardReading)
   const displayHint = language(output?.displayHint, locale)
@@ -59,6 +66,31 @@ export function metricCardReading(
   let detail: string | undefined
   let detailColor: string | undefined
   let detailHint: string | undefined
+  let primaryState: { text: string; color?: string; showValue: boolean } | undefined
+  if (typeof spec.detailOutput === 'string') {
+    const sibling = outputs?.[spec.detailOutput]
+    const declaration = template?.outputs.find(item => item.metricId === spec.detailOutput)
+    const current = (item?: MetricValue) => usable(item) || canShowEstimatedCardReading(item, output)
+    const label = language(spec.detailLabel, locale)
+    // Composite outputs derived from the same calculation may have no single observation time.
+    // This is explicit so observation-based cards still require both timestamps by default.
+    const aligned = spec.detailMatch === 'evaluation' ||
+      finite(value?.inputTimeEnd) && value.inputTimeEnd > 0 && value.inputTimeEnd === sibling?.inputTimeEnd
+    if (label && declaration && current(value) && current(sibling) && sameEvaluation(value, sibling)
+      && aligned && finite(sibling?.value)) {
+      const unit = sibling.unit || declaration.unit
+      const digits = finite(spec.detailDecimals) && Number.isInteger(spec.detailDecimals) && spec.detailDecimals >= 0 && spec.detailDecimals <= 8 ? spec.detailDecimals : undefined
+      const amount = (digits === undefined && t ? metricDurationText(sibling.value, unit, t) : undefined) ??
+        `${new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits ?? 2 }).format(sibling.value)}${unit ? ` ${unit}` : ''}`
+      detail = `${label} ${amount}`
+    }
+  }
+  const observationLabel = language(spec.observationLabel, locale)
+  // 只拼接同一轮、同一观测时刻的事实，不能把当前属性值套到旧结论上。
+  const observation = observationLabel && sameEvaluation(value, facts)
+    && canColorMetricState(value) && canColorMetricState(facts) && finite(facts?.value)
+    && finite(value?.inputTimeEnd) && value.inputTimeEnd > 0 && value.inputTimeEnd === facts.inputTimeEnd
+    ? { label: observationLabel, value: facts.value, unit: facts.unit } : undefined
   if (typeof spec.levelOutput === 'string') {
     const level = outputs?.[spec.levelOutput]
     const unknownThisEvaluation = level?.value === 'unknown' && sameEvaluation(value, level) && usable(level)
@@ -69,6 +101,9 @@ export function metricCardReading(
         detailHint = language(spec.levelHint, locale) || undefined
         if ((canColorMetricState(value) || unknownThisEvaluation) && canColorMetricState(level)) {
           detailColor = stateAppearance(level.value, labels).explicitColor
+        }
+        if (spec.levelFirst === true && canColorMetricState(level) && (unknownThisEvaluation || canColorMetricState(value))) {
+          primaryState = { text: detail, color: detailColor, showValue: level.value !== 'unknown' && canColorMetricState(value) && finite(value?.value) }
         }
       }
     }
@@ -108,7 +143,23 @@ export function metricCardReading(
     const noteWithThreshold = language(spec.noteWithThreshold, locale)
     if (finite(threshold) && threshold >= 0 && threshold <= 100 && noteWithThreshold) hint = noteWithThreshold.replace('{threshold}', percent(threshold, locale))
   }
-  return { hint, detail, ...(detailColor ? { detailColor } : {}), ...(detailHint ? { detailHint } : {}) }
+  return { hint, detail, ...(primaryState ? { primaryState } : {}), ...(observation ? { observation } : {}), ...(detailColor ? { detailColor } : {}), ...(detailHint ? { detailHint } : {}) }
+}
+
+/** Display time only. An elapsed or expired prediction never changes the server's risk state. */
+export function metricCardCountdown(output: MetricTemplateOutput, value: MetricValue | undefined, outputs: Record<string, MetricValue> | undefined,
+  parameters: Record<string, unknown> | undefined, now: number, locale: string, t: Translate) {
+  const spec = record(record(output.options?.cardReading)?.countdown)
+  if (!spec || typeof spec.output !== 'string' || typeof spec.validityParameter !== 'string') return
+  const target = outputs?.[spec.output]
+  const observed = value?.inputTimeEnd
+  if (!sameEvaluation(value, target) || !canShowEstimatedCardReading(value, output) || !canShowEstimatedCardReading(target, output)
+    || !finite(observed) || observed <= 0 || target?.inputTimeEnd !== observed || !finite(target.value)) return
+  const validity = record(value?.tags?.parameters)?.[spec.validityParameter] ?? parameters?.[spec.validityParameter] ?? spec.defaultValidity
+  if (!finite(validity) || validity <= 0 || now >= observed + validity || !finite(value?.evaluationTime) || target.value <= value.evaluationTime) return
+  const seconds = Math.ceil((target.value - now) / 1000)
+  const duration = seconds > 0 ? metricDurationText(seconds, 's', t) : undefined
+  return duration ? language(spec.label, locale).replace('{duration}', duration) : language(spec.elapsedLabel, locale)
 }
 
 /** Match the evaluation boundary, not arrival order or today's device properties. */

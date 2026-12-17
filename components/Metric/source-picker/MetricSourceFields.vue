@@ -13,9 +13,9 @@
           </a-select>
           <a-input v-model:value="state.keyword.value" allow-clear :placeholder="t('searchObject')" :aria-label="t('searchObject')" @change="searchObjects"><template #prefix><AIcon type="SearchOutlined" /></template></a-input>
         </div>
-        <a-alert v-if="state.objectTypesError.value" type="warning" :message="t('objectTypesFailed')"><template #action><a-button type="link" size="small" @click="state.loadObjectTypes">{{ t('retry') }}</a-button></template></a-alert>
+        <MetricRequestFailure v-if="state.objectTypesError.value" :message="t('objectTypesFailed')"><template #action><a-button type="link" size="small" @click="state.loadObjectTypes">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <div v-if="state.objectType.value === 'device'" class="source-scope"><a-button v-for="value in [true,false]" :key="String(value)" type="text" size="small" :class="{active:state.scoped.value === value}" @click="state.changeScope(value)">{{ t(value ? 'scope' : 'all') }}</a-button></div>
-        <a-alert v-if="state.error.value" type="error" show-icon :message="t('failed')"><template #action><a-button type="link" @click="state.search">{{ t('retry') }}</a-button></template></a-alert>
+        <MetricRequestFailure v-if="state.error.value" :message="t('failed')"><template #action><a-button type="link" @click="state.search">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <a-spin wrapper-class-name="source-results" :spinning="state.loading.value"><div class="source-objects">
           <button v-if="state.request.value.context.ownerId || state.request.value.context.scope === 'type'" type="button" @click="state.useOwner"><AIcon type="EnvironmentOutlined" /><span>{{ state.request.value.context.label || t('scope') }}<small>{{ t('scope') }}</small></span></button>
           <button v-for="item in state.devices.value" :key="item.id" type="button" @click="state.selectObject(item.id,item.name)"><AIcon :type="objectIcon" /><span>{{ item.name }}<small>{{ item.id }}</small></span><AIcon type="RightOutlined" /></button>
@@ -28,17 +28,17 @@
         <template v-if="state.request.value.purpose==='reference'">
           <p class="source-note">{{ t('existingMetricHelp') }}</p>
           <a-input v-model:value="state.dataKeyword.value" allow-clear :placeholder="t('searchMetric')" :aria-label="t('searchMetric')"><template #prefix><AIcon type="SearchOutlined" /></template></a-input>
-          <a-alert v-if="state.metricSources.error.value" type="error" show-icon :message="t('metricsFailed')"><template #action><a-button type="link" size="small" @click="state.metricSources.load">{{ t('retry') }}</a-button></template></a-alert>
+          <MetricRequestFailure v-if="state.metricSources.error.value" :message="t('metricsFailed')"><template #action><a-button type="link" size="small" @click="state.metricSources.load">{{ t('retry') }}</a-button></template></MetricRequestFailure>
           <a-skeleton v-else-if="state.metricSources.loading.value" active :paragraph="{rows:4}" />
           <div v-else class="source-catalog"><SourceItemRow v-for="item in metricItems" :key="item.key" :item="item" :selected="state.selectedKey.value===item.key" reference @select="selectItem(item)" /><a-empty v-if="!metricItems.length" :description="t(state.dataKeyword.value ? 'noMatchingMetrics' : 'noExistingMetrics')" :image-style="{height:'48px'}" /></div>
         </template>
         <template v-else>
         <div class="source-search"><a-input v-model:value="state.dataKeyword.value" allow-clear :placeholder="t('searchData')" :aria-label="t('searchData')"><template #prefix><AIcon type="SearchOutlined" /></template></a-input><a-button v-if="state.suggestedSources.value.length" type="link" size="small" @click="state.showAllSources.value = !state.showAllSources.value">{{ t(state.showAllSources.value ? 'suggestedSources' : 'allSources') }}</a-button></div>
         <p v-if="state.request.value.purpose !== 'declaration'" class="source-note">{{ t(state.historyInput.value ? 'readingHistory' : 'readingCurrent') }}</p>
-        <a-alert v-if="state.propertyError.value" type="error" show-icon :message="t('failed')"><template #action><a-button type="link" size="small" @click="state.loadObject">{{ t('retry') }}</a-button></template></a-alert>
-        <a-alert v-if="state.builtinError.value" type="warning" show-icon :message="t('builtinFailed')"><template #action><a-button type="link" size="small" @click="state.loadBuiltins">{{ t('retry') }}</a-button></template></a-alert>
-        <a-alert v-if="state.business.failed.value" type="warning" show-icon :message="t('businessFailed')"><template #action><a-button type="link" size="small" @click="state.business.load">{{ t('retry') }}</a-button></template></a-alert>
-        <a-alert v-if="state.metricSources.error.value" type="warning" show-icon :message="t('metricsFailed')"><template #action><a-button type="link" size="small" @click="state.metricSources.load">{{ t('retry') }}</a-button></template></a-alert>
+        <MetricRequestFailure v-if="state.propertyError.value" :message="t('failed')"><template #action><a-button type="link" size="small" @click="state.loadObject">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+        <MetricRequestFailure v-if="state.builtinError.value" :message="t('builtinFailed')"><template #action><a-button type="link" size="small" @click="state.loadBuiltins">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+        <MetricRequestFailure v-if="state.business.failed.value" :message="t('businessFailed')"><template #action><a-button type="link" size="small" @click="state.business.load">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+        <MetricRequestFailure v-if="state.metricSources.error.value" :message="t('metricsFailed')"><template #action><a-button type="link" size="small" @click="state.metricSources.load">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <a-spin wrapper-class-name="source-results" :spinning="state.propertyLoading.value">
           <div class="source-catalog">
             <div v-if="state.builtinLoading.value || state.business.loading.value" class="source-note" role="status"><a-spin size="small" /> {{ t('sourceLoading') }}</div>
@@ -73,6 +73,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, onScopeDispose } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SelectOption from '@jetlinks-web-core/components/SelectOption/index.vue'

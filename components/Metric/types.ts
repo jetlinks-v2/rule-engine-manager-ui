@@ -335,6 +335,8 @@ export interface MetricContext {
   inheritance?: { targetType: string; label: string }
   readScopes?: import('./collection/types').MetricReadScopeOption[]
   cardPresentation?: 'device-detail'
+  /** Host-owned, permission-checked observations for a card's bound input history. */
+  readCardInputHistory?: (mapping: MetricInputMapping, targetId: string, bounds: [number, number]) => Promise<{ values: MetricValue[]; limited?: boolean }>
   /** Optional action in the card menu, supplied by the host for a concrete result target. */
   cardResultAction?: (result: MetricCardResult) => MetricCardAction | undefined
 }

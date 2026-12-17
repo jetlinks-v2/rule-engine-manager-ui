@@ -1,6 +1,6 @@
 <template>
   <section class="metric-bindings">
-    <a-alert v-if="state.mutationError.value" type="error" show-icon :message="t(state.pendingAdd.value ? 'addFailed' : 'failed')" :description="state.mutationError.value"><template v-if="state.pendingAdd.value" #action><a-button :loading="state.busy.value" @click="state.retryAdd">{{ t('retryAdd') }}</a-button><a-button :disabled="state.busy.value" @click="state.cancelAdd">{{ t('cancel') }}</a-button></template></a-alert>
+    <MetricRequestFailure v-if="state.mutationError.value" :message="t(state.pendingAdd.value ? 'addFailed' : 'failed')" :description="state.mutationError.value"><template v-if="state.pendingAdd.value" #action><a-button :loading="state.busy.value" @click="state.retryAdd">{{ t('retryAdd') }}</a-button><a-button :disabled="state.busy.value" @click="state.cancelAdd">{{ t('cancel') }}</a-button></template></MetricRequestFailure>
     <a-skeleton v-if="state.page.state.value.status==='loading' && !state.page.data.value || results.query.state.value.status==='loading' && !results.query.data.value" active :paragraph="{rows:3}" />
     <div v-else class="metric-bindings__grid"><MetricBindingCard v-for="card in visibleCards" :key="card.key" :ref="element=>observe(card,element)" :card="card" :context="context" :history="trends.entries.value[bindingHistoryKey(card.links[0])]" :busy="state.busy.value" :managing="managing" @inspect="selected=$event" @remove="state.remove" @manage-location="$emit('manageLocation',$event)" /></div>
     <a-empty v-if="search?.keyword.trim() && !search.loading && !search.hasResults && !visibleCards.length && !error && state.page.state.value.status!=='loading' && results.query.state.value.status!=='loading'" :description="t('noMatchingMetrics')" />
@@ -9,6 +9,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import {computed,watch} from 'vue'
 import {useI18n} from 'vue-i18n'
 import JlDrawerShell from '@jetlinks-web-core/components/JlDrawerShell/index.vue'

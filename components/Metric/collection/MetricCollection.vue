@@ -3,6 +3,7 @@
     <div v-if="selection" class="metric-collection__breadcrumb"><a-button type="text" size="small" @click="emit('clearSelection')"><AIcon type="ArrowLeftOutlined" />{{ t('backOverview') }}</a-button><strong>{{ t('currentResults') }}</strong><span>{{ selectedMetricName || scope.label }}</span></div>
     <p v-if="selection" class="metric-collection__hint">{{ t('currentResultsHint') }}</p>
     <header class="metric-collection__tools">
+      <slot name="toolbar-start" />
       <MetricCollectionPicker :groups="result?.groups || []" :value="selectedGroups" @change="selectGroups" />
       <div class="metric-collection__actions">
       <a-dropdown v-if="!selection && activeGroup && activeGroup.operations.length > 1" :trigger="['click']"><a-button type="text" size="small"><AIcon :type="readOperationPresentation(operation).icon" />{{ t(operation) }} <AIcon type="DownOutlined" /></a-button><template #overlay><a-menu :selected-keys="[operation]" @click="selectOperation($event.key as ReadOperation)"><a-menu-item v-for="item in activeGroup.operations" :key="item"><SelectOption :label="t(item)" :icon="readOperationPresentation(item).icon" :description="t(readOperationPresentation(item).description)" /></a-menu-item></a-menu></template></a-dropdown>
@@ -11,7 +12,7 @@
       </div>
     </header>
     <div class="metric-collection__data">
-    <a-alert v-if="error" type="error" show-icon :message="t('failed')" :description="error"><template #action><a-button @click="refresh">{{ t('retry') }}</a-button></template></a-alert>
+    <MetricRequestFailure v-if="error" :message="t('failed')" :description="error"><template #action><a-button type="link" size="small" @click="refresh">{{ t('retry') }}</a-button></template></MetricRequestFailure>
     <div v-if="result" class="metric-collection__scope">
       <strong>{{ t('scope', { count:result.visibleMembers }) }}</strong>
       <template v-if="result.coverage"><span>{{ t('configured', { count:result.coverage.configuredMembers }) }}</span><span v-if="result.coverage.unconfiguredMembers">{{ t('unconfigured', { count:result.coverage.unconfiguredMembers }) }}</span></template>
@@ -44,12 +45,13 @@
     </div>
     <footer v-if="result?.total" class="metric-collection__footer"><a-pagination :current="page" :total="result.total" :page-size="20" :show-size-changer="false" @change="changePage" /></footer>
     <JlDrawerShell :open="!!selected" :title="selected?.configName || detail.template.value?.name" :sub="selected?.target.name" :width="860" @update:open="!$event && (selected = undefined)">
-      <a-alert v-if="detail.error.value" type="error" :message="detail.error.value" />
+      <MetricRequestFailure v-if="detail.error.value" :description="detail.error.value" />
       <a-spin :spinning="detail.loading.value"><MetricResult v-if="selected && detail.template.value" :key="selected.key" :reference="{ configId:selected.configId, outputId:detail.outputId.value, targetType:selected.target.type, targetId:selected.target.id }" :context="{ ownerType:selected.ownerType, ownerId:selected.ownerId, targetType:selected.target.type, targetId:selected.target.id, editable:false }" :output="detail.output.value" :template="detail.template.value" @select-output="detail.selectOutput" /></a-spin>
     </JlDrawerShell>
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import SelectOption from '@jetlinks-web-core/components/SelectOption/index.vue'

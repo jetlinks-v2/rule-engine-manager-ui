@@ -37,11 +37,14 @@ export function parameterValueText(parameter: MetricParameter, value: unknown, t
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 /** 参数可填范围来自物模型，不从业务阈值或默认值推断。 */
-export function parameterConstraints(parameter: MetricParameter, t: (key: string, values?: Record<string, unknown>) => string): string {
+export function parameterConstraints(
+  parameter: MetricParameter,
+  t: (key: string, values?: Record<string, unknown>) => string,
+  unit = typeof parameter.valueType?.unit === 'string' ? parameter.valueType.unit : '',
+): string {
   const type = parameter.valueType?.type || 'string'
   if (numericParameter(parameter)) {
     const min = parameterNumber(parameter.valueType?.min), max = parameterNumber(parameter.valueType?.max)
-    const unit = typeof parameter.valueType?.unit === 'string' ? parameter.valueType.unit : ''
     if (parameter.expands?.editor === 'durationMillis' && min !== undefined && max !== undefined) {
       return t('parameterBetween', { min: parameterValueText(parameter, min, t), max: parameterValueText(parameter, max, t), unit })
     }

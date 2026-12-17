@@ -2,7 +2,7 @@
   <a-drawer :open="!!selection" :title="t('failureDetails')" :width="760" @close="emit('close')">
     <div v-if="selection" class="metric-failures">
       <p class="metric-failures__hint">{{ t('failureBatchHint') }}</p>
-      <a-alert v-if="error" type="warning" show-icon :message="t('failureReadFailed')"><template #action><a-button type="text" size="small" @click="load(!!data)">{{ t('retry') }}</a-button></template></a-alert>
+      <MetricRequestFailure v-if="error" :message="t('failureReadFailed')" :description="error"><template #action><a-button type="text" size="small" @click="load(!!data)">{{ t('retry') }}</a-button></template></MetricRequestFailure>
       <a-skeleton v-if="loading && !data" active :paragraph="{rows:6}" />
       <a-empty v-else-if="data && !data.rows.length" :description="t(data.complete?'noFailureReferences':'failureUnknown')" />
       <a-collapse v-if="data?.rows.length" ghost expand-icon-position="end">
@@ -30,6 +30,7 @@
   </a-drawer>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import {computed,toRef} from 'vue'
 import {useI18n} from 'vue-i18n'
 import type {RegisteredMetricDimension} from '../extensions/registry'

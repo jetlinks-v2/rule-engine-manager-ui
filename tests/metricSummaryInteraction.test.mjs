@@ -7,8 +7,8 @@ import {createMetricLoader,createMetricRenderer,flush,sourceRoot,textContent,wal
 const api={}
 const linkedTypes=ref([])
 const bindingPageState=ref({status:'ready'}),bindingPageData=ref({items:[]})
-const Panel=defineComponent({setup(_,{expose}){expose({canLeave:async()=>true});return()=>h('metric-panel')}})
-const Collection=defineComponent({props:['selection'],emits:['clearSelection'],setup(props,{emit}){return()=>h('current-results',{selection:props.selection,onClick:()=>emit('clearSelection')})}})
+const Panel=defineComponent({setup(_,{expose,slots}){expose({canLeave:async()=>true});return()=>h('metric-panel',[slots['toolbar-start']?.(),slots['toolbar-end']?.()])}})
+const Collection=defineComponent({props:['selection'],emits:['clearSelection'],setup(props,{emit,slots}){return()=>h('current-results',{selection:props.selection,onClick:()=>emit('clearSelection')},slots['toolbar-start']?.())}})
 const Card=defineComponent({props:['groups','hideMembers'],emits:['members'],setup(props,{emit}){return()=>h('summary-card',{hideMembers:props.hideMembers,onClick:()=>emit('members')},props.groups[0].templateName)}})
 const load=createMetricLoader({
   'ant-design-vue':{Empty:{PRESENTED_IMAGE_SIMPLE:'simple'}},
@@ -16,7 +16,7 @@ const load=createMetricLoader({
   [resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:api},
   [resolve(sourceRoot,'components/Metric/MetricPanel.vue')]:{__esModule:true,default:Panel},
   [resolve(sourceRoot,'components/Metric/bindings/MetricObjectBindings.vue')]:{__esModule:true,default:defineComponent({setup:()=>()=>h('bindings')})},
-  [resolve(sourceRoot,'components/Metric/bindings/useMetricBindings.ts')]:{useMetricBindings:()=>({types:linkedTypes,busy:ref(false),includeDescendants:ref(false),page:{state:bindingPageState,data:bindingPageData}})},
+  [resolve(sourceRoot,'components/Metric/bindings/useMetricBindings.ts')]:{useMetricBindings:()=>({types:linkedTypes,busy:ref(false),readError:ref(undefined),includeDescendants:ref(false),page:{state:bindingPageState,data:bindingPageData}})},
   [resolve(sourceRoot,'components/Metric/extensions/registry.ts')]:{collectMetricResources:()=>({dimensions:[]})},
   [resolve(sourceRoot,'components/Metric/collection/MetricCollection.vue')]:{__esModule:true,default:Collection},
   [resolve(sourceRoot,'components/Metric/collection/MetricAggregateCard.vue')]:{__esModule:true,default:Card},
@@ -32,7 +32,7 @@ const viewMenu=root=>walk(root,node=>node.props.class==='metric-scope-panel__vie
 
 function mount(component,props){
   const {renderer,root}=createMetricRenderer(),app=renderer.createApp({setup:()=>()=>h(component,props())})
-  for(const name of ['AIcon','a-tabs','a-tab-pane','a-button','a-dropdown','a-menu','a-menu-item','a-tooltip','a-checkbox','a-select','a-select-option','a-empty','a-skeleton','a-alert','a-popover','a-input','a-range-picker']){
+  for(const name of ['AIcon','a-input-search','a-tabs','a-tab-pane','a-button','a-dropdown','a-menu','a-menu-item','a-tooltip','a-checkbox','a-select','a-select-option','a-empty','a-skeleton','a-alert','a-popover','a-input','a-range-picker']){
     app.component(name,defineComponent({inheritAttrs:false,setup(_,{attrs,slots}){return()=>h(name,attrs,[slots.default?.(),...(name==='a-dropdown' ? slots.overlay?.() || [] : [])])}}))
   }
   app.mount(root)
@@ -143,4 +143,34 @@ test('首屏关联尚未读取完成时先呈现骨架，避免先查询错误�
     await settle()
     assert.deepEqual(calls,['linked']);assert.equal(walk(root,node=>node.type==='summary-card').length,1)
   }finally{app.unmount();linkedTypes.value=[];bindingPageState.value={status:'ready'};bindingPageData.value={items:[]}}
+})
+
+test('详情视图切换随现有工具栏呈现，概览加载和成员明细也能返回指标', async () => {
+  bindingPageState.value = { status:'loading' }; bindingPageData.value = undefined
+  api.collection = async () => ({ visibleMembers:2, groups:[entry], data:[], total:2 })
+  api.aggregate = async query => ({ readTime:1, from:query.from, to:query.to, interval:query.interval, groups:[stored] })
+  const context = { ownerType:'product', ownerId:'p', label:'Product', editable:true, readScopes:[scope] }
+  const { app, root } = mount(ScopePanel, () => ({ context, compactToolbar:true }))
+  const locate = name => walk(root, node => node.type === name || node.props.class === name)[0]
+  const choose = async key => { viewMenu(root).props.onClick({ key }); await settle() }
+  try {
+    assert.equal(!!locate('metric-scope-panel__head'), false)
+    assert.equal(viewMenu(locate('metric-panel')), viewMenu(root))
+    await choose('overview')
+    assert.ok(locate('a-skeleton'))
+    assert.deepEqual(viewMenu(root).props['selected-keys'], ['overview'])
+    await choose('metrics')
+    assert.equal(viewMenu(locate('metric-panel')), viewMenu(root))
+    bindingPageState.value = { status:'ready' }; bindingPageData.value = { items:[] }
+    await choose('overview')
+    assert.equal(viewMenu(locate('aggregate-overview__filters')), viewMenu(root))
+    assert.doesNotMatch(textContent(root), /addMetric/)
+    for (let attempt = 0; attempt < 8 && !locate('summary-card'); attempt++) await settle()
+    const card = locate('summary-card'); assert.ok(card, 'aggregation result becomes available before opening members')
+    card.props.onClick(); await flush()
+    assert.equal(viewMenu(locate('current-results')), viewMenu(root))
+    await choose('metrics')
+    assert.equal(viewMenu(locate('metric-panel')), viewMenu(root))
+    assert.match(textContent(root), /addMetric/)
+  } finally { app.unmount(); bindingPageState.value = { status:'ready' }; bindingPageData.value = { items:[] } }
 })

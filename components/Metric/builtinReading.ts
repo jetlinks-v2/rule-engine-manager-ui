@@ -1,8 +1,6 @@
 import type { MetricInputHint, MetricTemplate, MetricTemplateInput } from './types'
 
 const communication = 'iot-communication-observation'
-const gatewayHealth = 'iot-edge-gateway-operational-health'
-const periodicReportingQuality = 'iot-periodic-reporting-quality'
 const copiedIdSuffix = /-[0-9a-f]{8}$/
 
 function fromStarter(template: MetricTemplate | undefined, id: string) {
@@ -11,11 +9,6 @@ function fromStarter(template: MetricTemplate | undefined, id: string) {
   if (authoring?.reference?.builtin && authoring.reference.id === id) return true
   // 运行快照可能不带 authoring；内置参考复制时保留原 ID 和 8 位随机后缀。
   return template.id === id || template.id?.replace(copiedIdSuffix, '') === id
-}
-
-export function metricCardUsesStateText(template?: MetricTemplate) {
-  return fromStarter(template, communication) || fromStarter(template, gatewayHealth)
-    || fromStarter(template, periodicReportingQuality)
 }
 
 export function metricInputHint(template: MetricTemplate | undefined, input: MetricTemplateInput): MetricInputHint | undefined {

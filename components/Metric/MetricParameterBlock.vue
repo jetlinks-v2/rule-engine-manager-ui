@@ -7,10 +7,10 @@
       <slot name="actions" />
       <button ref="toggleButton" type="button" class="metric-parameter__toggle" :aria-expanded="expanded" :aria-controls="bodyId" :aria-label="t(expanded ? 'parameterCollapse' : 'parameterExpand', { name:parameter.name || parameter.id })" @click="toggle"><AIcon :type="expanded ? 'UpOutlined' : 'DownOutlined'" /></button>
     </header>
-    <div class="metric-parameter__meta"><div v-show="expanded" class="metric-parameter__id"><slot name="identifier"><code>{{ parameter.id }}</code></slot></div><button v-if="!expanded" type="button" class="metric-parameter__summary" :title="summary" :aria-controls="bodyId" :aria-expanded="false" @click="toggle">{{ summary }}<span v-if="value != null && value !== '' && parameter.valueType?.unit"> {{ parameter.valueType.unit }}</span></button><slot name="state" /></div>
+    <div class="metric-parameter__meta"><div v-show="expanded" class="metric-parameter__id"><slot name="identifier"><code>{{ parameter.id }}</code></slot></div><button v-if="!expanded" type="button" class="metric-parameter__summary" :title="summary" :aria-controls="bodyId" :aria-expanded="false" @click="editSummary">{{ summary }}<span v-if="value != null && value !== '' && displayUnit"> {{ displayUnit }}</span></button><slot name="state" /></div>
     <div v-show="expanded" :id="bodyId" class="metric-parameter__body">
     <div v-if="$slots.description || parameter.description" class="metric-parameter__description"><slot name="description">{{ parameter.description }}</slot></div>
-    <div class="metric-parameter__value"><span>{{ valueLabel }}</span><MetricParameterValue inline :parameter="parameter" :model-value="value" :disabled="disabled" @update:model-value="emit('change', $event)" /><span v-if="parameter.valueType?.unit">{{ parameter.valueType.unit }}</span></div>
+    <div class="metric-parameter__value"><span>{{ valueLabel }}</span><MetricParameterValue ref="valueEditor" inline :parameter="parameter" :model-value="value" :disabled="disabled" @update:model-value="emit('change', $event)" /><span v-if="displayUnit">{{ displayUnit }}</span></div>
     <p v-if="numericParameter(parameter) || parameter.valueType?.type === 'enum'" class="metric-parameter__constraint">{{ constraint }}</p>
     <div v-if="range" class="metric-parameter__range" role="img" :aria-label="constraint">
       <div class="metric-parameter__track"><i v-if="range.position !== undefined" :style="{ left:`${range.position}%` }" /></div>
@@ -23,17 +23,30 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, useId } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useValueUnit } from '@jetlinks-web-core/hooks/useValueUnit'
 import MetricParameterValue from './MetricParameterValue.vue'
 import { numericParameter, parameterConstraints, parameterRange, parameterTypeKeys, parameterValueText } from './parameterPresentation'
 import { metricMessages } from './messages'
 import type { MetricParameter } from './types'
-const props = withDefaults(defineProps<{ parameter: MetricParameter; value: unknown; valueLabel: string; disabled?: boolean; expanded?: boolean }>(), { expanded:true })
+const props = withDefaults(defineProps<{ parameter: MetricParameter; value: unknown; valueLabel: string; disabled?: boolean; expanded?: boolean; editOnSummaryClick?: boolean }>(), { expanded:true })
 const emit = defineEmits<{ (event:'change', value:unknown):void; (event:'toggle'):void }>()
 const { t } = useI18n({ useScope:'local', messages:metricMessages })
+const displayUnit = useValueUnit(() => {
+  const unit = props.parameter.valueType?.unit
+  return typeof unit === 'string' ? unit.trim() : undefined
+})
 const bodyId = `metric-parameter-${useId()}`
 const toggleButton = ref<HTMLButtonElement>()
+const valueEditor = ref<InstanceType<typeof MetricParameterValue>>()
 function toggle() { emit('toggle'); nextTick(() => toggleButton.value?.focus({ preventScroll:true })) }
-const constraint = computed(() => parameterConstraints(props.parameter, t))
+// 摘要入口展开后把焦点交给值控件；箭头仍可只展开查看。
+async function editSummary() {
+  if (!props.editOnSummaryClick || props.disabled) return toggle()
+  emit('toggle')
+  await nextTick()
+  if (props.expanded && !props.disabled && !valueEditor.value?.edit()) toggleButton.value?.focus({ preventScroll:true })
+}
+const constraint = computed(() => parameterConstraints(props.parameter, t, displayUnit.value ?? ''))
 const range = computed(() => parameterRange(props.parameter, props.value))
 const summary = computed(() => parameterValueText(props.parameter, props.value, t))
 const icon = computed(() => numericParameter(props.parameter) ? 'NumberOutlined' : props.parameter.valueType?.type === 'boolean' ? 'PoweroffOutlined' : props.parameter.valueType?.type === 'enum' ? 'UnorderedListOutlined' : 'FontSizeOutlined')

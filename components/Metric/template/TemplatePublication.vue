@@ -5,18 +5,31 @@
         <div><AIcon :type="entity?.released ? 'CheckCircleOutlined' : 'EditOutlined'" /><strong>{{ t(entity?.released ? 'published' : 'draft') }}<template v-if="entity?.released"> r{{ entity.revision || 1 }}</template></strong><a-tag v-if="pending && entity?.released" color="processing">{{ t('pendingChanges') }}</a-tag></div>
         <small>{{ t('revisionPublishBrief') }} <a-tooltip :title="t('revisionPublishHint')"><AIcon type="InfoCircleOutlined" /></a-tooltip></small>
       </div>
-      <div class="template-publication__release-actions">
-        <a-popover :title="t('outputs')" trigger="click"><template #content><div class="template-publication__outputs"><a-tag v-for="item in template.outputs" :key="item.metricId">{{ item.label || item.metricId }}</a-tag></div></template><a-button type="text" size="small"><AIcon type="ExportOutlined" />{{ t('publicationOutputs', { count:template.outputs.length }) }}</a-button></a-popover>
-        <a-button v-if="editable && (!entity?.released || pending)" type="primary" :loading="saving" :disabled="updates.applying.value" @click="emit('release')"><AIcon type="CloudUploadOutlined" />{{ t(entity?.released ? 'publishUpdate' : 'release') }}</a-button>
-      </div>
     </header>
+    <MetricDisclosure class="template-publication__outputs" :title="t('publicationOutputs', { count:outputRows.length })" icon="ExportOutlined" default-open>
+      <div v-if="outputRows.length" class="template-publication__list">
+        <table class="template-publication__output-table" :aria-label="t('publicationOutputs', { count:outputRows.length })">
+          <colgroup><col class="template-publication__output-name-col" /><col class="template-publication__output-type-col" /><col /></colgroup>
+          <thead>
+            <tr><th scope="col">{{ t('outputName') }}</th><th scope="col">{{ t('publicationOutputTypeUnit') }}</th><th scope="col">{{ t('templateDescription') }}</th></tr>
+          </thead>
+          <tbody>
+            <tr v-for="output in outputRows" :key="output.id">
+              <th scope="row">{{ output.name }}</th>
+              <td :class="{ 'is-unset':!output.metadata }">{{ output.metadata || '—' }}</td>
+              <td :class="{ 'is-unset':!output.description }">{{ output.description || '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </MetricDisclosure>
     <template v-if="entity?.released">
       <div class="template-publication__tools">
         <h4><AIcon type="LinkOutlined" />{{ t('templateUses') }}<span class="template-publication__count">{{ updates.references.value.length }}{{ updates.hasMore.value ? '+' : '' }}</span></h4>
         <a-tooltip :title="t('revisionApplyHint')"><AIcon type="InfoCircleOutlined" class="template-publication__help" /></a-tooltip>
         <a-button type="text" size="small" :loading="updates.loading.value" :disabled="updates.applying.value" @click="updates.load"><AIcon type="ReloadOutlined" />{{ t('refresh') }}</a-button>
       </div>
-      <a-alert v-if="updates.error.value" type="error" show-icon :message="updates.error.value" />
+      <MetricRequestFailure v-if="updates.error.value" :description="updates.error.value" />
       <div v-if="updates.targetRevision.value !== entity.revision" class="template-publication__target">
         <AIcon type="HistoryOutlined" />{{ t('publicationTarget', { revision:updates.targetRevision.value }) }}
         <a-button type="link" size="small" :disabled="updates.applying.value" @click="chooseRevision(entity.revision || 1)">{{ t('publicationLatest') }}</a-button>
@@ -29,19 +42,21 @@
       </div>
       <small v-if="updates.summary.value.saved || updates.summary.value.failed" role="status">{{ t('applySummary', updates.summary.value) }}</small>
       <a-spin :spinning="updates.loading.value">
-        <a-empty v-if="updates.referencesLoaded.value && !updates.references.value.length && !updates.loading.value" :description="t('noTemplateUses')" />
+        <div v-if="updates.referencesLoaded.value && !updates.references.value.length && !updates.loading.value" class="template-publication__list template-publication__empty-uses" role="status">{{ t('noTemplateUses') }}</div>
         <div v-if="editable && selectable.length" class="template-publication__select-all"><a-checkbox :checked="allSelected" :indeterminate="!allSelected && selectable.some(item => updates.selectedIds.value.includes(item.id!))" :disabled="updates.applying.value" @update:checked="selectVisible">{{ t('publicationSelectVisible') }}</a-checkbox></div>
-        <article v-for="config in updates.references.value" :key="config.id" class="template-publication__reference">
-          <a-checkbox v-if="editable" :checked="updates.selectedIds.value.includes(config.id!)" :disabled="updates.applying.value || !canApply(config)" :aria-label="referenceName(config)" @update:checked="select(config.id!, $event)" />
-          <div class="template-publication__identity" :title="config.id">
-            <strong>{{ referenceName(config) }}</strong>
-            <small><AIcon :type="dimension(config)?.icon || 'DatabaseOutlined'" /><span>{{ ownerName(config) }}</span><span class="template-publication__kind">{{ dimensionLabel(config) }}</span></small>
-          </div>
-          <div class="template-publication__version"><span>r{{ config.templateRevision || 1 }}</span><small :class="{ 'is-current':isApplied(config) }"><AIcon :type="isApplied(config) ? 'CheckCircleOutlined' : 'SyncOutlined'" />{{ t(isApplied(config) ? 'publicationApplied' : updates.targetRevision.value === entity.revision ? 'updateAvailable' : 'publicationDifferent') }}</small></div>
-          <a-button v-if="editable" type="link" size="small" :disabled="updates.applying.value || saving || !canApply(config)" @click="updates.apply(false, [config.id!])">{{ t(updates.outcomes.value[config.id!]?.error ? 'retry' : updates.targetRevision.value === entity.revision ? 'publicationUpdate' : 'publicationApplyRevision') }}</a-button>
-          <small v-if="updates.outcomes.value[config.id!]?.error" role="alert" class="template-publication__feedback template-publication__failure">{{ updates.outcomes.value[config.id!].error }}</small>
-          <small v-else-if="updates.outcomes.value[config.id!]?.state" class="template-publication__feedback">{{ t('applyState_' + updates.outcomes.value[config.id!].state) }}</small>
-        </article>
+        <div v-if="updates.references.value.length" class="template-publication__list">
+          <article v-for="config in updates.references.value" :key="config.id" class="template-publication__reference">
+            <a-checkbox v-if="editable" :checked="updates.selectedIds.value.includes(config.id!)" :disabled="updates.applying.value || !canApply(config)" :aria-label="referenceName(config)" @update:checked="select(config.id!, $event)" />
+            <div class="template-publication__identity" :title="config.id">
+              <strong>{{ referenceName(config) }}</strong>
+              <small><AIcon :type="dimension(config)?.icon || 'DatabaseOutlined'" /><span>{{ ownerName(config) }}</span><span class="template-publication__kind">{{ dimensionLabel(config) }}</span></small>
+            </div>
+            <div class="template-publication__version"><span>r{{ config.templateRevision || 1 }}</span><small :class="{ 'is-current':isApplied(config) }"><AIcon :type="isApplied(config) ? 'CheckCircleOutlined' : 'SyncOutlined'" />{{ t(isApplied(config) ? 'publicationApplied' : updates.targetRevision.value === entity.revision ? 'updateAvailable' : 'publicationDifferent') }}</small></div>
+            <a-button v-if="editable" type="link" size="small" :disabled="updates.applying.value || saving || !canApply(config)" @click="updates.apply(false, [config.id!])">{{ t(updates.outcomes.value[config.id!]?.error ? 'retry' : updates.targetRevision.value === entity.revision ? 'publicationUpdate' : 'publicationApplyRevision') }}</a-button>
+            <small v-if="updates.outcomes.value[config.id!]?.error" role="alert" class="template-publication__feedback template-publication__failure">{{ updates.outcomes.value[config.id!].error }}</small>
+            <small v-else-if="updates.outcomes.value[config.id!]?.state" class="template-publication__feedback">{{ t('applyState_' + updates.outcomes.value[config.id!].state) }}</small>
+          </article>
+        </div>
       </a-spin>
       <a-button v-if="updates.hasMore.value" type="text" :loading="updates.loading.value" :disabled="updates.applying.value" @click="updates.loadMore">{{ t('loadMore') }}</a-button>
       <footer class="template-publication__footer">
@@ -55,9 +70,13 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { i18nText } from '@jetlinks-web-core/components/I18n/text'
 import { metricMessages } from '../messages'
+import { parameterTypeKeys } from '../parameterPresentation'
+import { metricValueSchema, metricValueUnit } from '../valueSemantics'
 import { metricDateText as time } from '../time'
 import { useMetricResources } from '../extensions/useMetricResources'
 import MetricDisclosure from '../MetricDisclosure.vue'
@@ -65,8 +84,16 @@ import { useTemplateReferenceLabels } from './useTemplateReferenceLabels'
 import type { MetricConfig, MetricTemplate, MetricTemplateEntity } from '../types'
 import type { useTemplateUpdates } from './useTemplateUpdates'
 const props = defineProps<{ template: MetricTemplate; entity?: MetricTemplateEntity; editable: boolean; pending: boolean; saving: boolean; updates: ReturnType<typeof useTemplateUpdates> }>()
-const emit = defineEmits<{ (event: 'release'): void }>()
-const { t } = useI18n({ useScope: 'local', messages: metricMessages })
+const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
+// 待发布时预览当前草稿，只展示声明的类型、单位和说明，不使用试算值。
+const outputRows = computed(() => props.template.outputs.map(output => {
+  const type = output.valueType || metricValueSchema(props.template, output.metricId)?.type
+  const typeKey = type === 'date' ? 'inputDateType' : typeof type === 'string' && Object.hasOwn(parameterTypeKeys, type) ? parameterTypeKeys[type] : undefined
+  const unit = metricValueUnit(props.template, output.metricId)
+  const hints = Object.fromEntries(Object.entries(output.displayHint || {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+  const description = i18nText(hints.zh?.trim(), hints, String(locale.value)).trim()
+  return { id:output.metricId, name:output.label?.trim() || t('unnamedOutput'), metadata:[typeKey && t(typeKey), unit].filter(Boolean).join(' · '), description }
+}))
 const resources = useMetricResources()
 const dimensions = computed(() => resources.value.dimensions.map(item => item.provider))
 const ownerName = useTemplateReferenceLabels(computed(() => props.updates.references.value), dimensions)
@@ -84,21 +111,32 @@ function chooseRevision(revision: number) { props.updates.targetRevision.value =
 </script>
 <style scoped>
 .template-publication { display:grid; gap:12px; max-width:1120px; margin:0 auto; padding:2px 0; width:100%; font-size:13px }
-.template-publication__release { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-bottom:16px; border-bottom:1px solid var(--line) }
-.template-publication__status > div,.template-publication__release-actions,.template-publication__tools,.template-publication__tools h4 { display:flex; align-items:center; gap:8px }
+.template-publication__release { padding-bottom:4px }
+.template-publication__status > div,.template-publication__tools,.template-publication__tools h4 { display:flex; align-items:center; gap:8px }
 .template-publication__status strong { font-size:14px; font-weight:600; color:var(--ink-1) }
 .template-publication__status > div > .anticon { color:var(--accent); font-size:14px }
 .template-publication__status small { display:block; color:var(--ink-3); font-size:12px; margin-top:4px }
 .template-publication__status :deep(.ant-tag) { margin:0 }
-.template-publication__outputs { display:flex; flex-wrap:wrap; gap:6px; max-width:420px }
-.template-publication__outputs :deep(.ant-tag) { margin:0 }
+.template-publication__outputs :deep(summary) { font-size:13px; font-weight:600; color:var(--ink-1) }
+.template-publication__list { min-width:0; border:1px solid var(--line); border-radius:var(--r-2,6px); overflow:hidden }
+.template-publication__output-table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:start; line-height:1.5 }
+.template-publication__output-name-col { width:24% }
+.template-publication__output-type-col { width:16% }
+.template-publication__output-table th,.template-publication__output-table td { padding:10px 12px; text-align:start; vertical-align:top; overflow-wrap:anywhere; border:0 }
+.template-publication__output-table thead th { background:var(--bg-sunken); color:var(--ink-2); font-size:var(--fs-12,12px); font-weight:600 }
+.template-publication__output-table tbody tr { border-top:1px solid var(--line) }
+.template-publication__output-table tbody th { color:var(--ink-1); font-weight:500 }
+.template-publication__output-table td { color:var(--ink-2); font-size:var(--fs-12,12px) }
+.template-publication__output-table td.is-unset { color:var(--ink-3) }
+.template-publication__empty-uses { display:flex; align-items:center; min-height:56px; box-sizing:border-box; padding:10px 12px; color:var(--ink-3); font-size:var(--fs-12,12px) }
 .template-publication__tools h4 { flex:1; margin:0; font-size:13px; font-weight:600 }
 .template-publication__tools h4 > .anticon { color:var(--accent) }
 .template-publication__count { padding:0 6px; border-radius:10px; background:var(--bg-sunken); color:var(--ink-3); font-size:12px; font-weight:400 }
 .template-publication__help { color:var(--ink-3) }
 .template-publication__selection,.template-publication__target { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:6px 10px; background:var(--bg-sunken); border-radius:var(--r-2,6px); font-size:12px }
 .template-publication__select-all { padding-bottom:8px; color:var(--ink-3); font-size:12px }
-.template-publication__reference { display:grid; grid-template-columns:auto minmax(0,1fr) 116px auto; align-items:center; gap:6px 12px; min-height:56px; padding:8px 0; border-bottom:1px solid var(--line) }
+.template-publication__reference { display:grid; grid-template-columns:auto minmax(0,1fr) 116px auto; align-items:center; gap:6px 12px; min-height:56px; padding:8px 12px; box-sizing:border-box }
+.template-publication__reference + .template-publication__reference { border-top:1px solid var(--line) }
 .template-publication__reference > .template-publication__identity:first-child { grid-column:span 2 }
 .template-publication__identity { min-width:0 }
 .template-publication__identity strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:500; color:var(--ink-1) }
@@ -115,6 +153,11 @@ function chooseRevision(revision: number) { props.updates.targetRevision.value =
 .template-publication__history { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:5px 0; color:var(--ink-3); font-size:12px }
 .template-publication__history b { color:var(--ink-2); font-weight:500 }
 .template-publication__history :deep(.ant-tag) { margin:0 }
+@container metric-template (max-width:600px) {
+  .template-publication__output-name-col { width:29% }
+  .template-publication__output-type-col { width:23% }
+  .template-publication__output-table th,.template-publication__output-table td { padding:8px }
+}
 @media(max-width:600px) {
   .template-publication__reference { grid-template-columns:auto minmax(0,1fr) auto; gap:5px 8px }
   .template-publication__version { grid-column:2; grid-row:2 }
