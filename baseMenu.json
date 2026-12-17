@@ -846,7 +846,11 @@
         "permissions": [],
         "buttons": [],
         "showPage": [
-          "menu"
+          "device-instance",
+          "ai_trigger_task",
+          "ai_task",
+          "ai_scene",
+          "ai_result_handle"
         ]
       }
     ]

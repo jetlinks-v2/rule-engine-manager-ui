@@ -19,7 +19,8 @@
     </div>
     <a-alert v-if="context.scope === 'type' && !configuration" type="info" show-icon :message="t('typeConfiguration.typeHint',{type:context.label || context.ownerType})" />
     <a-alert v-else-if="!configuration && draft.scope!=='children'" type="info" show-icon :message="t('singleConfigurationHint',{name:context.label || context.ownerId})" />
-    <a-alert v-if="error || errorKind" type="error" show-icon :message="errorHeading" :description="error || undefined"><template v-if="errorKind === 'load'" #action><a-button type="link" size="small" @click="load">{{ t('retry') }}</a-button></template></a-alert>
+    <MetricRequestFailure v-if="errorKind === 'load' || errorKind === 'save' || errorKind === 'activation'" :message="errorHeading" :description="error || undefined"><template v-if="errorKind === 'load'" #action><a-button type="link" size="small" @click="load">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+    <a-alert v-else-if="error || errorKind" type="error" show-icon :message="errorHeading" :description="error || undefined" />
     <div v-if="errorKind === 'save' && draft.id" class="config-conflict"><a-button type="link" size="small" :loading="snapshotLoading" @click="readSaved">{{ t('reload') }}</a-button></div>
     <a-alert v-if="savedSnapshot" type="warning" show-icon :message="t('savedConfiguration')"><template #description><div>{{ savedSnapshot.name || selectedTemplate?.name }} · {{ savedSnapshot.templateVersion }}</div><a-popconfirm :title="t('replaceEdits')" @confirm="useSaved"><a-button size="small">{{ t('useSaved') }}</a-button></a-popconfirm></template></a-alert>
     <a-spin v-if="loading" class="config-loading" :spinning="true" />
@@ -104,6 +105,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from './MetricRequestFailure.vue'
 import { computed, nextTick, readonly, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMediaQuery } from '@vueuse/core'
@@ -155,7 +157,12 @@ const visibleOutputNodes = computed(() => {
   return selectedTemplate.value?.outputs.flatMap((output,index) => output.metricId === facts ? [] : [{ output, index }]) || []
 })
 const templates = computed(() => rawTemplates.value.map(item => ({ ...item, template:localizedTemplate(item.template,String(locale.value)) })))
-const parameters = computed(() => rawParameters.value.map(item => selectedTemplate.value?.parameterDefinitions.find(value => value.id === item.id) || item))
+const parameters = computed(() => rawParameters.value.map(item => {
+  const parameter = selectedTemplate.value?.parameterDefinitions.find(value => value.id === item.id) || item
+  const source = parameter.expands?.unitFromInput
+  const unit = typeof source === 'string' ? sourceDescriptions.value[source]?.unit : undefined
+  return unit && parameter.valueType ? { ...parameter, valueType: { ...parameter.valueType, unit } } : parameter
+}))
 const selected = ref<TemplateNode>(), panelOpen = ref(true), showProperties = ref(false), selecting = ref(!props.configuration)
 const storageVisible = ref(false)
 watch([storageVisible,() => selected.value?.kind,() => draft.value.id],([visible,kind]) => {

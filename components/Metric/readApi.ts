@@ -6,6 +6,7 @@ import { createRuntimeNdJson } from '@jetlinks-web-core/utils/ndjson'
 import { postRuntimeNdJson } from '@jetlinks-web-core/utils/ndjson-precision'
 import { parseJsonResponseWithPrecision } from '@jetlinks-web-core/utils/json'
 import { map } from 'rxjs'
+import { createUuid } from '../../utils/uuid'
 import { createMetricResultStreams, type MetricWatchFrame } from './resultStreams'
 import {compareMetricPresentation} from './featured'
 import type { MetricReadApi, MetricBuiltinItem, MetricCalculatorDescriptor, MetricAggregationDescriptor, MetricConfig, MetricLatest, MetricTemplate, MetricTemplateEntity, MetricTemplateRevision, MetricValue, MetricSimulationResponse, MetricResultFrame } from './types'
@@ -58,7 +59,7 @@ export const metricApi: MetricReadApi = {
   watchResults: (configId, query, next, error) => {
     // 完整历史沿 HTTP 流的背压读取，分页概览继续使用轻量逻辑订阅。
     if (query.query?.paging === false || query.intervalQuery?.paging === false) return metricNdjsonWatchResults(configId, query, next, error)
-    const subscription = subscribeSocketTopic<MetricResultFrame>(`metric-watch-${crypto.randomUUID()}`,
+    const subscription = subscribeSocketTopic<MetricResultFrame>(`metric-watch-${createUuid()}`,
       '/metric/configs/results', { configId, query, includeHistory: true })
       .subscribe({ next, error, complete: () => error(new Error('Metric stream closed')) })
     return () => subscription.unsubscribe()
@@ -75,7 +76,7 @@ export const metricApi: MetricReadApi = {
     return () => subscription.unsubscribe()
   },
   subscribe: (target, interval, onValue, onError) => {
-    const subscription = subscribeSocketTopic<MetricValue>(`metric-results-${crypto.randomUUID()}`,
+    const subscription = subscribeSocketTopic<MetricValue>(`metric-results-${createUuid()}`,
       `/@${target.targetType}/${target.targetId}/metric/*/*/data`, { interval })
       .subscribe({ next: onValue, error: onError })
     return () => subscription.unsubscribe()

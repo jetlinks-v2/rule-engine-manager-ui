@@ -44,6 +44,9 @@ export function parameterOverrides(template: MetricTemplate, parameters: Record<
     .filter(parameter => Object.prototype.hasOwnProperty.call(parameters, parameter.id))
     .map(parameter => [parameter.id, parameters[parameter.id]]))
 }
+/** 请求失败时优先展示服务端返回的业务说明，而不是 Axios 的 HTTP 状态摘要。 */
 export function errorText(error: unknown): string {
+  const message = (error as { response?: { data?: { message?: unknown } } } | null | undefined)?.response?.data?.message
+  if (typeof message === 'string' && message.trim()) return message.trim()
   return error instanceof Error ? error.message : String(error)
 }

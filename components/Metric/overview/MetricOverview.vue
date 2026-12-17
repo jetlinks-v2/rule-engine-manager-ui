@@ -10,7 +10,7 @@
     </header>
     <div class="metric-overview__scroll">
       <OverviewBlock v-if="query.keyword" :title="t('overviewSearchLabel')" :loading="search.loading">
-        <p class="metric-overview__hint">{{ t('searchHint') }}</p><a-alert v-if="search.error" type="warning" :message="search.error" />
+        <p class="metric-overview__hint">{{ t('searchHint') }}</p><MetricRequestFailure v-if="search.error" :description="search.error" />
         <div class="metric-overview__matches">
           <button v-for="object in search.data?.objects" :key="objectKey(object.ownerType,object.ownerId)" type="button" @click="emit('object',object)"><span>{{ object.label }}</span><small>{{ typeLabels[object.ownerType] }} · {{ object.ownerId }}</small></button>
           <button v-for="item in search.data?.configurations" :key="item.configuration.id" type="button" @click="openConfiguration(item)"><span>{{ item.configuration.name || item.templateName || t('configuration') }}</span><small>{{ t('configuration') }}</small></button>
@@ -74,6 +74,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import {computed,ref,toRef,watch} from 'vue'
 import {useI18n} from 'vue-i18n'
 import type {RegisteredMetricDimension} from '../extensions/registry'

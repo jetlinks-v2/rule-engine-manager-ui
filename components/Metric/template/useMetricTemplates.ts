@@ -1,6 +1,6 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { metricApi } from '../api'
-import { createMetricUuid } from '../metricId'
+import { createUuid } from '../../../utils/uuid'
 import { copy, errorText } from '../service'
 import { configurationObject, configurationSnapshot, encodeConfiguration, type ConfigurationFormat } from './configurationText'
 import type { ValueTranslate } from '../valueSemantics'
@@ -139,7 +139,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
     simulating.value = false
     selected.value = entity ? copy(entity) : undefined
     // 默认输入只属于空白新建，不推断已存模板、业务起点或只读内容。
-    draft.value = entity ? copy(entity.draft || entity.template) : starter ? { ...copy(starter.template), id: `${starter.template.id}-${createMetricUuid().slice(0, 8)}` } : emptyTemplate(editable.value)
+    draft.value = entity ? copy(entity.draft || entity.template) : starter ? { ...copy(starter.template), id: `${starter.template.id}-${createUuid().slice(0, 8)}` } : emptyTemplate(editable.value)
     if (!entity && starter) draft.value.options = { ...draft.value.options, ...(starter.groupId ? { category:starter.groupId } : {}), ...(starter.icon ? { icon:starter.icon } : {}) }
     if (!entity && starter && !templateAuthoring(draft.value).reference) {
       draft.value.options = { ...draft.value.options,authoring:{ ...templateAuthoring(draft.value),reference:{ id:starter.template.id,version:starter.template.version,
@@ -260,10 +260,10 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
     } catch (cause) { notifyActionError(templateActionError(cause, t('saveFailed'))) }
     finally { saving.value = false }
   }
-  async function release() {
-    if (readOnly.value || saving.value) return
+  async function release(): Promise<boolean> {
+    if (readOnly.value || saving.value) return false
     const entity = await save()
-    if (!entity || readOnly.value) return
+    if (!entity || readOnly.value) return false
     saving.value = true
     try {
       const published = await api.releaseTemplate(entity.id, entity.editRevision)
@@ -273,7 +273,8 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       fullText.value = encodeConfiguration(draft.value, format.value)
       savedText.value = configurationSnapshot(draft.value)
       await load()
-    } catch (cause) { notifyActionError(templateActionError(cause, t('templateReleaseFailed'))) }
+      return true
+    } catch (cause) { notifyActionError(templateActionError(cause, t('templateReleaseFailed'))); return false }
     finally { saving.value = false }
   }
   function newVersion() {
@@ -286,41 +287,57 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       creatingVersion = true
     } catch (cause) { error.value = errorText(cause) }
   }
-  async function setAvailable(available: boolean) {
-    if (!selected.value || !editable.value || saving.value) return
-    saving.value = true
-    try { await api.setAvailable(selected.value.id, available); selected.value.available = available; await load() }
-    catch (cause) { error.value = errorText(cause) }
-    finally { saving.value = false }
+  function manageTarget(id?: string) {
+    if (!id || readOnly.value || saving.value) return
+    return selected.value?.id === id ? selected.value : entities.value.find(entity => entity.id === id)
   }
-  async function removeDraft(): Promise<boolean> {
-    if (readOnly.value || saving.value || !selected.value?.id || selected.value.released) return false
+  async function setAvailable(available: boolean, id = selected.value?.id) {
+    const entity = manageTarget(id)
+    if (!entity?.released) return
     saving.value = true
     error.value = ''
     try {
-      await api.removeTemplate(selected.value.id)
-      selected.value = undefined
-      draft.value = undefined
-      simulationGeneration++
-      simulationResponse.value = undefined
+      await api.setAvailable(entity.id, available)
+      if (selected.value?.id === entity.id) selected.value.available = available
+      entities.value = entities.value.map(item => item.id === entity.id ? { ...item, available } : item)
       await load()
-      return true
-    } catch (cause) { error.value = errorText(cause); return false }
+    } catch (cause) {
+      if (selected.value?.id === entity.id) error.value = errorText(cause)
+      else notifyActionError(templateActionError(cause, t('saveFailed')))
+    }
     finally { saving.value = false }
   }
-  async function removePublishedVersion(id: string): Promise<boolean> {
-    if (readOnly.value || saving.value || !selected.value?.released || selected.value.id !== id) return false
-    saving.value = true
-    try {
-      // 使用列表按读权限过滤，是否允许删除以服务端的完整引用检查为准。
-      await api.removeTemplate(id)
+  /** 列表和编辑页共用删除；只关闭被删除模板的编辑会话。 */
+  async function removeEntity(id: string) {
+    // 是否允许删除以服务端的完整引用检查为准。
+    await api.removeTemplate(id)
+    if (selected.value?.id === id) {
       selected.value = undefined
       draft.value = undefined
       invalidateSimulation()
-      entities.value = entities.value.filter(entity => entity.id !== id)
-      await load()
-      return true
-    } catch (cause) {
+    }
+    entities.value = entities.value.filter(entity => entity.id !== id)
+    await load()
+  }
+  async function removeDraft(id = selected.value?.id): Promise<boolean> {
+    const entity = manageTarget(id)
+    if (!entity || entity.released) return false
+    saving.value = true
+    error.value = ''
+    try { await removeEntity(entity.id); return true }
+    catch (cause) {
+      if (selected.value?.id === entity.id) error.value = errorText(cause)
+      else notifyActionError(templateActionError(cause, t('deleteFailed')))
+      return false
+    }
+    finally { saving.value = false }
+  }
+  async function removePublishedVersion(id: string): Promise<boolean> {
+    if (!manageTarget(id)?.released) return false
+    saving.value = true
+    error.value = ''
+    try { await removeEntity(id); return true }
+    catch (cause) {
       const code = (cause as TemplateRequestError | undefined)?.response?.data?.code
       notifyActionError(code === 'error.metric_template_referenced'
         ? t('templateDeleteReferenced') : templateActionError(cause, t('deleteFailed')))

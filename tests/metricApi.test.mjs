@@ -25,6 +25,16 @@ const load = createMetricLoader({ '@jetlinks-web/core': { request, wsClient }, [
 const { metricApi, loadMetricObjectTypes, loadMetricSubjectTypes, metricNdjsonWatchResults } = load('components/Metric/api.ts')
 const { dispatchSocketSubscriptionError } = load('utils/websocket-subscriptions.ts')
 
+test('指标接口错误优先读取业务文案，缺少文案时保留原始错误', () => {
+  const { errorText } = load('components/Metric/resultService.ts')
+  const transport = new Error('Request failed with status code 400')
+  assert.equal(errorText(Object.assign(transport, { response: { data: { message: ' 对象仍被引用 ' } } })), '对象仍被引用')
+  assert.equal(errorText(Object.assign(transport, { response: { data: { message: '  ' } } })), transport.message)
+  assert.equal(errorText(Object.assign(transport, { response: { data: { message: 400 } } })), transport.message)
+  assert.equal(errorText(new Error('timeout of 15000ms exceeded')), 'timeout of 15000ms exceeded')
+  assert.equal(errorText('指标读取失败'), '指标读取失败')
+})
+
 test('成员能力发现不发送空配置，选中输出才传公开引用',async()=>{
   calls.length=0; status=200; payload=[]
   await metricApi.statisticsCapabilities('fleet','root/one')
@@ -45,6 +55,28 @@ test('保留批量NDJSON请求消费同样的历史和实时帧，取消会释�
   for(const frame of [{kind:'history',value:{value:1}},{kind:'ready'},{kind:'latest',latest:{configId:'config/one',outputs:{}}}])stream.observer.next({success:true,result:{subscriptionId:stream.body.targets[0].subscriptionId,frame}})
   assert.deepEqual(received.map(frame=>frame.kind),['history','ready','latest']);assert.deepEqual(errors,[])
   stop();await new Promise(resolve=>queueMicrotask(resolve));assert.equal(stream.stopped,true)
+})
+
+test('plain HTTP starts both metric WebSocket subscriptions without crypto.randomUUID', t => {
+  let seed = 0
+  t.mock.getter(globalThis, 'crypto', () => ({
+    getRandomValues(bytes) { return bytes.fill(seed++ ? 0xff : 0) },
+  }))
+  const before = streams.length
+  const query = { outputs: ['value'], query: { paging: true } }
+  const target = { targetType: 'device', targetId: 'pump-1' }
+  const stopWatch = metricApi.watchResults('config-1', query, () => {}, assert.fail)
+  const stopResult = metricApi.subscribe(target, 1000, () => {}, assert.fail)
+  try {
+    const [watch, result] = streams.slice(before)
+    assert.equal(watch.id, 'metric-watch-00000000-0000-4000-8000-000000000000')
+    assert.equal(watch.topic, '/metric/configs/results')
+    assert.equal(result.id, 'metric-results-ffffffff-ffff-4fff-bfff-ffffffffffff')
+    assert.equal(result.topic, '/@device/pump-1/metric/*/*/data')
+  } finally {
+    stopWatch()
+    stopResult()
+  }
 })
 
 test('对象目录读取原relation声明，空目录不补造类型且业务失败保留',async()=>{

@@ -9,7 +9,7 @@
         </a-select>
         <a-button v-if="groups.length" :disabled="!objects.length || started || checking" @click="openCatalog"><AIcon type="PlusOutlined" />{{ t('batchSetMetric') }}</a-button>
       </div>
-      <a-alert v-if="choices.error.value" type="error" show-icon :message="choices.error.value === 'objectSelectionFailed' ? t('objectSelectionFailed') : choices.error.value"><template #action><a-button type="link" @click="choices.load(true)">{{ t('retry') }}</a-button></template></a-alert>
+      <MetricRequestFailure v-if="choices.error.value" :message="t('objectSelectionFailed')" :description="choices.error.value === 'objectSelectionFailed' ? undefined : choices.error.value"><template #action><a-button type="link" @click="choices.load(true)">{{ t('retry') }}</a-button></template></MetricRequestFailure>
     </header>
     <a-alert v-if="sourceError" type="error" show-icon :message="t('sourcePickerUnavailable')" :description="sourceError" />
     <MetricConfigEditor v-if="editing" :key="editing.key" ref="editor" :context="editorContext" :configuration="editing.configuration" :draft-template="editing.template" :pick-source="binding?.pickSource" prepare-only @prepared="prepared" @cancel="editing = undefined" />
@@ -25,12 +25,13 @@
     <component :is="binding.host" v-if="binding?.host" />
     <JlDrawerShell :open="catalogOpen" :title="t('selectTemplate')" :width="760" @update:open="catalogOpen = $event">
       <a-spin v-if="state.catalogLoading.value" />
-      <a-alert v-else-if="state.catalogError.value" type="error" :message="state.catalogError.value"><template #action><a-button @click="state.loadTemplates">{{ t('retry') }}</a-button></template></a-alert>
+      <MetricRequestFailure v-else-if="state.catalogError.value" :description="state.catalogError.value"><template #action><a-button type="link" size="small" @click="state.loadTemplates">{{ t('retry') }}</a-button></template></MetricRequestFailure>
       <MetricConfigCatalog v-else :templates="catalog" :categories="state.categories.value" @select="selectTemplate" />
     </JlDrawerShell>
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, onMounted, onScopeDispose, ref, toRef } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { useI18n } from 'vue-i18n'

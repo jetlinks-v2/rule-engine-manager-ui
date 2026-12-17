@@ -3,20 +3,20 @@
     <template v-if="stateFirst && compact && !detail">
       <div class="state-duration__reading">
         <IconValueView v-if="!disabled && summary.interval && appearance.icon && !appearance.explicitColor" :value="appearance.icon" :size="20" indicator :fallback-text="readingLabel" />
-        <strong class="state-duration__reading-label" :class="{ 'has-state-color': readingColor }" :style="readingColor ? { '--metric-state-color': readingColor } : undefined"><MetricStateText v-if="readingColor" :text="readingLabel" :color="readingColor" /><template v-else>{{ readingLabel }}</template></strong>
+        <strong class="state-duration__reading-label"><MetricStateText :text="readingLabel" :color="readingColor" primary /></strong>
         <div class="state-duration__reading-support">
-          <span v-if="observedCaption" class="state-duration__reading-time">
+          <span v-if="durationCaption" class="state-duration__reading-time">
             <a-tooltip v-if="summary.interval && !summary.interval.startKnown" placement="bottomLeft" :title="t('intervalCardObservedHint', {time:time(summary.interval.startTime)})">
-              <span>{{ observedCaption }}</span>
+              <span>{{ durationCaption }}</span>
             </a-tooltip>
-            <template v-else>{{ observedCaption }}</template>
+            <template v-else>{{ durationCaption }}</template>
           </span>
           <slot name="result-action" />
         </div>
       </div>
     </template>
     <template v-else>
-    <div class="state-duration__head"><slot v-if="detail" name="label" /><span v-else-if="!compact">{{ t('intervalCurrent') }}</span><span class="state-duration__status"><IconValueView v-if="!disabled && summary.interval && appearance.icon && !appearance.explicitColor" :value="appearance.icon" :size="16" indicator :fallback-text="stateLabel(summary.interval.value,labels || [],String(locale))" /><i v-else-if="!disabled && summary.interval" :style="{ background:indicatorColor }" /><strong>{{ !disabled && summary.interval ? stateLabel(summary.interval.value, labels || [], String(locale)) : t(disabled ? 'disabled' : `intervalState_${summary.state}`) }}</strong></span></div>
+    <div class="state-duration__head"><slot v-if="detail" name="label" /><span v-else-if="!compact">{{ t('intervalCurrent') }}</span><span class="state-duration__status"><IconValueView v-if="!disabled && summary.interval && appearance.icon && !appearance.explicitColor" :value="appearance.icon" :size="16" indicator :fallback-text="statusLabel" /><strong><MetricStateText :text="statusLabel" :color="statusDot" /></strong></span></div>
     <div class="state-duration__value"><small v-if="detail">{{ t('intervalElapsed') }}</small><small v-if="!disabled && summary.duration !== undefined && summary.interval && !summary.interval.startKnown">{{ t('intervalAtLeast') }}</small><strong>{{ disabled || summary.duration === undefined ? '—' : duration(summary.duration) }}</strong><slot name="result-action" /></div>
     <div class="state-duration__facts">
     <p v-if="summary.interval && !disabled"><template v-if="summary.interval.startKnown">{{ time(summary.interval.startTime) }} {{ t('intervalStarted') }}</template><a-tooltip v-else :title="t('intervalObservedHint')"><span>{{ t('intervalObserved', {time:time(summary.interval.startTime)}) }}</span></a-tooltip><template v-if="summary.interval.endTime != null"> · {{ time(summary.interval.endTime) }} {{ t(summary.interval.endKnown ? 'intervalEnded' : 'intervalInterrupted') }}</template><template v-if="detail && summary.cutoff"> · {{ t('readAt') }} {{ time(summary.cutoff) }}</template></p>
@@ -51,29 +51,33 @@ watch([() => props.value, () => props.live, () => props.disabled], () => {
 watch(() => summary.value.state, state => { if (state !== 'known') clock.pause() })
 const appearance = computed(() => stateAppearance(summary.value.interval?.value,props.labels))
 const indicatorColor = computed(() => canColorMetricState(props.value) ? appearance.value.color : 'var(--ink-3)')
+const statusLabel = computed(() => !props.disabled && summary.value.interval
+  ? stateLabel(summary.value.interval.value, props.labels || [], String(locale.value))
+  : t(props.disabled ? 'disabled' : `intervalState_${summary.value.state}`))
+const statusDot = computed(() => !props.disabled && summary.value.interval
+  && (!appearance.value.icon || appearance.value.explicitColor) ? indicatorColor.value : undefined)
 const duration = (millis: number) => formatIntervalDuration(millis, t)
 const readingColor = computed(() => !props.disabled && canColorMetricState(props.value) ? appearance.value.explicitColor : undefined)
 const readingLabel = computed(() => props.disabled ? t('disabled') : summary.value.interval
   ? stateLabel(summary.value.interval.value, props.labels || [], String(locale.value))
   : t(summary.value.state === 'unknown' ? 'intervalCardUnconfirmed' : 'intervalCardWaiting'))
-const observedCaption = computed(() => {
+const durationCaption = computed(() => {
   const { interval, duration: millis } = summary.value
   return !props.disabled && interval && millis !== undefined
-    ? t(interval.startKnown ? 'intervalCardElapsed' : 'intervalCardObserved', { duration: duration(millis) }) : undefined
+    ? t('intervalCardElapsed', { duration: duration(millis) }) : undefined
 })
 const time = (millis: number) => new Date(millis).toLocaleString(String(locale.value), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 </script>
 <style scoped>
 .state-duration { min-width:0; width:100% }
 .state-duration__reading { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-height:46px; min-width:0 }
-.state-duration__reading-label { min-width:0; overflow-wrap:anywhere; color:var(--ink-1); font-size:var(--fs-24,24px); font-weight:600; line-height:1.35 }
+.state-duration__reading-label { min-width:0; overflow-wrap:anywhere; color:var(--ink-1); line-height:1.4 }
 .state-duration__reading-support { display:flex; align-items:center; gap:8px; min-width:0; max-width:100% }
 .state-duration__reading-support:empty { display:none }
 .state-duration__reading-time { min-width:0; overflow-wrap:anywhere; color:var(--ink-3); font-size:11px; font-variant-numeric:tabular-nums }
 .state-duration__head { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--ink-2); font-size:var(--fs-12,12px) }
 .state-duration__head :deep(.ant-tag) { margin:0 }
 .state-duration__status { display:inline-flex; align-items:center; gap:6px }
-.state-duration__status i { width:8px; height:8px; border-radius:50%; flex:none }
 .state-duration__status strong { font-weight:500; color:var(--ink-1) }
 .state-duration__value { display:flex; align-items:baseline; flex-wrap:wrap; gap:6px; min-height:44px; padding-top:4px }
 .state-duration__value strong { color:var(--ink-1); font-size:var(--fs-28,28px); font-weight:600; line-height:1.4; font-variant-numeric:tabular-nums }

@@ -1,8 +1,8 @@
 <template>
   <a-spin :spinning="!!observation?.loading && !snapshot?.steps.length">
-    <a-alert v-if="observation?.error" type="warning" show-icon :message="t('executionReadFailed')">
-      <template #action><a-button size="small" @click="observation.refresh">{{ t('retry') }}</a-button></template>
-    </a-alert>
+    <MetricRequestFailure v-if="observation?.error" :message="t('executionReadFailed')">
+      <template #action><a-button type="link" size="small" @click="observation.refresh">{{ t('retry') }}</a-button></template>
+    </MetricRequestFailure>
     <div v-if="snapshot?.steps.length" class="metric-process">
       <TemplateGraph :template="template" :selected="chosen" :visible-nodes="visibleNodes" fit-content :overlay="{nodes:graph.nodes,edges:graph.edges,focus:focusKey}" @select="select" @background="clearSelection">
         <template #clock><div class="metric-process__tools">
@@ -28,6 +28,7 @@
   </a-spin>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from './MetricRequestFailure.vue'
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { AutoFitText } from '@jetlinks-web-core/components'

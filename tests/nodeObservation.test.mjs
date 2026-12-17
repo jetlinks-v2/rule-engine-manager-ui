@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import vm from 'node:vm'
+import { fileURLToPath } from 'node:url'
+import { resolve } from 'node:path'
 import { readFile, writeFile, rm } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { Subject, finalize } from 'rxjs'
+import * as vue from 'vue'
 
 const root = new URL('../', import.meta.url)
+const core = process.env.JETLINKS_WEB_CORE_ROOT || resolve(fileURLToPath(root), '../../jetlinks-web-core')
 const staticRoot = new URL(process.env.RULE_EDITOR_STATIC_ROOT || '../../../modules/rule-engine-manager/src/main/resources/static/rule-editor/', root)
 test('native resource handshake and outer cache version describe the same assembled editor', async () => {
   const index = await readFile(new URL('index.html', staticRoot), 'utf8')
@@ -17,30 +21,41 @@ test('native resource handshake and outer cache version describe the same assemb
 
 async function bundle(entry, plugin) {
   const file = new URL(`.node-observation-${process.pid}-${Math.random().toString(36).slice(2)}.mjs`, root)
-  const result = await build({ entryPoints: [new URL(entry, root).pathname], bundle: true, write: false,
+  const result = await build({ entryPoints: [fileURLToPath(new URL(entry, root))], bundle: true, write: false,
     format: 'esm', platform: 'node', external: ['rxjs'], plugins: [plugin] })
   await writeFile(file, result.outputFiles[0].text)
   try { return await import(file.href) } finally { await rm(file) }
 }
 
-test('editor subscription isolates origin, frame, connection and rule and releases pause/visibility/disposal', async () => {
+for (const protocol of [false, true]) test('editor subscription isolates the connection, releases it and resolves units by protocol support = ' + protocol, async t => {
+  const httpCrypto = { getRandomValues: globalThis.crypto.getRandomValues.bind(globalThis.crypto) }
+  t.mock.getter(globalThis, 'crypto', () => httpCrypto)
+  const requests = []
   const listeners = new Map(), documentListeners = new Map(), disposal = [], watchers = [], posts = [], reads = []
   globalThis.window = { location: { href: 'http://localhost:9200/' }, addEventListener: (name, fn) => listeners.set(name, fn),
     removeEventListener: name => listeners.delete(name) }
   globalThis.document = { visibilityState: 'visible', addEventListener: (name, fn) => documentListeners.set(name, fn),
     removeEventListener: name => documentListeners.delete(name) }
-  globalThis.nodeObservationFixture = { disposal, watchers, observe: (rule, ids) => {
+  globalThis.nodeObservationFixture = { vue, disposal, watchers, request: { get: async url => {
+    requests.push(url)
+    if (url === '/command-supports/services') return { success: true, result: protocol ? [{ id: 'deviceService:protocol' }] : [] }
+    if (url === '/protocol/units') return { status: 200, result: [{ id: 'milliseconds', symbol: 'ms' }] }
+    throw new Error(url)
+  } }, observe: (rule, ids) => {
     const subject = new Subject(), call = { rule, ids, subject, cancelled: false }
     reads.push(call)
     return subject.pipe(finalize(() => { call.cancelled = true }))
   } }
   const { useRuleNodeObservation } = await bundle('views/Instance/RuleEditor/useRuleNodeObservation.ts', {
     name: 'transport-boundaries', setup(b) {
-      b.onResolve({ filter: /^(vue|vue-i18n)$|\/api\/nodeObservation$|hooks\/useValueUnit$/ }, args => ({ path: args.path, namespace: 'mock' }))
+      b.onResolve({ filter: /^@jetlinks-web-core\/(hooks\/useValueUnit|api\/commandSupports)$/ }, args =>
+        ({ path: resolve(core, 'src', args.path.split('/').slice(1).join('/') + '.ts') }))
+      b.onResolve({ filter: /^(vue|vue-i18n|@jetlinks-web\/core)$|\/api\/nodeObservation$|\/data-capability\/request$/ }, args => ({ path: args.path, namespace: 'mock' }))
       b.onLoad({ filter: /.*/, namespace: 'mock' }, args => ({ contents: args.path === 'vue'
-        ? 'export const watch=(a,b)=>globalThis.nodeObservationFixture.watchers.push(b); export const onScopeDispose=f=>globalThis.nodeObservationFixture.disposal.push(f); export const onActivated=()=>{}; export const onDeactivated=()=>{}'
+        ? 'export const {computed,shallowRef,toValue}=globalThis.nodeObservationFixture.vue; export const watch=(a,b)=>globalThis.nodeObservationFixture.watchers.push(b); export const onScopeDispose=f=>globalThis.nodeObservationFixture.disposal.push(f); export const onActivated=()=>{}; export const onDeactivated=()=>{}'
         : args.path === 'vue-i18n' ? 'export const useI18n=()=>({locale:{value:"zh-CN"}})'
-          : args.path.endsWith('useValueUnit') ? 'export const useValueUnits=()=>({load:async()=>{},format:unit=>unit})'
+          : args.path === '@jetlinks-web/core' ? 'export const request=globalThis.nodeObservationFixture.request'
+          : args.path.endsWith('data-capability/request') ? 'export const useDataCapabilityRequest=()=>globalThis.nodeObservationFixture.request; export const getDataCapabilityRequest=useDataCapabilityRequest'
           : 'export const observeRuleNodes=(...args)=>globalThis.nodeObservationFixture.observe(...args)' }))
     },
   })
@@ -66,6 +81,14 @@ test('editor subscription isolates origin, frame, connection and rule and releas
     assert.deepEqual(reads[0].ids, ['one'])
     reads[0].subject.next({ nodes: [], ruleIds: ['rule'], observationStatus: 'ready', timestamp: 123 })
     assert.equal(posts.at(-1).data.type, 'frame')
+    assert.deepEqual(requests, [])
+    const metricMetadata = { properties: [{ valueType: { unit: 'milliseconds' } }] }
+    const frame = { nodes: [], metricMetadata, ruleIds: ['rule'], observationStatus: 'ready', timestamp: 124 }
+    reads[0].subject.next(frame)
+    await new Promise(resolve => setImmediate(resolve))
+    reads[0].subject.next({ ...frame, timestamp: 125 })
+    assert.equal(posts.at(-1).data.payload.unitSymbols.milliseconds, protocol ? 'ms' : 'milliseconds')
+    assert.deepEqual(requests, protocol ? ['/command-supports/services', '/protocol/units'] : ['/command-supports/services'])
     emit({ paused: true })
     assert.equal(reads[0].cancelled, true)
     assert.equal(posts.at(-1).data.payload, 'inactive')

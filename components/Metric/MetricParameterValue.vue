@@ -1,5 +1,6 @@
 <template>
-  <div v-if="tableFields.length" class="metric-value-table" role="table" :aria-label="parameter.name || parameter.id">
+  <TemplateDuration ref="durationEditor" v-if="parameter.expands?.editor === 'durationMillis'" :model-value="durationValue" :min="parameter.valueType?.min === 0 ? 0 : 1" :disabled="disabled" @update:model-value="changeDuration" />
+  <div v-else-if="tableFields.length" class="metric-value-table" role="table" :aria-label="parameter.name || parameter.id">
     <div class="metric-value-table__row metric-value-table__head" role="row" :style="tableStyle">
       <span v-for="field in tableFields" :key="field.id" role="columnheader">{{ field.name || field.id }}</span><span v-if="!disabled" role="columnheader" :aria-label="t('remove')" />
     </div>
@@ -9,10 +10,10 @@
     </div>
     <a-button v-if="!disabled" type="dashed" size="small" block :disabled="arrayValue.length >= maxItems" @click="change([...arrayValue,{}])"><AIcon type="PlusOutlined" />{{ t('valueAddRow') }}</a-button>
   </div>
-  <Editable v-else-if="inline && simple" class="metric-parameter-value" :value="editableValue" :type="editorType"
+  <Editable v-else-if="inline && simple" ref="inlineEditor" class="metric-parameter-value" :value="editableValue" :type="editorType"
     :component-props="{ ...editorProps, disabled, bordered:false, placeholder:t('notConfigured'), 'aria-label':parameter.name || parameter.id, 'aria-invalid':$attrs['aria-invalid'] }" @change="changeInline">{{ display }}</Editable>
-  <details v-else-if="inline" class="metric-parameter-value metric-parameter-value--structured">
-    <summary>{{ display }}</summary>
+  <details v-else-if="inline" ref="details" class="metric-parameter-value metric-parameter-value--structured">
+    <summary ref="detailsSummary">{{ display }}</summary>
     <pre v-if="disabled">{{ display }}</pre>
     <MetricParameterValue v-else :parameter="parameter" :model-value="modelValue" @update:model-value="change" />
   </details>
@@ -46,7 +47,7 @@
     :model-value="modelValue as MetadataEditorValue" @update:model-value="change" />
 </template>
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import dayjs from 'dayjs'
 import { useI18n } from 'vue-i18n'
 import Editable from '@jetlinks-web-core/components/Editable/index.vue'
@@ -54,11 +55,18 @@ import MetadataValueItem from '@jetlinks-web-core/components/MetadataValueItem/i
 import type { MetricParameter } from './types'
 import { numericParameter, parameterElements, parameterNumber, parameterPrecision, parameterValueText } from './parameterPresentation'
 import { metricMessages } from './messages'
+import TemplateDuration from './template/TemplateDuration.vue'
+import { durationSeconds } from './template/window'
 type MetadataEditorValue = string | number | unknown[] | Record<string, unknown> | undefined
 const props = defineProps<{ parameter: MetricParameter; modelValue: unknown; inline?: boolean; disabled?: boolean }>()
 const emit = defineEmits<{ (event: 'update:modelValue', value: unknown): void }>()
 const { t } = useI18n({ useScope:'local', messages:metricMessages })
 const numeric = computed(() => numericParameter(props.parameter))
+const durationValue = computed(() => typeof props.modelValue === 'number' ? `PT${props.modelValue / 1000}S` : undefined)
+function changeDuration(value?: string) {
+  const seconds = durationSeconds(value)
+  change(seconds === undefined ? undefined : Math.round(seconds * 1000))
+}
 const precision = computed(() => parameterPrecision(props.parameter))
 const type = computed(() => props.parameter.valueType?.type || 'string')
 const fields = computed<MetricParameter[]>(() => Array.isArray(props.parameter.valueType?.properties) ? props.parameter.valueType.properties : [])
@@ -91,6 +99,23 @@ const editorProps = computed(() => {
   return numeric.value ? { controls:false, precision:precision.value, min:parameterNumber(props.parameter.valueType?.min), max:parameterNumber(props.parameter.valueType?.max), formatter:formatNumber } : {}
 })
 const display = computed(() => parameterValueText(props.parameter, props.modelValue, t))
+const durationEditor = ref<InstanceType<typeof TemplateDuration>>()
+const inlineEditor = ref<InstanceType<typeof Editable>>()
+const details = ref<HTMLDetailsElement>()
+const detailsSummary = ref<HTMLElement>()
+function edit() {
+  if (props.disabled) return false
+  if (durationEditor.value) return durationEditor.value.edit()
+  if (inlineEditor.value?.edit) {
+    void inlineEditor.value.edit()
+    return true
+  }
+  if (!details.value) return false
+  details.value.open = true
+  detailsSummary.value?.focus({ preventScroll:true })
+  return true
+}
+defineExpose({ edit })
 function change(value:unknown) { if (!props.disabled) emit('update:modelValue', value) }
 /** Select 的选项键只用于交互；返回声明中的原始编码，保留数值0与布尔false。 */
 function changeInline(value:unknown) {
