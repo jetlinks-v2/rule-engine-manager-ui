@@ -1678,6 +1678,8 @@
   "IotSceneLinkage.trigger.metric": "指标变化",
   "IotSceneLinkage.triggerDesc.metric": "选择一个已发布的指标输出，每次产生新结果时触发。",
   "IotSceneLinkage.metric.output": "指标输出",
+  "IotSceneLinkage.metric.allOfType": "全部 {type} 对象",
+  "IotSceneLinkage.metric.childrenOf": "{owner} 下的 {type} 对象",
   "IotSceneLinkage.metric.type": "对象类型",
   "IotSceneLinkage.metric.search": "搜索指标配置",
   "IotSceneLinkage.metric.unavailable": "指标不可用，请检查配置、输出发布状态和权限。",

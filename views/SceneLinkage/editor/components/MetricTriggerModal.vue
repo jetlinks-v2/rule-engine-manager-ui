@@ -3,6 +3,7 @@ import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { queryMetricConfigurations, loadMetricSubjectTypes } from '../../../../components/Metric/configuration/query'
 import { metricSelection } from '../operations/service'
+import { metricScopeText } from '../quickTriggerSummary'
 import type { SceneLinkageForm } from '../../utils'
 
 type Selection = NonNullable<SceneLinkageForm['metric']>
@@ -67,15 +68,19 @@ async function search(more = false) {
           <a-radio v-for="item in results" :key="JSON.stringify([item.configId, item.outputId])"
                    :checked="selected?.configId === item.configId && selected?.outputId === item.outputId" @change="selected = item">
             {{ item.name }} · {{ item.label }} {{ item.unit }}
+            <a-typography-text type="secondary">{{ metricScopeText(item, t) }}</a-typography-text>
           </a-radio>
           <a-button v-if="cursor" type="link" :disabled="busy" @click="search(true)">{{ t('IotSceneLinkage.metric.more') }}</a-button>
         </div>
       </a-spin>
-      <a-typography-text v-if="selected" strong>{{ t('IotSceneLinkage.metric.output') }} · {{ selected.name }} · {{ selected.label }}</a-typography-text>
+      <a-typography-text v-if="selected" strong>
+        {{ selected.name }} · {{ selected.label }} {{ selected.unit }} · {{ metricScopeText(selected, t) }}
+      </a-typography-text>
     </a-space>
   </a-modal>
 </template>
 
 <style scoped>
 .metric-results { display: grid; gap: 12px; max-height: 280px; overflow: auto; padding: 8px 0; overflow-wrap: anywhere; }
+.metric-results .ant-typography { display: block; }
 </style>

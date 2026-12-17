@@ -4,6 +4,7 @@ import { effectScope, nextTick, reactive, ref } from 'vue'
 import { buildRequest, defaultForm, toForm } from '../views/SceneLinkage/utils'
 import { mergeQuickDraft } from '../views/SceneLinkage/editor/editorMode'
 import { actionNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
+import { metricScopeText, quickTriggerSummaryParts } from '../views/SceneLinkage/editor/quickTriggerSummary'
 import { getSceneCompatibility, toSceneTemplate } from '../views/SceneLinkage/sceneCompatibility'
 import { AUTOMATABLE, readSequence, sequenceAction, type Operation } from '../views/SceneLinkage/editor/operations/sequence'
 import { matchesOperation, operationFields, operationOptions } from '../views/SceneLinkage/editor/operations/catalog'
@@ -328,6 +329,49 @@ test('expired manual verification requires evidence and never calls redrive', as
   model.decision.value = 'rejected'
   await model.recover()
   assert.equal(posted, 1)
+})
+
+test('metric selection and summary distinguish equal names by the actual target or scope', () => {
+  const output = { metricId: 'value', label: 'Pressure', valueType: 'double', publish: true }
+  const config = { state: 'enabled', name: 'Config', targetType: 'device' }
+  const t = (key: string, data?: Record<string, unknown>) => key + JSON.stringify(data || {})
+  const one = metricSelection({ ...config, id: 'a', targetId: 'pump-1' }, output)!
+  const two = metricSelection({ ...config, id: 'b', targetId: 'pump-2' }, output)!
+  const all = metricSelection({ ...config, id: 'c', scope: 'type', targetId: '*' }, output)!
+  const group = metricSelection({ ...config, id: 'd', scope: 'children', targetId: '*', ownerType: 'product', ownerId: 'pumps' }, output)!
+  assert.notEqual(metricScopeText(one, t), metricScopeText(two, t))
+  assert.match(metricScopeText(all, t), /allOfType.*device/)
+  assert.match(metricScopeText(group, t), /product.*pumps.*device/)
+  const form = defaultForm()
+  form.triggerKind = 'metric'
+  form.metric = one
+  const saved = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(form))))
+  assert.deepEqual(saved.trigger.configuration, { configId: 'a', outputId: 'value' })
+  assert.match(quickTriggerSummaryParts(toForm(saved), t).map(part => part.text).join(''), /pump-1/)
+})
+
+test('enabling a metric scene rechecks the source even with constant parameters or legacy actions', async t => {
+  let state = 'enabled'
+  const calls: string[] = []
+  setSceneTestRequestHandler(async (_, url) => {
+    calls.push(String(url))
+    if (url === '/metric/configs/c') return { result: { id: 'c', name: 'Config', state } }
+    if (url === '/metric/configs/c/template') return { result: { outputs: [{ metricId: 'result', publish: true, valueType: 'double' }] } }
+    throw Error(String(url))
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const form = defaultForm()
+  form.triggerKind = 'metric'
+  form.metric = { configId: 'c', outputId: 'result', name: 'Config', label: 'Result', type: 'number' }
+  form.actions = [sequenceAction([second])]
+  const scene = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(form))))
+  state = 'disabled'
+  assert.equal(await checkSceneOperations(scene), false)
+  assert.deepEqual(calls.sort(), ['/metric/configs/c', '/metric/configs/c/template'])
+  const legacy = { ...scene, branches: [], actions: [{ executor: 'device' }] }
+  assert.equal(await checkSceneOperations(legacy), false)
+  state = 'enabled'
+  assert.equal(await checkSceneOperations(legacy), true)
 })
 
 test('metric selection reloads the authorized configuration and rejects a withdrawn output', async t => {
