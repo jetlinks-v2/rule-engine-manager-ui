@@ -1,5 +1,6 @@
 import { randomNumber } from '@jetlinks-web/utils'
 import type { SceneEditorMode } from './editor/editorMode'
+import type { MetricConfig } from '../../components/Metric/types'
 
 export type { SceneEditorMode } from './editor/editorMode'
 
@@ -129,6 +130,7 @@ export interface SceneLinkageForm {
   debounceTime: number
   triggerKind: SceneTriggerKind
   metric?: { configId: string; outputId: string; name: string; label: string; type: 'number' | 'boolean' | 'string'; unit?: string }
+    & Partial<Pick<MetricConfig, 'scope' | 'targetType' | 'targetId' | 'ownerType' | 'ownerId'>>
   productId?: string
   productName?: string
   dynamicScope: boolean

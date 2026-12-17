@@ -1674,6 +1674,8 @@
   "IotSceneLinkage.trigger.metric": "指標の更新",
   "IotSceneLinkage.triggerDesc.metric": "公開済みの指標出力で新しい結果が出るたびに起動します。",
   "IotSceneLinkage.metric.output": "指標出力",
+  "IotSceneLinkage.metric.allOfType": "すべての {type} オブジェクト",
+  "IotSceneLinkage.metric.childrenOf": "{owner} 配下の {type} オブジェクト",
   "IotSceneLinkage.metric.type": "オブジェクトの種類",
   "IotSceneLinkage.metric.search": "指標設定を検索",
   "IotSceneLinkage.metric.unavailable": "指標の設定、出力の公開状態と権限を確認してください。",

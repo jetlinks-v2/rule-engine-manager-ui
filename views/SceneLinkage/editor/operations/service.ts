@@ -3,6 +3,7 @@ import { matchesOperation, operationOptions, scalarType, type Option } from './c
 import { getProduct, querySceneSupportedActions, type SceneProviderInfo } from '../../../../api/scene-linkage'
 import { PROCESS_EXECUTOR, normalizeResult, toForm, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
+import type { MetricConfig } from '../../../../components/Metric/types'
 import { readSequence, type Reading, type Operation } from './sequence'
 
 interface SavedAction { executor?: string; configuration?: Record<string, unknown>; options?: unknown }
@@ -39,12 +40,14 @@ export function triggerReading(form: SceneLinkageForm, properties: ObjectPropert
   if (source?.name && type) return { id: source.id, name: source.name, type, unit: source.valueType.unit, ...(event ? { eventId: event.id } : {}) }
 }
 
-export function metricSelection(config: { id?: string; state: string; name?: string }, output: {
+export function metricSelection(config: Partial<Pick<MetricConfig, 'scope' | 'targetType' | 'targetId' | 'ownerType' | 'ownerId' | 'id' | 'name'>> & { state: string }, output: {
   publish?: boolean; valueType?: string; unit?: string; metricId: string; label?: string
 }): SceneLinkageForm['metric'] {
   const type = output.valueType && scalarType({ type: output.valueType })
   if (config.id && config.state === 'enabled' && output.publish === true && type && output.metricId) {
+    const { scope, targetType, targetId, ownerType, ownerId } = config
     return { configId: config.id, outputId: output.metricId, name: config.name || config.id,
+      scope, targetType, targetId, ownerType, ownerId,
       label: output.label || output.metricId, type, unit: output.unit }
   }
 }
@@ -57,9 +60,16 @@ export async function currentMetric(selection: NonNullable<SceneLinkageForm['met
 }
 
 export async function checkSceneOperations(scene: SavedRule) {
-  const actions = processActions(scene)
-  if (!actions.length || scene.options?.editorMode !== 'quick') return true
+  if (scene.options?.editorMode !== 'quick') return true
   try {
+    const form = toForm(scene)
+    if (form.triggerKind === 'metric') {
+      if (!form.metric?.configId || !form.metric.outputId) return false
+      form.metric = await currentMetric(form.metric)
+      if (!form.metric) return false
+    }
+    const actions = processActions(scene)
+    if (!actions.length) return true
     const provider = normalizeResult<SceneProviderInfo>(await querySceneSupportedActions()).data.find(item => item.provider === PROCESS_EXECUTOR)
     if (!provider || actions.length !== 1) return false
     const { configuration, options } = actions[0]
@@ -69,10 +79,7 @@ export async function checkSceneOperations(scene: SavedRule) {
     if (reliable && !provider.reliableExecution) return false
     let reading: Reading | undefined
     if (steps.some(step => step.args.some(arg => arg.reading))) {
-      const form = toForm(scene)
       if (form.triggerKind === 'metric') {
-        if (!form.metric) return false
-        form.metric = await currentMetric(form.metric)
         reading = triggerReading(form, [], [])
       } else {
         if (!form.productId) return false

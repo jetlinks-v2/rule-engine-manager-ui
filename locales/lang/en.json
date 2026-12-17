@@ -1677,6 +1677,8 @@
   "IotSceneLinkage.trigger.metric": "Metric update",
   "IotSceneLinkage.triggerDesc.metric": "Trigger on each new result of a published metric output.",
   "IotSceneLinkage.metric.output": "Metric output",
+  "IotSceneLinkage.metric.allOfType": "All objects of type {type}",
+  "IotSceneLinkage.metric.childrenOf": "{type} objects under {owner}",
   "IotSceneLinkage.metric.type": "Object type",
   "IotSceneLinkage.metric.search": "Search metric configurations",
   "IotSceneLinkage.metric.unavailable": "Metric unavailable. Check the configuration, published output and permissions.",
