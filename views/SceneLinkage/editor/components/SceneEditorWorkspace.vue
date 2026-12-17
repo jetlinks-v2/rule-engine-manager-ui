@@ -1,15 +1,14 @@
 <template>
   <div ref="workspace" class="scene-workspace">
-    <PageChrome><div class="scene-workspace__toolbar">
+    <PageChrome class="scene-workspace__toolbar">
       <PageBack :label="$t('IotSceneLinkage.action.backToSceneList')" @back="$emit('back')" />
-      <div class="scene-workspace__tools">
-        <a-radio-group v-if="showModeSwitch" :value="mode" button-style="solid" :disabled="saving" @change="$emit('switch-mode', $event)">
+      <div v-if="showModeSwitch" class="scene-workspace__tools">
+        <a-radio-group :value="mode" button-style="solid" :disabled="saving" @change="$emit('switch-mode', $event)">
           <a-radio-button value="quick">{{ $t('IotSceneLinkage.editor.quickMode') }}</a-radio-button>
           <a-radio-button value="detail">{{ $t('IotSceneLinkage.editor.detailMode') }}</a-radio-button>
         </a-radio-group>
-
       </div>
-    </div></PageChrome>
+    </PageChrome>
 
     <div ref="body" :class="['scene-workspace__body', { 'has-preview': railVisible, 'is-wide': wide }]">
       <div class="scene-workspace__editor">
@@ -89,7 +88,7 @@ function togglePreview() { if (previewOpen.value) closePreview(); else openPrevi
 
 <style scoped>
 .scene-workspace { container: scene-workspace / inline-size; min-width: 0; width: 100%; }
-.scene-workspace__toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-height: 32px; padding-right: 16px; }
+:global(.page-chrome.scene-workspace__toolbar:not(:empty)) { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; min-height: 32px; padding-right: 16px; }
 .scene-workspace__preview-toggle { position: absolute; top: 0; right: 0; z-index: 10; display: flex; align-items: center; justify-content: center; gap: 4px; width: 72px; height: 32px; padding: 0 8px; border-radius: 0 6px 0 6px; color: var(--jet-theme-text-secondary, #595959); background: var(--jet-theme-bg-container, #fff); }
 .scene-workspace__preview-toggle > span:not(.anticon) { white-space: nowrap; }
 .scene-workspace__name { min-width: 0; }
