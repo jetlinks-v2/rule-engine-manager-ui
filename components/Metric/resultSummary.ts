@@ -54,10 +54,19 @@ const language = (value: unknown, locale: string) => {
 }
 const percent = (amount: number, locale: string) => `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(amount)}%`
 
+interface MetricCardReading {
+  hint?: string
+  detail?: string
+  detailColor?: string
+  detailHint?: string
+  primaryState?: { text: string; color?: string; showValue: boolean }
+  observation?: { label: string; value: number; unit?: string }
+}
+
 export function metricCardReading(
   output: MetricTemplateOutput | undefined, value: MetricValue | undefined, facts: MetricValue | undefined,
   template: MetricTemplate | undefined, outputs: Record<string, MetricValue> | undefined, locale: string, t?: Translate,
-) {
+): MetricCardReading {
   const spec = record(output?.options?.cardReading)
   const displayHint = language(output?.displayHint, locale)
   if (!spec) return displayHint ? { hint: displayHint } : {}
@@ -66,7 +75,7 @@ export function metricCardReading(
   let detail: string | undefined
   let detailColor: string | undefined
   let detailHint: string | undefined
-  let primaryState: { text: string; color?: string; showValue: boolean } | undefined
+  let primaryState: MetricCardReading['primaryState']
   if (typeof spec.detailOutput === 'string') {
     const sibling = outputs?.[spec.detailOutput]
     const declaration = template?.outputs.find(item => item.metricId === spec.detailOutput)

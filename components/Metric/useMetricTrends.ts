@@ -2,11 +2,22 @@ import { computed, onActivated, onDeactivated, onScopeDispose, ref, shallowRef, 
 import { Observable } from 'rxjs'
 import { bufferOnFrame } from '@jetlinks-web-core/utils/streamFrame'
 import { metricApi } from './api'
-import { errorText, newerMetricValue } from './service'
+import { errorText, metricDataTarget, metricResultKey, newerMetricValue } from './service'
+import { metricRecordingOutputIds } from './outputStorage'
+import { tracksStateIntervals } from './stateIntervals'
 import { historyIntervals } from './history/projection'
-import type { MetricReadApi, MetricConfig, MetricHistoryRequest, MetricReference, MetricResultFrame, MetricValue } from './types'
+import type { MetricReadApi, MetricConfig, MetricHistoryRequest, MetricReference, MetricResultFrame, MetricValue, MetricContext, MetricTemplate } from './types'
 
 export interface MetricTrendTarget { id: string; configId?: string; key: string; outputs: string[]; recordingOutputs?:string[]; intervalOutputs?: string[]; targetType?: string; targetId?: string }
+export function metricTrendTarget(config: MetricConfig, template: MetricTemplate, context: MetricContext): MetricTrendTarget {
+  const outputs = template.outputs.map(output => output.metricId)
+  const recordingOutputs = metricRecordingOutputIds(template.outputs, config.outputStorage || {})
+  const intervalOutputs = outputs.filter(output => tracksStateIntervals(template, output))
+  const target = metricDataTarget(config, context)
+  return { id: config.id!, key: metricResultKey(config, '') + JSON.stringify([outputs, recordingOutputs, intervalOutputs, target]),
+    outputs, recordingOutputs, intervalOutputs, ...target }
+}
+
 export interface MetricHistoryState {
   values: MetricValue[]
   bounds: [number, number]
@@ -48,7 +59,8 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   const streams = new Map<string, { stop: () => void; release: () => void }>()
   let active = true
   let running = 0
-  let bounds: [number, number] = customRange.value || [Date.now() - range.value, Date.now()]
+  const initialEnd = Date.now()
+  let bounds: [number, number] = customRange.value || [initialEnd - range.value, initialEnd]
   const admitted = computed(() => new Set([...visible.value, ...(selected.value ? [selected.value.configId] : [])]))
   const historyPaging = (id:string) => selected.value?.configId !== id
   const observer = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(changes => {
@@ -113,7 +125,11 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
         const initialReset = firstFrame && frame.kind === 'reset' && initial.latestLoading === false
         firstFrame = false
         if (initialReset) pendingReset = true
-        if (frame.kind === 'reset') { historyStarted = false; patch({ values: [], loading: true, latestLoading: true, error: '' }) }
+        if (frame.kind === 'reset') {
+          historyStarted = false
+          // Repeated range or frequency changes can restart again before latest arrives.
+          patch({ values: [], loading: true, latestLoading: !initialReset, error: '' })
+        }
         else if (frame.kind === 'inaccessible') { patch({ values: [], loading: false, latestLoading: false }); job.release() }
         else if (frame.kind === 'history' && frame.value) {
           if (!historyStarted) state.values = []
