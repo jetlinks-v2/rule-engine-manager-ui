@@ -7,7 +7,7 @@ export type Field = {
   unit?: string
   path?: string[]
   object?: ObjectSpec
-  subjectKey?: 'id'
+  subjectKey?: string
   memberProvider?: string
   property?: string
 }

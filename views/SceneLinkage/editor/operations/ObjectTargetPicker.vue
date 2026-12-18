@@ -9,8 +9,8 @@ import { SUBJECT, targetSpec, type OperationTarget } from './sequence'
 const props = defineProps<{ initial?: OperationTarget; target?: TriggerObject }>()
 const emit = defineEmits<{ cancel: []; change: [target?: OperationTarget] }>()
 const { t } = useI18n()
-const subject = computed(() => props.target && ({ type: props.target.type, id: SUBJECT, subjectKey: props.target.subjectKey, name: t('IotSceneLinkage.operations.subject') }))
-const initial = props.target?.id ? { ...props.target, id: props.target.id } : subject.value
+const subject = computed(() => props.target && ({ ...props.target, id: SUBJECT, name: t('IotSceneLinkage.operations.subject') }))
+const initial = props.target?.id ? { type: props.target.type, name: props.target.name, id: props.target.id } : subject.value
 const target = shallowRef<OperationTarget | undefined>(props.initial || initial)
 const fixed = shallowRef<ObjectReference | undefined>(target.value?.id === SUBJECT ? undefined : target.value)
 const selection = computed(() => target.value && targetSpec(target.value))
@@ -52,9 +52,9 @@ function pickPath(value?: VariableObjectSpec) {
   const root = value.objectId === SUBJECT ? subject.value : fixed.value
   if (!root || root.type !== value.objectType || root.id !== value.objectId) return
   picking.value = false
-  if (isEqual(selection.value, value) && (root.id !== SUBJECT || target.value?.subjectKey === props.target?.subjectKey)) return
-  target.value = { type: root.type, id: root.id, name: root.name, related: value.related,
-    ...(root.id === SUBJECT && props.target?.subjectKey ? { subjectKey: props.target.subjectKey } : {}) }
+  if (isEqual(selection.value, value) && (root.id !== SUBJECT || (target.value?.subjectKey === props.target?.subjectKey
+    && target.value?.subjectTypeKey === props.target?.subjectTypeKey))) return
+  target.value = { ...root, related: value.related }
 }
 watch(picking, open => { if (open && !pending.value && !types.value.length) void loadTypes() }, { immediate: true })
 onBeforeUnmount(() => controller.abort())

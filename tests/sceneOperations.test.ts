@@ -12,7 +12,7 @@ import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecord
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, triggerReading } from '../views/SceneLinkage/editor/operations/service'
 import { comparable, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
-import { checkConditions, checkSceneOperations, loadCatalogs, targetOptions } from '../views/SceneLinkage/editor/operations/service'
+import { checkConditions, checkSceneOperations, loadCatalogs, targetOptions, triggerObject, propertyOptions } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
 
@@ -524,16 +524,48 @@ test('recheck compares only declared current properties on the unique authorized
   let unit = 'celsius', hits = 0
   setSceneTestRequestHandler(async (_method, path) => {
     if (path === '/relation/objects/_resolve') return { status: 200, result: { objects: [{ type: 'pump', id: '2' }] } }
-    assert.equal(path, '/metric/configs/sources/objects/pump/2/capabilities')
+    assert.equal(path, '/relation/objects/pump/2/providers')
     hits++
-    return { status: 200, result: [{ name: '设定温度', reference: { provider: 'objects', sourceType: 'property',
-      configuration: { providerId: 'pump', property: 'setpoint' } }, capabilities: ['current'],
-      metadata: { valueType: { type: 'double', unit } } }] }
+    return { status: 200, result: [{ providerId: 'pump', metadata: { properties: [
+      { id: 'setpoint', name: '设定温度', valueType: { type: 'double', unit }, expands: { objectSampleAccess: true } },
+    ] } }] }
   })
   t.after(() => setSceneTestRequestHandler())
-  assert.equal(await checkConditions(form, reading), true)
+  const subject = triggerObject(form, [{ provider: 'device', subject: { type: 'device', idKey: 'sourceId' } }])
+  assert.equal(await checkConditions(form, reading), false)
+  assert.equal(await checkConditions(form, reading, subject), true)
   assert.equal(hits, 1)
   unit = 'bar'
-  assert.equal(await checkConditions(form, reading), false)
-  assert.equal(await checkConditions(form, { ...reading, id: 'other' }), false)
+  assert.equal(await checkConditions(form, reading, subject), false)
+  assert.equal(await checkConditions(form, { ...reading, id: 'other' }, subject), false)
+})
+
+test('source declarations bind the same identity for comparisons and process actions', () => {
+  const form = toForm(request())
+  assert.equal(triggerObject(form, []), undefined)
+  form.triggerKind = 'alarm'
+  assert.deepEqual(triggerObject(form, [{ provider: 'alarm', subject: { type: 'occurrence', idKey: 'id' } }]),
+    { type: 'occurrence', subjectKey: 'id' })
+  form.triggerKind = 'metric'
+  form.metric = { configId: 'current', outputId: 'temperature', name: '温度', label: '温度', type: 'number', targetType: 'pump', targetId: '*' }
+  const subject = triggerObject(form, [{ provider: 'metric', subject: { typeKey: 'thingType', idKey: 'sourceId' } }])
+  assert.deepEqual(subject, { type: 'pump', subjectTypeKey: 'thingType' })
+  const operation = { ...second, target: { ...subject!, id: '$subject', name: '当前对象' } }
+  const action = sequenceAction([operation])
+  assert.deepEqual(action.config.subject?.root.entries.type, { type: 'reference', id: 'data', path: ['thingType'] })
+  assert.deepEqual(readSequence(action.config, action.options)?.[0].target, operation.target)
+})
+
+test('object metadata offers only current scalar properties of available providers without metric management', async t => {
+  const field = { id: 'temperature', name: '温度', valueType: { type: 'double' } }
+  setSceneTestRequestHandler(async (_method, path) => {
+    assert.equal(path, '/relation/objects/pump/providers')
+    return { status: 200, result: [
+      { providerId: 'offline', status: 'unavailable', metadata: { properties: [{ ...field, expands: { objectSampleAccess: true } }] } },
+      { providerId: 'live', metadata: { properties: [field, { ...field, id: 'value', expands: { dataAccess: { current: 'read' } } }] } },
+    ] }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const fields = await propertyOptions({ type: 'pump', id: '$subject' }, { type: 'pump' })
+  assert.deepEqual(fields.map(item => [item.memberProvider, item.property]), [['live', 'value']])
 })

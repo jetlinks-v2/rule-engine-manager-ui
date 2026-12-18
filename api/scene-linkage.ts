@@ -74,6 +74,7 @@ export interface SceneNotifyUser {
 }
 
 export interface SceneProviderInfo {
+  subject?: { type?: string; idKey: string; typeKey?: string }
   provider: string
   name?: string
   description?: string

@@ -369,8 +369,6 @@ const notifyUsersTotal = ref(0)
 // 编辑器由 SaaS 与私有化两套菜单进入，新增和编辑分别对应各自菜单的动作码。
 const sceneRoutePermissionKey = computed(() => String(route.name || permissionKey).replace(/\/Editor$/, ''))
 const savePermission = computed(() => `${sceneRoutePermissionKey.value}:${route.params.id ? 'update' : 'add'}`)
-// SaaS 只提供标准化的快速配置；详细规则仅在私有化部署中开放。
-const showEditorModeSwitch = isPrivateDeployment()
 // 新编辑路由按当前菜单分别使用 SaaS 的 add/update 与私有化菜单的 add/update 动作权限。
 const route = useRoute(); const { t } = useI18n(); const permissionKey = useScenePermission(); const menuStore = useMenuStore(); const sceneRouteKey = computed(() => String(route.name || permissionKey).replace(/\/Editor$/, '')); const form = reactive<SceneLinkageForm>(defaultForm()); const { metadata: productMetadata, loading: metadataLoading, failed: metadataFailed, load: reloadMetadata } = useProductMetadata(() => form.productId); const properties = computed(() => productMetadata.value.properties); const events = computed(() => productMetadata.value.events); const saving = ref(false); const triggerPickerVisible = ref(false); const actionPickerVisible = ref(false); const scopeVisible = ref(false); const conditionVisible = ref(false); const delayEditorVisible = ref(false); const delayEditingIndex = ref<number>(); const delayCreating = ref(false); const delayDraft = reactive<{ time: number | null; unit: 'seconds' | 'minutes' | 'hours' }>({ time: 1, unit: 'seconds' }); const autoOpenActionIndex = ref<number>(); const autoOpenConditionIndex = ref<number>(); const notifyMethods = ref<SceneNotifyMethod[]>([]); const notifyUsers = ref<SceneNotifyUser[]>([]); const notifyMethodsLoading = ref(false); const notifyUsersLoading = ref(false);
 const triggerProviders = ref<SceneProviderInfo[]>([])
@@ -381,6 +379,9 @@ const validation = reactive({ field: '', message: '' })
 // 新建也需等待能力清单初始化，避免用户切到详细模式后被 init 的默认值覆盖。
 const loadingScene = ref(true); const editorMode = ref<SceneEditorMode>('quick'); const originalSnapshot = ref<SceneRuleRecord>({}); const quickProjectionBase = ref<SceneRuleRecord>({}); const canonicalDraft = ref<SceneRuleRecord>({}); const quickResetFromDetailed = ref(false); const legacyAlarmActionReadOnly = ref(false)
 const quickChanges = useSceneDraftChanges(() => form)
+// 私有化历史规则保留原编辑器。新场景和过程场景不会切回串行动作。
+const showEditorModeSwitch = computed(() => isPrivateDeployment() && !!route.params.id &&
+  (editorMode.value === 'detail' || form.legacyActions))
 const detailDirty = ref(false)
 // 确认切换模式会清空配置，仍属于尚未保存的修改，不能被目标模式的新基线抹去。
 const modeResetDirty = ref(false)
@@ -510,7 +511,7 @@ const availableTriggerOptions = computed(() => {
   return options
 })
 const reliableExecution = computed(() => actionProviders.value.some(item => item.provider === PROCESS_EXECUTOR && item.reliableExecution === true))
-const operations = useSceneOperations(form, properties, supportedActions, reliableExecution, events)
+const operations = useSceneOperations(form, properties, supportedActions, reliableExecution, events, triggerProviders)
 const operationIndex = operations.editing
 const comparisonIndex = ref<number>()
 function applyComparison(row: Comparison) {
@@ -938,7 +939,7 @@ async function validate() {
     if (!latest || form.metric !== selected || form.triggerKind !== 'metric') return invalid('trigger', 'IotSceneLinkage.metric.unavailable')
     form.metric = latest
   }
-  if (!await checkConditions(form, operations.reading.value)) return invalid('condition', 'IotSceneLinkage.compare.invalid')
+  if (!await checkConditions(form, operations.reading.value, operations.target.value)) return invalid('condition', 'IotSceneLinkage.compare.invalid')
   if (!await operations.validate()) return invalid('action', 'IotSceneLinkage.operations.check')
   if (form.actions.some(action => action.type === 'collector' && !isValidCollectorAction(action.config))) return invalid('action', 'Collector.actions.index-6100078-13')
   if (form.actions.some(hasIncompleteDeviceAction)) return invalid('action', 'IotSceneLinkage.message.deviceActionRequired')
@@ -972,7 +973,7 @@ const getEditorModeValue = (value: unknown): SceneEditorMode | undefined => {
 /** 确认切换后清空目标详细草稿，不再尝试把快速规则反向投影为原版规则树。 */
 function switchFromQuick(value: unknown) {
   const mode = getEditorModeValue(value)
-  if (mode !== 'detail' || saving.value) return
+  if (mode !== 'detail' || saving.value || !showEditorModeSwitch.value) return
   // 名称和说明不属于规则配置；空草稿直接切换，保留原有低打断体验。
   if (!hasQuickConfiguration()) {
     resetDetailedDraft()

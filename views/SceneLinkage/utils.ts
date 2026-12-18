@@ -9,6 +9,10 @@ export type { SceneEditorMode } from './editor/editorMode'
 
 export type SceneTriggerKind = 'manual' | 'repeat' | 'date' | 'interval' | 'property' | 'event' | 'online' | 'offline' | 'state' | 'alarm' | 'ai-event' | 'collector' | 'metric'
 
+export const triggerProvider = (kind: SceneTriggerKind) => ['repeat', 'date', 'interval'].includes(kind)
+    ? 'timer'
+    : ['property', 'event', 'online', 'offline', 'state'].includes(kind) ? 'device' : kind
+
 type SceneTranslator = (key: string, values?: Record<string, unknown>) => string
 
 /**
@@ -675,7 +679,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     }
     return action.options && Object.keys(action.options).length ? action.options : { type: action.type, name: action.type }
   }
-  const isDeviceTrigger = ['property', 'event', 'online', 'offline', 'state'].includes(form.triggerKind)
+  const isDeviceTrigger = triggerProvider(form.triggerKind) === 'device'
   const selectorValues = form.dynamicScope
     ? form.groupIds.map(value => ({ value }))
     : form.deviceIds.map((value, index) => ({ value, name: form.scopeOptions.names?.[index] }))

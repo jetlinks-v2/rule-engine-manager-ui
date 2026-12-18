@@ -1,11 +1,10 @@
-import { loadObjectSourceCapabilities, loadTypeSourceCapabilities } from '../../../../api/objectSources'
 import { isEqual } from 'lodash-es'
 import { comparable, triggerField, type Operand } from './conditions'
 import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
 import { matchesOperation, operationOptions, scalarType, type Option } from './catalog'
-import { getProduct, querySceneSupportedActions, type SceneProviderInfo } from '../../../../api/scene-linkage'
+import { getProduct, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo } from '../../../../api/scene-linkage'
 import { getSceneCompatibility } from '../../sceneCompatibility'
-import { PROCESS_EXECUTOR, hasTriggerTerm, normalizeResult, toForm, type SceneLinkageForm } from '../../utils'
+import { PROCESS_EXECUTOR, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { MetricConfig } from '../../../../components/Metric/types'
 import { readSequence, SUBJECT, targetSpec, type Reading, type Operation, type OperationTarget } from './sequence'
@@ -96,8 +95,12 @@ export async function checkSceneOperations(scene: SavedRule) {
       }
       if (!reading) return false
     }
-    if (!await checkConditions(form, reading)) return false
-    return matchesGroup(steps, await loadCatalogs(steps, undefined, triggerObject(form)), reading, reliable)
+    const dynamic = steps.some(step => step.target.id === SUBJECT)
+      || form.comparisons.some(({ left, right }) => left.object?.objectId === SUBJECT
+        || ('object' in right && right.object?.objectId === SUBJECT))
+    const subject = dynamic ? triggerObject(form, normalizeResult<SceneProviderInfo>(await querySceneSupportedTriggers()).data) : undefined
+    if (!await checkConditions(form, reading, subject)) return false
+    return matchesGroup(steps, await loadCatalogs(steps, undefined, subject), reading, reliable)
   } catch { return false }
 }
 
@@ -112,22 +115,25 @@ export async function loadTargetTypes(signal: AbortSignal) {
     .map(item => ({ value: item.id, label: item.i18nName || item.name }))
 }
 
-export interface TriggerObject { type: string; id?: string; name?: string; subjectKey?: 'id' }
+export type TriggerObject = Omit<OperationTarget, 'id' | 'related'> & { id?: string }
 
-export function triggerObject(form: SceneLinkageForm): TriggerObject | undefined {
+/** 当前对象由服务端触发声明绑定。单实例配置只补充预览起点。 */
+export function triggerObject(form: SceneLinkageForm, providers: SceneProviderInfo[]): TriggerObject | undefined {
   if (form.multiTriggers?.length) return
-  if (form.triggerKind === 'alarm') return { type: 'alarmOccurrence', subjectKey: 'id' }
-  if (form.triggerKind === 'metric') {
-    const metric = form.metric
-    if (!metric?.targetType) return
-    return { type: metric.targetType, id: metric.targetId && metric.targetId !== '*' ? metric.targetId : undefined }
-  }
-  if (!['property', 'event', 'online', 'offline', 'state'].includes(form.triggerKind)) return
-  return !form.allDevices && !form.dynamicScope && form.deviceIds.length === 1
-    ? { type: 'device', id: form.deviceIds[0], name: form.scopeOptions?.names?.[0] } : { type: 'device' }
+  const provider = triggerProvider(form.triggerKind)
+  const binding = providers.find(item => item.provider === provider)?.subject
+  if (!binding?.idKey) return
+  const metric = provider === 'metric' ? form.metric : undefined
+  const type = binding.type || metric?.targetType
+  if (!type) return
+  const device = provider === 'device' && !form.allDevices && !form.dynamicScope && form.deviceIds.length === 1
+  return { type, ...(binding.idKey !== 'sourceId' && { subjectKey: binding.idKey }),
+    ...(binding.typeKey && { subjectTypeKey: binding.typeKey }),
+    ...(device && { id: form.deviceIds[0], name: form.scopeOptions?.names?.[0] }),
+    ...(metric?.targetId && metric.targetId !== '*' && { id: metric.targetId }) }
 }
 
-const targetKey = ({ target }: Operation) => JSON.stringify([targetSpec(target), target.subjectKey])
+const targetKey = ({ target }: Operation) => JSON.stringify([targetSpec(target), target.subjectKey, target.subjectTypeKey])
 
 /** 预览只读当前可见的唯一终点，执行配置始终保留原起点和关系路径。 */
 export async function resolveTarget(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal) {
@@ -160,24 +166,21 @@ export function operandTarget(field?: Operand): OperationTarget | undefined {
 export async function propertyOptions(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal): Promise<Operand[]> {
   const selected = await resolveTarget(target, subject, signal)
   if (!selected) return []
-  const items = selected.id ? await loadObjectSourceCapabilities(selected.type, selected.id, signal)
-    : await loadTypeSourceCapabilities(selected.type, signal)
-  return items.flatMap(item => {
-    const ref = item.reference
-    if (ref.provider !== 'objects' || ref.sourceType !== 'property' || !item.capabilities?.includes('current')) return []
-    const { providerId, property } = ref.configuration
-    const metadata = item.metadata.valueType
-    const valueType = scalarType(metadata as Parameters<typeof scalarType>[0])
-    if (!valueType || typeof providerId !== 'string' || !providerId || typeof property !== 'string' || !property) return []
-    return [{ object: targetSpec(target), memberProvider: providerId, property, valueType, label: item.name,
-      unit: typeof metadata?.unit === 'string' ? metadata.unit : undefined,
-      rootName: target.name, ...(target.subjectKey ? { subjectKey: target.subjectKey } : {}) }]
-  })
+  const models = await objectCapabilitiesApi({}).models(selected.type, selected.id, signal)
+  return models.flatMap(model => model.status === 'unavailable' ? [] : (model.metadata.properties || []).flatMap(property => {
+    const access = property.expands?.dataAccess
+    if (property.expands?.objectSampleAccess !== true && (!access || typeof access !== 'object'
+      || Array.isArray(access) || !Object.keys(access).length)) return []
+    const valueType = scalarType(property.valueType)
+    if (!valueType || !model.providerId || !property.id) return []
+    return [{ object: targetSpec(target), memberProvider: model.providerId, property: property.id, valueType,
+      label: property.name || property.id, unit: property.valueType.unit, rootName: target.name,
+      ...(target.id === SUBJECT && target.subjectKey ? { subjectKey: target.subjectKey } : {}) }]
+  }))
 }
 
-export async function checkConditions(form: SceneLinkageForm, reading?: Reading) {
+export async function checkConditions(form: SceneLinkageForm, reading?: Reading, subject?: TriggerObject) {
   const fields = new Map<string, Operand[]>()
-  const subject = triggerObject(form)
   try {
     for (const { left, right, operator } of form.comparisons) {
       if (!comparable(left, right, operator)) return false
@@ -201,7 +204,7 @@ export async function checkConditions(form: SceneLinkageForm, reading?: Reading)
 
 export async function targetOptions(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal) {
   const selected = await resolveTarget(target, subject, signal)
-  return selected ? operationOptions(await objectCapabilitiesApi({}).models(selected.type, selected.id, signal)) : []
+  return selected && (target.id !== SUBJECT || target.subjectTypeKey === subject?.subjectTypeKey) ? operationOptions(await objectCapabilitiesApi({}).models(selected.type, selected.id, signal)) : []
 }
 
 /** 操作排序和参数不影响目标的能力目录。 */

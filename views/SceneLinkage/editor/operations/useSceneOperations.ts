@@ -1,16 +1,17 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
+import type { SceneProviderInfo } from '../../../../api/scene-linkage'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import { PROCESS_EXECUTOR, type SceneLinkageForm } from '../../utils'
 import { loadCatalogs, matchesGroup, reliabilityIssue, targetSetKey, triggerObject, triggerReading, type TriggerEventMetadata } from './service'
 import { readSequence, sequenceAction, type Operation, type Reading } from './sequence'
 
 export function useSceneOperations(form: SceneLinkageForm, properties: Ref<ObjectPropertyMetadata[]>,
-  providers: Ref<string[]>, hostReliable: Ref<boolean>, events?: Ref<TriggerEventMetadata[]>) {
+  providers: Ref<string[]>, hostReliable: Ref<boolean>, events?: Ref<TriggerEventMetadata[]>, triggers?: Ref<SceneProviderInfo[]>) {
   const editing = ref<number>()
   const current = computed(() => form.actions.find(action => action.type === PROCESS_EXECUTOR))
   const steps = computed(() => readSequence(current.value?.config, current.value?.options))
   const supported = computed(() => providers.value.includes(PROCESS_EXECUTOR))
-  const target = computed(() => triggerObject(form))
+  const target = computed(() => triggerObject(form, triggers?.value || []))
   const reading = computed<Reading | undefined>(() => triggerReading(form, properties.value, events?.value || []))
   const reliable = computed(() => current.value?.config?.reliable === true)
   // 能力预览只在目标集合改变时刷新。保存和启用必须独立读取最新声明。

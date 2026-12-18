@@ -13,7 +13,7 @@ export interface Argument {
   value?: Scalar
   reading?: Reading
 }
-export type OperationTarget = ObjectReference & { related?: RelationSpec; subjectKey?: 'id' }
+export type OperationTarget = ObjectReference & { related?: RelationSpec; subjectKey?: string; subjectTypeKey?: string }
 export const SUBJECT = '$subject'
 export const targetSpec = ({ type, id, related }: OperationTarget): ObjectSpec => ({
   objectType: type, objectId: id, ...(related ? { related } : {}),
@@ -42,7 +42,8 @@ export function sequenceAction(operations: Operation[], reliable?: boolean, vali
   const labels: Dictionary = {}, targets: Record<string, ObjectSpec> = {}
   const current = operations.find(step => step.target.id === SUBJECT)?.target
   const subject = current ? expression({ type: 'object', entries: {
-    type: { type: 'literal', valueType: 'string', value: current.type },
+    type: current.subjectTypeKey ? { type: 'reference', id: 'data', path: [current.subjectTypeKey] }
+      : { type: 'literal', valueType: 'string', value: current.type },
     id: { type: 'reference', id: 'data', path: [current.subjectKey || 'sourceId'] },
   } }) : undefined
   const body = operations.map((operation, index) => {
@@ -118,8 +119,10 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
       const subject = config.subject
       if (!record(subject) || !record(subject.root) || !record(subject.root.entries)) return
       const { type, id } = subject.root.entries
-      if (!record(type) || type.value !== root.type || !record(id) || !Array.isArray(id.path)) return
-      if (id.path[0] === 'id') target.subjectKey = 'id'
+      if (!record(type) || !record(id) || !Array.isArray(id.path) || !validFieldKey(id.path[0])) return
+      if (type.type === 'reference' && Array.isArray(type.path) && validFieldKey(type.path[0])) target.subjectTypeKey = type.path[0]
+      else if (type.value !== root.type) return
+      if (id.path[0] !== 'sourceId') target.subjectKey = id.path[0]
     }
     if (record(spec)) {
       let depth = 0
