@@ -10,6 +10,16 @@
 
 相关实现见 [规则与过程 #288](https://github.com/jetlinks-v2/rule-engine-manager/pull/288) `607c4e8e7bab`、[过程组件 #1740](https://github.com/jetlinks-v2/jetlinks-components/pull/1740) `bed95a1d7042`、[设备 #482](https://github.com/jetlinks-v2/device-manager/pull/482) `cdce19fe82b7` 和 [编辑器 #158](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/158)。回归覆盖迟到告警、设备两步写入、已有事务快照中的满额与重放、派发中断接管及指标权限。联验使用模拟设备回复和本地指标目录，尚未验证现场设备与项目权限。运行端构建与检查结果见 [运行时前端 #88](https://github.com/jetlinks-v2/saas-runtime-ui/pull/88)。
 
+## 操作目标与权限
+
+快捷操作复用公共对象能力与关系选择器。固定对象、当前触发对象和沿关系选择的单一目标使用同一套动作声明。保存路径和原能力来源，不把预览命中的对象当作永久目标。场景不接受额外的命令或回调。
+
+`editor/operations/sequence.ts` 保存 `targets[步骤名]` 中的 ObjectSpec，与固定 `actions[步骤名].object` 互斥。当前对象按设备或指标的 sourceId、告警发生记录的 id 绑定。多触发没有唯一主体时只提供明确的固定起点。预览、保存与启用通过 `service.ts` 复核可用动作，已知起点调用授权路径解析。无具体样本时只列出类型已声明的自动化能力，最终以执行实例声明为准，未声明的动态动作不展示。清空或切换目标时丢弃原动作，避免带入旧参数。
+
+[场景编辑器 #158](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/158) 复用 [公共前端 #263](https://github.com/jetlinks-v2/jetlinks-web-core/pull/263) 的关系选择器。先部署 [关系组件 #1740](https://github.com/jetlinks-v2/jetlinks-components/pull/1740) 与 [规则 #288](https://github.com/jetlinks-v2/rule-engine-manager/pull/288) 的授权选择和动作约束。
+
+场景测试 203 项通过，公共前端测试 171 项通过、1 项跳过。规则、设备和空间联合生产构建通过，保留分块警告。同一依赖下，改动前后场景 `vue-tsc` 均有 749 条诊断，按文件和错误码比较无新增，类型检查仍未通过。未提供单独的 lint 脚本。使用模拟对象来源在浏览器验证了正反向多跳、清空目标、切换动作、触发对象绑定和保存回显。未连接实际项目或现场设备。
+
 ## 快捷配置
 
 快捷编辑器保留原场景触发、条件、频控和旧动作。一个 `thing-process` 节点负责整组顺序操作。设备写属性默认直接执行。已知周期的告警发生对象提供独立的自动办理动作，沿用原业务授权、事务和回执。原型中的其他示例以实际安装的执行节点和对象声明为准。

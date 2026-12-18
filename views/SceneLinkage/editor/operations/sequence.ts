@@ -1,5 +1,5 @@
 import { isEqual } from 'lodash-es'
-import type { ObjectReference } from '@jetlinks-web-core/components'
+import type { ObjectReference, ObjectSpec, RelationSpec } from '@jetlinks-web-core/components'
 import { PROCESS_EXECUTOR } from '../../utils'
 
 export const AUTOMATABLE = 'scene:automatable'
@@ -13,8 +13,13 @@ export interface Argument {
   value?: Scalar
   reading?: Reading
 }
+export type OperationTarget = ObjectReference & { related?: RelationSpec; subjectKey?: 'id' }
+export const SUBJECT = '$subject'
+export const targetSpec = ({ type, id, related }: OperationTarget): ObjectSpec => ({
+  objectType: type, objectId: id, ...(related ? { related } : {}),
+})
 export interface Operation {
-  target: ObjectReference
+  target: OperationTarget
   provider: string
   capability: string
   name: string
@@ -34,12 +39,19 @@ const expression = (root: Dictionary) => ({ version: 1, root })
 /** 只编码快捷页能完整还原的顺序操作。目标绑定和执行参数只有一份，options 仅存展示名称。 */
 export function sequenceAction(operations: Operation[], reliable?: boolean, validForMillis?: number) {
   const actions: Dictionary = {}, bindings: Dictionary = {}, parameters: Dictionary = {}, defaults: Dictionary = {}
-  const labels: Dictionary = {}
+  const labels: Dictionary = {}, targets: Record<string, ObjectSpec> = {}
+  const current = operations.find(step => step.target.id === SUBJECT)?.target
+  const subject = current ? expression({ type: 'object', entries: {
+    type: { type: 'literal', valueType: 'string', value: current.type },
+    id: { type: 'reference', id: 'data', path: [current.subjectKey || 'sourceId'] },
+  } }) : undefined
   const body = operations.map((operation, index) => {
     const id = 'step' + (index + 1)
     const types: Dictionary = {}, args: Dictionary = {}
+    const target = operation.target
+    if (target.related) targets[id] = targetSpec(target)
     bindings[id] = {
-      provider: 'object', object: { type: operation.target.type, id: operation.target.id },
+      provider: 'object', ...(!target.related ? { object: { type: target.type, id: target.id } } : {}),
       capability: operation.capability, parameters: { memberProvider: operation.provider },
     }
     labels[id] = {
@@ -74,7 +86,8 @@ export function sequenceAction(operations: Operation[], reliable?: boolean, vali
   }
   return {
     type: PROCESS_EXECUTOR, options: { labels },
-    config: { operation: 'execute', template, actions: bindings, parameters, ...(reliable === undefined ? {} : { reliable }), ...(reliable && validForMillis !== undefined ? { validForMillis } : {}) },
+    config: { operation: 'execute', template, actions: bindings, parameters,
+      ...(subject ? { subject } : {}), ...(Object.keys(targets).length ? { targets } : {}), ...(reliable === undefined ? {} : { reliable }), ...(reliable && validForMillis !== undefined ? { validForMillis } : {}) },
   } as const
 }
 
@@ -85,16 +98,38 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
   const validity = config.validForMillis
   if (validity !== undefined && (!config.reliable || typeof validity !== 'number' || !Number.isSafeInteger(validity) || validity < 1)) return
   const { template, actions, parameters } = config
+  const targets = config.targets === undefined ? {} : config.targets
+  if (!record(targets)) return
   if (!record(template.root) || !Array.isArray(template.root.body) || !record(template.actions) || !record(template.parameters)) return
   if (!record(options) || !record(options.labels)) return
   const operations: Operation[] = []
   for (const step of template.root.body.slice(0, -1)) {
     if (!record(step) || !nonBlank(step.id) || !record(step.arguments)) return
     const binding = actions[step.id], declaration = template.actions[step.id], labels = options.labels[step.id]
-    if (!record(binding) || !record(binding.object) || !record(binding.parameters) || !record(declaration)
+    if (!record(binding) || !record(binding.parameters) || !record(declaration)
       || !record(labels) || !Array.isArray(labels.fields) || !nonBlank(declaration.name)
-      || !nonBlank(binding.object.type) || !nonBlank(binding.object.id) || binding.object.id === '$subject'
       || !nonBlank(binding.parameters.memberProvider) || !nonBlank(binding.capability)) return
+    const spec = targets[step.id]
+    const root = spec === undefined ? binding.object : record(spec) && !binding.object && record(spec.related)
+      ? { type: spec.objectType, id: spec.objectId } : undefined
+    if (!record(root) || !nonBlank(root.type) || !nonBlank(root.id)) return
+    const target: OperationTarget = { type: root.type, id: root.id, name: typeof labels.target === 'string' ? labels.target : '' }
+    if (root.id === SUBJECT) {
+      const subject = config.subject
+      if (!record(subject) || !record(subject.root) || !record(subject.root.entries)) return
+      const { type, id } = subject.root.entries
+      if (!record(type) || type.value !== root.type || !record(id) || !Array.isArray(id.path)) return
+      if (id.path[0] === 'id') target.subjectKey = 'id'
+    }
+    if (record(spec)) {
+      let depth = 0
+      for (let step = spec.related; step !== undefined;) {
+        if (++depth > 4 || !record(step) || !nonBlank(step.relation) || !nonBlank(step.objectType)) return
+        if (step.options !== undefined && (!record(step.options) || typeof step.options.reverse !== 'boolean')) return
+        step = step.next
+      }
+      target.related = spec.related as RelationSpec
+    }
     // 数据库可以重排 JSON 对象的键。按保存时的参数顺序取值，避免把字段名套到另一项的值上。
     if (Object.keys(step.arguments).length !== labels.fields.length) return
     const args: Argument[] = []
@@ -131,7 +166,7 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
       } else return
     }
     operations.push({
-      target: { type: binding.object.type, id: binding.object.id, name: typeof labels.target === 'string' ? labels.target : '' },
+      target,
       provider: binding.parameters.memberProvider, capability: binding.capability, name: declaration.name, args,
       ...(declaration.completion === 'accepted' ? { completion: 'accepted' as const } : {}),
     })
@@ -144,5 +179,7 @@ export function operationText(operation: Operation, t: (key: string, values?: Re
     field: arg.name, value: arg.reading ? t('IotSceneLinkage.operations.current', { name: arg.reading.name })
       : typeof arg.value === 'boolean' ? t('IotSceneLinkage.value.' + arg.value) : String(arg.value),
   }))
-  return [operation.target.name, operation.name, ...fields].filter(Boolean).join(' · ')
+  const root = operation.target.id === SUBJECT ? t('IotSceneLinkage.operations.subject') : operation.target.name
+  const target = operation.target.related ? t('IotSceneLinkage.operations.relatedTarget', { name: root }) : root
+  return [target, operation.name, ...fields].filter(Boolean).join(' · ')
 }

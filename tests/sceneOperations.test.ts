@@ -11,7 +11,7 @@ import { matchesOperation, operationFields, operationOptions } from '../views/Sc
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, triggerReading } from '../views/SceneLinkage/editor/operations/service'
-import { checkSceneOperations } from '../views/SceneLinkage/editor/operations/service'
+import { checkSceneOperations, loadCatalogs, targetOptions } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
 
@@ -403,4 +403,60 @@ test('record distinguishes denied access, disabled reliable execution and an exp
   enabled = true
   await model.refresh()
   assert.equal(model.problem.value, 'progressUnavailable')
+})
+
+test('trigger and directed relation bindings round-trip without freezing a preview identity', () => {
+  const current = { ...first, target: { type: 'device', id: '$subject', name: '当前触发设备' } }
+  const related = { ...second, target: { ...current.target,
+    related: { objectType: 'space', relation: 'contains', options: { reverse: true },
+      next: { objectType: 'pump', relation: 'controls' } } } }
+  const group = sequenceAction([current, related], true)
+  assert.deepEqual(group.config.targets?.step2, { objectType: 'device', objectId: '$subject', related: related.target.related })
+  assert.ok(!('object' in (group.config.actions.step2 as object)))
+  assert.deepEqual(group.config.subject?.root.entries.id.path, ['sourceId'])
+  const form = toForm(request())
+  form.actions = [group]
+  const scene = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(reactive(form)))))
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  const saved = toForm(scene).actions[0]
+  assert.deepEqual(readSequence(saved.config, saved.options), [current, related])
+  const alarm = { ...second, target: { type: 'alarmOccurrence', id: '$subject', name: '本次告警', subjectKey: 'id' as const } }
+  const alarmGroup = sequenceAction([alarm])
+  assert.deepEqual(readSequence(alarmGroup.config, alarmGroup.options), [alarm])
+  const confused = structuredClone(saved.config)
+  confused.actions.step2.object = { type: 'pump', id: 'other' }
+  assert.equal(readSequence(confused, saved.options), undefined)
+  const extra = structuredClone(saved.config)
+  extra.reply = { mode: 'reliable' }
+  assert.equal(readSequence(extra, saved.options), undefined)
+})
+
+test('preview resolves once per directed path, rejects incomplete targets and rechecks the actual capability', async t => {
+  const target = { type: 'device', id: '$subject', related: { relation: 'feeds', objectType: 'pump', options: { reverse: true } } }
+  let hits = 0
+  let result = { objects: [{ type: 'pump', id: 'two' }], limited: false }
+  setSceneTestRequestHandler(async (_method, path, body, config) => {
+    if (path === '/relation/objects/_resolve') {
+      hits++
+      assert.deepEqual(body, { objectType: 'device', objectId: 'one', related: target.related })
+      assert.equal((config as any).params.limit, 2)
+      return { status: 200, result }
+    }
+    assert.equal(path, '/relation/objects/pump/two/providers')
+    return { status: 200, result: [{ providerId: 'pump', metadata: { functions: [{ id: 'adjust', name: '设置',
+      expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }] } }] }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const subject = { type: 'device', id: 'one' }
+  const catalog = await loadCatalogs([{ ...second, target }, { ...second, target }], undefined, subject)
+  assert.equal(hits, 1)
+  assert.equal([...catalog.values()][0][0].capability, 'adjust')
+  assert.equal(target.id, '$subject')
+  result.limited = true
+  await assert.rejects(targetOptions(target, subject))
+  result = { objects: [], limited: false }
+  await assert.rejects(targetOptions(target, subject))
+  result.objects.push({ type: 'pump', id: 'one' }, { type: 'pump', id: 'two' })
+  await assert.rejects(targetOptions(target, subject))
+  assert.deepEqual(await targetOptions(target, { type: 'space', id: 'one' }), [])
 })

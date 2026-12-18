@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import { PROCESS_EXECUTOR, type SceneLinkageForm } from '../../utils'
-import { loadCatalogs, matchesGroup, reliabilityIssue, targetSetKey, triggerReading, type TriggerEventMetadata } from './service'
+import { loadCatalogs, matchesGroup, reliabilityIssue, targetSetKey, triggerObject, triggerReading, type TriggerEventMetadata } from './service'
 import { readSequence, sequenceAction, type Operation, type Reading } from './sequence'
 
 export function useSceneOperations(form: SceneLinkageForm, properties: Ref<ObjectPropertyMetadata[]>,
@@ -10,10 +10,7 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
   const current = computed(() => form.actions.find(action => action.type === PROCESS_EXECUTOR))
   const steps = computed(() => readSequence(current.value?.config, current.value?.options))
   const supported = computed(() => providers.value.includes(PROCESS_EXECUTOR))
-  const target = computed(() => !form.multiTriggers?.length && !form.allDevices && !form.dynamicScope
-    && ['property', 'event', 'online', 'offline', 'state'].includes(form.triggerKind)
-    && form.deviceIds.length === 1 && form.scopeOptions?.names?.[0]
-    ? { type: 'device', id: form.deviceIds[0], name: form.scopeOptions.names[0] } : undefined)
+  const target = computed(() => triggerObject(form))
   const reading = computed<Reading | undefined>(() => triggerReading(form, properties.value, events?.value || []))
   const choices = computed(() => form.actions.length ? providers.value.filter(provider => provider !== PROCESS_EXECUTOR) : providers.value)
   const reliable = computed(() => current.value?.config?.reliable === true)
@@ -27,7 +24,7 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
     return reliabilityIssue(steps.value, preview.value, reading.value)
   })
   const canSubmitReliably = computed(() => !issue.value)
-  watch(() => hostReliable.value && supported.value && steps.value && targetSetKey(steps.value), async (targets, _, onCleanup) => {
+  watch(() => hostReliable.value && supported.value && steps.value && JSON.stringify([targetSetKey(steps.value), target.value]), async (targets, _, onCleanup) => {
     preview.value = undefined
     checking.value = false
     if (!targets || !steps.value) return
@@ -35,7 +32,7 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
     onCleanup(() => controller.abort())
     checking.value = true
     try {
-      const catalogs = await loadCatalogs(steps.value, controller.signal)
+      const catalogs = await loadCatalogs(steps.value, controller.signal, target.value)
       if (!controller.signal.aborted) preview.value = catalogs
     } catch {
       // 读取失败保留原有可靠选择，禁止静默降级。
@@ -81,8 +78,9 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
     if (reliable.value && !hostReliable.value) return false
     const group = steps.value
     try {
-      const catalogs = await loadCatalogs(group)
-      if (group !== steps.value || !supported.value || (reliable.value && !hostReliable.value)) return false
+      const origin = target.value
+      const catalogs = await loadCatalogs(group, undefined, origin)
+      if (origin !== target.value || group !== steps.value || !supported.value || (reliable.value && !hostReliable.value)) return false
       preview.value = catalogs
       return matchesGroup(group, catalogs, reading.value, reliable.value)
     } catch {

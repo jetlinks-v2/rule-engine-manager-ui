@@ -4,7 +4,7 @@ import { getProduct, querySceneSupportedActions, type SceneProviderInfo } from '
 import { PROCESS_EXECUTOR, normalizeResult, toForm, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { MetricConfig } from '../../../../components/Metric/types'
-import { readSequence, type Reading, type Operation } from './sequence'
+import { readSequence, SUBJECT, targetSpec, type Reading, type Operation, type OperationTarget } from './sequence'
 
 interface SavedAction { executor?: string; configuration?: Record<string, unknown>; options?: unknown }
 interface SavedRule {
@@ -90,7 +90,7 @@ export async function checkSceneOperations(scene: SavedRule) {
       }
       if (!reading) return false
     }
-    return matchesGroup(steps, await loadCatalogs(steps), reading, reliable)
+    return matchesGroup(steps, await loadCatalogs(steps, undefined, triggerObject(form)), reading, reliable)
   } catch { return false }
 }
 
@@ -105,18 +105,54 @@ export async function loadTargetTypes(signal: AbortSignal) {
     .map(item => ({ value: item.id, label: item.i18nName || item.name }))
 }
 
-const targetKey = ({ target }: Operation) => JSON.stringify([target.type, target.id])
+export interface TriggerObject { type: string; id?: string; name?: string; subjectKey?: 'id' }
+
+export function triggerObject(form: SceneLinkageForm): TriggerObject | undefined {
+  if (form.multiTriggers?.length) return
+  if (form.triggerKind === 'alarm') return { type: 'alarmOccurrence', subjectKey: 'id' }
+  if (form.triggerKind === 'metric') {
+    const metric = form.metric
+    if (!metric?.targetType) return
+    return { type: metric.targetType, id: metric.targetId && metric.targetId !== '*' ? metric.targetId : undefined }
+  }
+  if (!['property', 'event', 'online', 'offline', 'state'].includes(form.triggerKind)) return
+  return !form.allDevices && !form.dynamicScope && form.deviceIds.length === 1
+    ? { type: 'device', id: form.deviceIds[0], name: form.scopeOptions?.names?.[0] } : { type: 'device' }
+}
+
+const targetKey = ({ target }: Operation) => JSON.stringify([targetSpec(target), target.subjectKey])
+
+/** 预览只读当前可见的唯一终点，执行配置始终保留原起点和关系路径。 */
+export async function targetOptions(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal) {
+  const api = objectCapabilitiesApi({})
+  const dynamic = target.id === SUBJECT
+  if (dynamic && (target.type !== subject?.type || target.subjectKey !== subject?.subjectKey)) return []
+  let type = target.type, id = dynamic ? subject?.id : target.id
+  if (target.related) {
+    let depth = 0
+    for (let step: OperationTarget['related'] = target.related; step; step = step.next) {
+      if (++depth > 4) throw new Error('Relation path too long')
+      type = step.objectType
+    }
+    if (id) {
+      const result = await api.resolve({ ...targetSpec(target), objectId: id }, signal, 2)
+      if (result.limited || result.objects.length !== 1 || result.objects[0].type !== type || !result.objects[0].id)
+        throw new Error('Expected one accessible target')
+      id = result.objects[0].id
+    }
+  }
+  return operationOptions(await api.models(type, id, signal))
+}
 
 /** 操作排序和参数不影响目标的能力目录。 */
 export function targetSetKey(steps: Operation[]) {
   return JSON.stringify([...new Set(steps.map(targetKey))].sort())
 }
 
-export async function loadCatalogs(steps: Operation[], signal?: AbortSignal) {
-  const api = objectCapabilitiesApi({})
+export async function loadCatalogs(steps: Operation[], signal?: AbortSignal, subject?: TriggerObject) {
   const targets = new Map(steps.map(step => [targetKey(step), step.target]))
-  return new Map(await Promise.all([...targets].map(async ([key, { type, id }]) =>
-    [key, operationOptions(await api.models(type, id, signal))] as const)))
+  return new Map(await Promise.all([...targets].map(async ([key, target]) =>
+    [key, await targetOptions(target, subject, signal)] as const)))
 }
 
 export function reliabilityIssue(steps: Operation[], catalogs: Map<string, Option[]>, reading?: Reading) {
