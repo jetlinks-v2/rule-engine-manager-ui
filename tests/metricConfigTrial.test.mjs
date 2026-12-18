@@ -4,7 +4,6 @@ import { effectScope, ref, toRaw } from 'vue'
 import { createMetricLoader, flush } from './helpers/metricRuntime.mjs'
 
 const load = createMetricLoader({
-  '@jetlinks-web/vite/dist/dynamic-remote': { dynamicRemoteManager:{} },
   '@jetlinks-web-core/utils/consts': { isSubApp:false }, './api': { metricApi:{} },
 })
 const { useMetricConfigTrial } = load('components/Metric/useMetricConfigTrial.ts')

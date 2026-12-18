@@ -4,7 +4,6 @@ import { effectScope, ref, nextTick } from 'vue'
 import { resolve } from 'node:path'
 import { createMetricLoader, flush, sourceRoot } from './helpers/metricRuntime.mjs'
 const load = createMetricLoader({
-  '@jetlinks-web/vite/dist/dynamic-remote': { dynamicRemoteManager: {} },
   '@jetlinks-web-core/utils/consts': { isSubApp: false },
   [resolve(sourceRoot,'components/Metric/api.ts')]: { loadMetricSubjectTypes:async()=>collectMetricResources().dimensions.map(({provider})=>({id:provider.ownerType})) },
 })
@@ -138,30 +137,22 @@ test('工作区路由ID需要导航确认，维护权限取交集，模块退场
   scope.stop()
 })
 
-test('实际ModuleRegistry本地与远程加载透传指标资源，订阅在scope退场解除', async () => {
-  const remoteDimension = dimension('remote-line')
-  const remote = { default: { metricDimensions: { 'remote-line': remoteDimension }, metricPresentations: { custom: { label: 'Remote' } } } }
-  const requests = []
-  const remoteLoad = createMetricLoader({
-    '@jetlinks-web/vite/dist/dynamic-remote': { dynamicRemoteManager: { addRemote: async (...args) => requests.push(args), loadRemoteComponent: async () => remote } },
+test('实际ModuleRegistry本地注册与卸载透传指标资源，订阅在scope退场解除', async () => {
+  const extraDimension = dimension('extra-line')
+  const registryLoad = createMetricLoader({
     '@jetlinks-web-core/utils/consts': { isSubApp: false },
   })
-  const registry = remoteLoad('utils/module-registry.ts').moduleRegistry
-  const collect = remoteLoad('components/Metric/extensions/registry.ts').collectMetricResources
-  const useResources = remoteLoad('components/Metric/extensions/useMetricResources.ts').useMetricResources
+  const registry = registryLoad('utils/module-registry.ts').moduleRegistry
+  const collect = registryLoad('components/Metric/extensions/registry.ts').collectMetricResources
+  const useResources = registryLoad('components/Metric/extensions/useMetricResources.ts').useMetricResources
   registry.register('local', { metricDimensions: { local: dimension('local') } })
-  await registry.loadRemoteModule('remote', 'https://installed.example/remote.js')
-  assert.equal(requests.length, 1)
-  assert.equal(registry.getModule('remote').metricDimensions['remote-line'], remoteDimension)
-  assert.deepEqual(collect().dimensions.map(item => item.provider.ownerType), ['local', 'remote-line'])
+  registry.register('extra', { metricDimensions: { 'extra-line': extraDimension }, metricPresentations: { custom: { label: 'Extra' } } })
+  assert.equal(registry.getModule('extra').metricDimensions['extra-line'], extraDimension)
+  assert.deepEqual(collect().dimensions.map(item => item.provider.ownerType), ['local', 'extra-line'])
   const scope = effectScope(); const snapshot = scope.run(useResources)
-  registry.unregister('remote'); await flush(); assert.equal(snapshot.value.dimensions.length, 1)
+  registry.unregister('extra'); await flush(); assert.equal(snapshot.value.dimensions.length, 1)
   scope.stop(); const stopped = snapshot.value
   registry.unregister('local'); await flush(); assert.equal(snapshot.value, stopped)
-  let current = false
-  await registry.loadRemoteModule('stale', 'https://installed.example/remote.js', () => current)
-  assert.equal(registry.hasModule('stale'), false)
-  assert.equal(requests.length, 1)
 })
 
 test('无效组件/URL、维度钩子异常被隔离，既有维度消失和重新注册不暗选其他对象', async () => {
