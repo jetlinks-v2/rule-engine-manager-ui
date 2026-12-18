@@ -25,6 +25,7 @@
 
 <script setup lang="ts">
 import SceneSummaryParts from './SceneSummaryParts.vue'
+import { hasCalendarTimer, useTimerCalendarTags } from '../../../Scene/Save/components/Timer/useTimerCalendarTags'
 import { quickTriggerSummaryParts } from '../quickTriggerSummary'
 import { actionNodeSummaryParts } from '../actionNodeSummary'
 import { conditionNodeSummaryParts } from '../conditionNodeSummary'
@@ -92,8 +93,9 @@ const propertyLabel = (productId: string | undefined, id: string | undefined) =>
 const eventName = (productId: string | undefined, id: string | undefined) => products.value[productId || '']?.metadata?.events?.find((item: any) => item.id === id)?.name || id || ''
 const functionName = (productId: string | undefined, id: string | undefined) => products.value[productId || '']?.metadata?.functions?.find((item: any) => item.id === id)?.name || id || ''
 const alarmName = (alarm: any) => alarm.options?.alarmConfigName || alarmNames.value[alarm.alarmConfigId || ''] || alarm.alarmConfigId || ''
+const { tags: calendarTags } = useTimerCalendarTags(() => hasCalendarTimer(props.form.collector?.timer))
 const triggerSummaries = computed(() => triggerForms.value.map(form => {
-  const parts = quickTriggerSummaryParts(form, t, { targetParts: deviceTriggerTargetParts({ ...form, productName: productName(form.productId) }, t), property: propertyLabel(form.productId, form.propertyId), event: eventName(form.productId, form.eventId), alarm: alarmName(form.alarm), alarmTarget: productName(form.alarm.options?.productId) })
+  const parts = quickTriggerSummaryParts(form, t, { calendarTags: calendarTags.value, targetParts: deviceTriggerTargetParts({ ...form, productName: productName(form.productId) }, t), property: propertyLabel(form.productId, form.propertyId), event: eventName(form.productId, form.eventId), alarm: alarmName(form.alarm), alarmTarget: productName(form.alarm.options?.productId) })
   return { text: summaryPartsText(parts), title: summaryPartsText(parts), parts }
 }).filter(item => item.text))
 // 仅触发设置中的生效时段受开关影响，单独添加的时间条件仍参与规则。

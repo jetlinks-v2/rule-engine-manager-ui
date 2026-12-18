@@ -76,3 +76,43 @@ test('late collector point responses cannot replace the current collector or res
     assert.deepEqual(f.state.visiblePoints.value.map(point => point.id), ['current'])
   } finally { f.dispose() }
 })
+
+test('快速配置从空草稿选择采集器，确认读写和订阅时生成原生触发配置与显示名称', async () => {
+  const f = fixture(async () => ({ result: [
+    { id: 'p1', name: '温度', accessModes: ['read', 'subscribe'] },
+    { id: 'p2', name: '开关', accessModes: ['write', 'subscribe'] },
+  ] }))
+  const { useCollectorTriggerDraft } = load('../../Collector/useCollectorTriggerDraft.ts', {
+    'vue-i18n': { useI18n: () => ({ t: key => key }) },
+    'lodash-es': { cloneDeep: structuredClone },
+    '../action/Collector/useCollectorActionResources': { useCollectorActionResources: () => f.state },
+    '../components/Timer/util': { handleTimerOptions: () => ({ time: '08:00' }) },
+  })
+  const scope = effectScope()
+  try {
+    const saved = []
+    const draft = scope.run(() => useCollectorTriggerDraft({ options: {} }, (value, options) => saved.push({ value, options })))
+    await flush()
+    f.state.selectCollector(['one'])
+    await flush()
+    const timer = { trigger: 'cron', cron: '0 0 8 * * ?' }
+    for (const data of [
+      { operator: 'read', timer, readPoints: ['p1'] },
+      { operator: 'write', timer, writePoints: { p2: false } },
+      { operator: 'sub' },
+    ]) {
+      draft.typeRef.value = { vail: async () => ({ data }) }
+      await draft.save()
+    }
+    assert.equal(saved[0].options.channelName, '通道 A')
+    assert.equal(saved[0].options.collectorName, '风扇')
+    assert.equal(saved[0].options.pointName, '温度')
+    assert.equal(saved[0].value.timer.cron, timer.cron)
+    assert.deepEqual(saved[0].value.collectorConfig.pointSelectInfos[0].pointIds, ['p1'])
+    assert.equal(saved[1].value.collectorConfig.value, false)
+    assert.equal(saved[1].options.pointName, '开关')
+    assert.deepEqual(saved[2].value.pointSelectInfo.pointIds, ['p1', 'p2'])
+    assert.equal(saved[2].value.timer, undefined)
+    assert.equal(saved[2].value.collectorConfig, undefined)
+  } finally { scope.stop(); f.dispose() }
+})

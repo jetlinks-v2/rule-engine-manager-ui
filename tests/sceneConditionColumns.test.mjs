@@ -68,3 +68,14 @@ test('time-only conditions do not parse action variables', async () => {
   assert.equal(columns.timeColumn, '_now')
   assert.deepEqual(api.calls, [])
 })
+
+test('采集器动作从当前快速配置解析变量，包含前置查询和时间门控，不含正在编辑的动作', async () => {
+  const api = fixture()
+  const value = form('manual', [time, property('cpu')])
+  value.actions.push({ type: 'collector' })
+  const variables = await api.loadQuickActionVariables(value, 1)
+  assert.deepEqual(api.calls, [{ branch: 0, branchGroup: 0, action: 3 }])
+  assert.equal(variables[0].id, 'branch_1_group_1_action_2')
+  assert.deepEqual(await api.loadQuickActionVariables(form('', []), 0), [])
+  assert.equal(api.calls.length, 1)
+})

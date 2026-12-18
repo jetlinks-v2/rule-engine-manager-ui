@@ -12,9 +12,9 @@ export interface SceneCompatibilityResult {
 
 type SceneRecord = Record<string, any>
 
-const SUPPORTED_TRIGGERS = new Set(['manual', 'timer', 'device', 'alarm', 'ai-event', 'metric', 'multi'])
+const SUPPORTED_TRIGGERS = new Set(['manual', 'timer', 'device', 'alarm', 'ai-event', 'collector', 'metric', 'multi'])
 const SUPPORTED_DEVICE_OPERATORS = new Set(['reportProperty', 'reportEvent', 'online', 'offline', 'state'])
-const SUPPORTED_ACTIONS = new Set(['delay', 'device', 'sceneNotify', 'device-data', 'alarm-record-query', PROCESS_EXECUTOR])
+const SUPPORTED_ACTIONS = new Set(['delay', 'device', 'sceneNotify', 'collector', 'device-data', 'alarm-record-query', PROCESS_EXECUTOR])
 const TEMPLATE_OMIT_KEYS = new Set([
   'id',
   'branchId',
@@ -61,10 +61,31 @@ const hasSingleFixedDeviceSelector = (selector: unknown, selectorValues: unknown
   return selector === 'fixed' && values.length === 1 && Boolean(values[0].value)
 }
 
+const hasCollectorPoints = (selection: unknown) => isRecord(selection)
+  && Boolean(selection.collectorId) && Array.isArray(selection.pointIds)
+  && selection.pointIds.length > 0 && selection.pointIds.every(Boolean)
+
+export function isValidCollectorTrigger(config: unknown): boolean {
+  if (!isRecord(config) || !hasCollectorPoints(config.pointSelectInfo)) return false
+  if (config.operator === 'sub') return true
+  return Boolean(config.timer?.trigger && config.collectorConfig?.handlerType === config.operator
+    && isValidCollectorAction(config.collectorConfig))
+}
+
+export function isValidCollectorAction(config: unknown): boolean {
+  if (!isRecord(config) || !Array.isArray(config.pointSelectInfos) || !config.pointSelectInfos.length
+    || !config.pointSelectInfos.every(hasCollectorPoints)) return false
+  return config.handlerType === 'read'
+    || (config.handlerType === 'write' && config.value !== undefined && config.value !== null && config.value !== '')
+}
+
 function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
   const type = String(trigger.type || '')
   if (!SUPPORTED_TRIGGERS.has(type)) return unsupported('IotSceneLinkage.message.unsupportedTrigger')
 
+  if (type === 'collector' && !isValidCollectorTrigger(trigger.collector)) {
+    return unsupported('IotSceneLinkage.message.unsupportedTrigger')
+  }
   if (type === 'device' && !SUPPORTED_DEVICE_OPERATORS.has(String(trigger.device?.operation?.operator || ''))) {
     return unsupported('IotSceneLinkage.message.unsupportedTrigger')
   }
@@ -75,7 +96,8 @@ function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
   if (type === 'multi') {
     const triggers = asArray(trigger.multi?.triggers)
     if (!triggers.length || triggers.some(item => !isRecord(item.trigger)
-      || item.trigger.type === 'metric' || !validateTrigger(item.trigger).supported
+      || item.trigger.type === 'collector' || item.trigger.type === 'metric'
+      || !validateTrigger(item.trigger).supported
       || asArray(item.terms).some(term => !isSupportedTerm(term)))) {
       return unsupported('IotSceneLinkage.message.unsupportedTrigger')
     }
@@ -95,7 +117,8 @@ function validateActions(branch: SceneRecord): SceneCompatibilityResult {
       !isManualTimeRangeGate(item) && !['device-data', 'alarm-record-query'].includes(item.executor)))) {
     return unsupported('IotSceneLinkage.operations.unavailable')
   }
-  if (actions.some(action => !SUPPORTED_ACTIONS.has(String(action.executor || '')))) {
+  if (actions.some(action => !SUPPORTED_ACTIONS.has(String(action.executor || ''))
+    || (action.executor === 'collector' && !isValidCollectorAction(action.collector)))) {
     return unsupported('IotSceneLinkage.message.unsupportedAction')
   }
   const invalidConditionAction = actions.some(action => {

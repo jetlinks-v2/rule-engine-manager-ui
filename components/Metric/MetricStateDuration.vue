@@ -1,11 +1,11 @@
 <template>
-  <div class="state-duration" :class="{ 'is-compact': compact, 'is-detail': detail }">
+  <div class="state-duration" :class="{ 'is-compact': compact, 'is-detail': detail, 'is-overview': overview }">
     <template v-if="stateFirst && compact && !detail">
       <div class="state-duration__reading">
         <IconValueView v-if="!disabled && summary.interval && appearance.icon && !appearance.explicitColor" :value="appearance.icon" :size="20" indicator :fallback-text="readingLabel" />
-        <strong class="state-duration__reading-label"><MetricStateText :text="readingLabel" :color="readingColor" primary /></strong>
+        <strong class="state-duration__reading-label" :title="overview && !wrapReading ? readingLabel : undefined"><MetricStateText :text="readingLabel" :color="readingColor" primary /></strong>
         <div class="state-duration__reading-support">
-          <span v-if="durationCaption" class="state-duration__reading-time">
+          <span v-if="durationCaption" class="state-duration__reading-time" :title="overview && !wrapReading && summary.interval?.startKnown ? durationCaption : undefined">
             <a-tooltip v-if="summary.interval && !summary.interval.startKnown" placement="bottomLeft" :title="t('intervalCardObservedHint', {time:time(summary.interval.startTime)})">
               <span>{{ durationCaption }}</span>
             </a-tooltip>
@@ -18,7 +18,7 @@
     <template v-else>
     <div class="state-duration__head"><slot v-if="detail" name="label" /><span v-else-if="!compact">{{ t('intervalCurrent') }}</span><span class="state-duration__status"><IconValueView v-if="!disabled && summary.interval && appearance.icon && !appearance.explicitColor" :value="appearance.icon" :size="16" indicator :fallback-text="statusLabel" /><strong><MetricStateText :text="statusLabel" :color="statusDot" /></strong></span></div>
     <div class="state-duration__value"><small v-if="detail">{{ t('intervalElapsed') }}</small><small v-if="!disabled && summary.duration !== undefined && summary.interval && !summary.interval.startKnown">{{ t('intervalAtLeast') }}</small><strong>{{ disabled || summary.duration === undefined ? '—' : duration(summary.duration) }}</strong><slot name="result-action" /></div>
-    <div class="state-duration__facts">
+    <div v-if="!overview" class="state-duration__facts">
     <p v-if="summary.interval && !disabled"><template v-if="summary.interval.startKnown">{{ time(summary.interval.startTime) }} {{ t('intervalStarted') }}</template><a-tooltip v-else :title="t('intervalObservedHint')"><span>{{ t('intervalObserved', {time:time(summary.interval.startTime)}) }}</span></a-tooltip><template v-if="summary.interval.endTime != null"> · {{ time(summary.interval.endTime) }} {{ t(summary.interval.endKnown ? 'intervalEnded' : 'intervalInterrupted') }}</template><template v-if="detail && summary.cutoff"> · {{ t('readAt') }} {{ time(summary.cutoff) }}</template></p>
     <p v-else-if="summary.state === 'unknown'">{{ t('intervalUnknownHint') }}<template v-if="value?.inputTimeEnd"> · {{ time(value.inputTimeEnd) }}</template></p>
     <p v-else>{{ t('intervalWaitingHint') }}</p>
@@ -36,7 +36,7 @@ import MetricStateText from './MetricStateText.vue'
 import { canColorMetricState, formatIntervalDuration, intervalDuration, stateAppearance, stateIntervalSummary, stateLabel } from './stateIntervals'
 import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
 import type { MetricStateLabel, MetricValue } from './types'
-const props = defineProps<{ value?: MetricValue; labels?: MetricStateLabel[]; disabled?: boolean; compact?: boolean; detail?: boolean; live?: boolean; stateFirst?: boolean }>()
+const props = defineProps<{ value?: MetricValue; labels?: MetricStateLabel[]; disabled?: boolean; compact?: boolean; detail?: boolean; live?: boolean; stateFirst?: boolean; overview?: boolean; wrapReading?: boolean }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
 const elapsed = ref(0)
 let received = performance.now()
@@ -100,4 +100,9 @@ const time = (millis: number) => new Date(millis).toLocaleString(String(locale.v
 .is-detail .state-duration__facts { grid-column:1 / -1 }
 .is-detail p { color:var(--ink-3); margin:0 }
 @media(max-width:480px) { .is-detail { grid-template-columns:1fr } .is-detail p { grid-column:auto } }
+.state-duration.is-overview { display:flex; align-items:baseline; gap:var(--space-1,4px); width:auto; min-height:0; }
+.state-duration.is-overview :is(.state-duration__reading,.state-duration__value) { min-height:0; min-width:0; flex-wrap:nowrap; gap:var(--space-1,4px); white-space:nowrap; }
+.state-duration.is-overview .state-duration__reading-support { flex-shrink:2; }
+.state-duration.is-overview :is(.state-duration__reading-label,.state-duration__reading-time,.state-duration__status,.state-duration__status strong,.state-duration__value strong) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.state-duration.is-overview :is(.state-duration__reading-label,.state-duration__value strong) { font-size:var(--fs-14,14px); }
 </style>

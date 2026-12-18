@@ -1,8 +1,19 @@
-import { formatSceneDuration, type SceneMultiTriggerForm } from '../utils'
+import { formatSceneDuration, type SceneMultiTriggerForm, type SceneLinkageForm } from '../utils'
+import type { SceneRuleRecord } from './editorMode'
+import { collectorNodeSummaryParts } from './actionNodeSummary'
+import { timerNodeSummaryParts } from './timerNodeSummary'
+import type { TimerCalendarTag } from '../../Scene/Save/components/Timer/useTimerCalendarTags'
 import { deviceTriggerTargetParts } from './triggerNodeSummary'
 import { localizedSummaryParts, summaryField, summaryPlainText, validSummaryParts, type SummaryPart, type SummaryTranslate } from './summaryParts'
 
-export type QuickTriggerSummaryForm = Omit<SceneMultiTriggerForm, 'clientId'>
+export type QuickTriggerSummaryForm = Omit<SceneMultiTriggerForm, 'clientId'> & Pick<SceneLinkageForm, 'collector' | 'collectorOptions'>
+type TriggerLabels = { calendarTags?: TimerCalendarTag[]; targetParts?: SummaryPart[]; target?: string; property?: string; event?: string; alarm?: string; alarmTarget?: string }
+
+export function collectorTriggerSummaryParts(collector: SceneRuleRecord, options: SceneRuleRecord, t: SummaryTranslate, tags?: TimerCalendarTag[]): SummaryPart[] {
+  const parts = collectorNodeSummaryParts(collector, options, t)
+  return collector.timer ? [...timerNodeSummaryParts(collector.timer, tags), summaryPlainText('：'), ...parts] : parts
+}
+
 export function metricScopeText(metric: NonNullable<QuickTriggerSummaryForm['metric']>, t: SummaryTranslate) {
   const { scope, targetType, targetId, ownerType, ownerId, configId } = metric
   if (!targetType) return configId
@@ -13,10 +24,12 @@ export function metricScopeText(metric: NonNullable<QuickTriggerSummaryForm['met
   return targetId && targetId !== '*' ? `${targetType} / ${targetId}` : configId
 }
 
-type TriggerLabels = { targetParts?: SummaryPart[]; target?: string; property?: string; event?: string; alarm?: string; alarmTarget?: string }
 
 /** 快速模式的单触发卡片、多触发卡片和预览使用相同语句；外部可补充异步解析的资源名称。 */
 export function quickTriggerSummaryParts(form: QuickTriggerSummaryForm, t: SummaryTranslate, labels: TriggerLabels = {}): SummaryPart[] {
+  if (form.triggerKind === 'collector') {
+    return collectorTriggerSummaryParts(form.collector || {}, form.collectorOptions || {}, t, labels.calendarTags)
+  }
   const targetParts = labels.targetParts || deviceTriggerTargetParts(form, t, undefined, labels.target)
   const target = targetParts.map(part => part.text).join('')
   const hasValue = (value: unknown) => value !== undefined && value !== null && value !== ''

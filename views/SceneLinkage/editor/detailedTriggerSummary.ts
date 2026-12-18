@@ -1,8 +1,8 @@
 import { detailedConditionSummaryParts, detailedDebounceSummaryParts, type PreviewColumns } from './detail/detailedRuleSummaryParts'
 import { toForm } from '../utils'
 import type { SceneRuleRecord } from './editorMode'
-import { quickTriggerSummaryParts } from './quickTriggerSummary'
-import { collectorNodeSummaryParts, deviceNodeTargetParts, actionNodeSummaryParts } from './actionNodeSummary'
+import { collectorTriggerSummaryParts, quickTriggerSummaryParts } from './quickTriggerSummary'
+import { deviceNodeTargetParts, actionNodeSummaryParts } from './actionNodeSummary'
 import type { TimerCalendarTag } from '../../Scene/Save/components/Timer/useTimerCalendarTags'
 import { timerNodeSummaryParts } from './timerNodeSummary'
 import { summaryField, summaryPlainText, summaryText, validSummaryParts, type SummaryPart, type SummaryTranslate } from './summaryParts'
@@ -29,8 +29,7 @@ export function detailedTriggerSummaryParts(trigger: SceneRuleRecord, options: S
   })
   if (type === 'collector') {
     const collector = trigger.collector || trigger.configuration || {}
-    const parts = collectorNodeSummaryParts(collector, options, t)
-    return collector.timer ? [...timerNodeSummaryParts(collector.timer, calendarTags), summaryPlainText('：'), ...parts] : parts
+    return collectorTriggerSummaryParts(collector, options, t, calendarTags)
   }
   if (type === 'timer') return trigger.timer ? timerNodeSummaryParts(trigger.timer, calendarTags) : validSummaryParts([summaryField(options.when), summaryField(options.time), summaryField(options.extraTime)])
   if (type === 'device') {

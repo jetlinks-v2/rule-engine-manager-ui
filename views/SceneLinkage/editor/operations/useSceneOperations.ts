@@ -12,7 +12,6 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
   const supported = computed(() => providers.value.includes(PROCESS_EXECUTOR))
   const target = computed(() => triggerObject(form))
   const reading = computed<Reading | undefined>(() => triggerReading(form, properties.value, events?.value || []))
-  const choices = computed(() => form.actions.length ? providers.value.filter(provider => provider !== PROCESS_EXECUTOR) : providers.value)
   const reliable = computed(() => current.value?.config?.reliable === true)
   // 能力预览只在目标集合改变时刷新。保存和启用必须独立读取最新声明。
   const preview = shallowRef<Awaited<ReturnType<typeof loadCatalogs>>>()
@@ -88,7 +87,7 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
       return false
     }
   }
-  return { editing, current, steps, supported, choices, target, reading, apply, move, validate,
+  return { editing, current, steps, supported, target, reading, apply, move, validate,
     reliable, canSubmitReliably, issue, checking, setReliable, setValidity,
     remove: (index: number) => update((steps.value || []).filter((_, i) => i !== index)) }
 }

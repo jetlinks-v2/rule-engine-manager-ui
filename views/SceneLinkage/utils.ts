@@ -1,12 +1,13 @@
 import { PROCESS_EXECUTOR } from './editor/operations/sequence'
 import { encodeConditions, decodeConditions, type Comparison } from './editor/operations/conditions'
 import { randomNumber } from '@jetlinks-web/utils'
+import type { TriggerCollector } from '../Scene/typings'
 import type { SceneEditorMode } from './editor/editorMode'
 import type { MetricConfig } from '../../components/Metric/types'
 
 export type { SceneEditorMode } from './editor/editorMode'
 
-export type SceneTriggerKind = 'manual' | 'repeat' | 'date' | 'interval' | 'property' | 'event' | 'online' | 'offline' | 'state' | 'alarm' | 'ai-event' | 'metric'
+export type SceneTriggerKind = 'manual' | 'repeat' | 'date' | 'interval' | 'property' | 'event' | 'online' | 'offline' | 'state' | 'alarm' | 'ai-event' | 'collector' | 'metric'
 
 type SceneTranslator = (key: string, values?: Record<string, unknown>) => string
 
@@ -79,7 +80,7 @@ export interface SceneAlarmTriggerConfig {
 
 export interface SceneActionForm {
   actionId?: number
-  type: 'delay' | 'device' | 'sceneNotify' | typeof PROCESS_EXECUTOR
+  type: 'delay' | 'device' | 'sceneNotify' | 'collector' | typeof PROCESS_EXECUTOR
   time?: number
   unit?: 'seconds' | 'minutes' | 'hours'
   config?: Record<string, any>
@@ -166,6 +167,8 @@ export interface SceneLinkageForm {
   aiEvent: SceneAiEventTriggerConfig
   comparisons: Comparison[]
   legacyActions?: boolean
+  collector?: TriggerCollector
+  collectorOptions?: Record<string, unknown>
   additionalConditions: SceneConditionForm[]
   actions: SceneActionForm[]
   multiTriggers?: SceneMultiTriggerForm[]
@@ -233,6 +236,8 @@ export const defaultForm = (): SceneLinkageForm => ({
   aiEvent: { mediaTargets: [] },
   comparisons: [],
   legacyActions: false,
+  collector: undefined,
+  collectorOptions: undefined,
   additionalConditions: [],
   actions: [],
 })
@@ -565,7 +570,9 @@ export const toForm = (detail: any): SceneLinkageForm => {
     additionalConditions: [...(savedTimeConditions.length ? savedTimeConditions : timeRanges.length ? [{ type: 'timeRange' as const, ranges: timeRanges }] : []), ...orderedActionConditions],
     actions: sourceActions.filter((action: any) => !conditionActionSet.has(action)).flatMap((action: any) => {
       if (action.executor === 'delay') return [{ actionId: action.actionId, type: 'delay', time: action.delay?.time, unit: action.delay?.unit, options: action.options }]
-      if (action.executor === 'device') return [{ actionId: action.actionId, type: 'device', config: action.device, options: action.options }]
+      if (action.executor === 'device' || action.executor === 'collector') {
+        return [{ actionId: action.actionId, type: action.executor, config: action[action.executor], options: action.options }]
+      }
       if (action.executor === 'sceneNotify') return [{ actionId: action.actionId, type: 'sceneNotify', config: action.configuration, options: action.options }]
       if (action.executor === PROCESS_EXECUTOR) return [{ actionId: action.actionId, type: PROCESS_EXECUTOR, config: action.configuration, options: action.options }]
       return []
@@ -573,6 +580,11 @@ export const toForm = (detail: any): SceneLinkageForm => {
   } as SceneLinkageForm
   if (trigger.type === 'manual') form.triggerKind = 'manual'
   else if (trigger.type === 'timer') parseTimer(trigger.timer, form)
+  else if (trigger.type === 'collector') {
+    form.triggerKind = 'collector'
+    form.collector = trigger.collector
+    form.collectorOptions = scene.options?.trigger
+  }
   else if (device.operation?.operator === 'reportEvent') form.triggerKind = 'event'
   else if (device.operation?.operator === 'online') form.triggerKind = 'online'
   else if (device.operation?.operator === 'offline') form.triggerKind = 'offline'
@@ -627,7 +639,8 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   const ensureActionId = (item: { actionId?: number }) => item.actionId || (item.actionId = createId())
   // 原版编辑器将 branchId/actionId 作为已保存分支和动作的身份标识；首次保存后回写表单，后续编辑不会重建它们。
   const buildTriggerOptions = () => {
-    const triggerTypes: Record<SceneTriggerKind, string> = {
+    if (form.triggerKind === 'collector') return { ...form.collectorOptions }
+    const triggerTypes: Record<Exclude<SceneTriggerKind, 'collector'>, string> = {
       manual: '手动触发', repeat: '重复时间', date: '日期时间', interval: '间隔时间',
       property: '属性上报', event: '事件上报', online: '上线', offline: '离线', state: '设备状态变化', alarm: '告警状态变化', 'ai-event': '视觉事件', metric: '指标变化',
     }
@@ -702,7 +715,9 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
                 })),
               },
             }
-        : { type: 'timer', timer: { trigger: 'cron', cron: timerCron(form) } }
+        : form.triggerKind === 'collector'
+          ? { type: 'collector', collector: form.collector }
+          : { type: 'timer', timer: { trigger: 'cron', cron: timerCron(form) } }
   // 场景运行时在分支层执行防抖；触发器上的 shakeLimit 仅用于兼容旧规则。
   const debounceShakeLimit = form.debounceEnabled && form.debounceLimitEnabled && form.triggerKind !== 'state'
     ? {

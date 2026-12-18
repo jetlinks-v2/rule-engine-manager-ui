@@ -1683,12 +1683,133 @@ test('卡片可保留枚举主读数，同时用同配置的数值历史绘图',
   const state = { ...value, metricId:'risk', value:2, evaluationTime:3000 }
   const history = { values:[state, { ...value, metricId:'margin', value:12.3, evaluationTime:2000 },
     { ...value, metricId:'margin', value:11.5, evaluationTime:3000 }], bounds:[1000,4000] }
-  const view=mount(Card,{ template:model, context:{}, configuration:config, output:risk, value:state, history, deviceDetail:true })
+  for (const [overview, trendOnly] of [[false, false], [true, false], [false, true]]) {
+    const view=mount(Card,{ template:model, context:{}, configuration:config, output:risk, value:state, history, deviceDetail:true, overview, trendOnly })
+    try {
+      assert.equal(textContent(view.root).includes('预计即将到达井口'), !trendOnly)
+      assert.equal(textContent(view.root).includes('距井口水位余量'), !overview)
+      assert.equal(walk(view.root,node=>node.props.class === 'metric-trend-mini__plot').length,overview ? 0 : 1)
+      assert.equal(nodes(view.root,'chart').length,0)
+      if (trendOnly) assert.equal(textContent(view.root).includes('readAt'), false)
+    } finally { view.close() }
+  }
+})
+
+test('设备概览展开区复用模板的属性趋势和状态区间，不重复呈现主读数', async () => {
+  const Card = load('components/Metric/extensions/MetricCardContent.vue').default
+  const end = Date.now()
+  const bounds = [end - 60_000, end]
+  const output = { metricId:'connection', label:'当前连接状态', metricKind:'state' }
+  const sample = { ...value, metricId:'connection', value:1, evaluationTime:end,
+    state:{ currentInterval:{ id:'known', value:1, startTime:end-5000, startKnown:true, validUntil:end+10000 } } }
+  const intervalTemplate = { ...template, outputs:[output], definitions:[{ id:'connection', stateTracking:{}, resultType:{ type:'enum', elements:[{ value:1, text:'在线', icon:'color:#52c41a' }] } }] }
+  const interval = mount(Card, { context:{}, template:intervalTemplate, configuration:config, output, value:sample,
+    history:{ bounds, values:[] }, deviceDetail:true, trendOnly:true })
   try {
-    assert.match(textContent(view.root),/预计即将到达井口/)
-    assert.match(textContent(view.root),/距井口水位余量/)
-    assert.equal(walk(view.root,node=>node.props.class === 'metric-trend-mini__plot').length,1)
-  } finally { view.close() }
+    assert.ok(textContent(interval.root).includes('intervalRecords'))
+    assert.ok(walk(interval.root, node => node.props.class === 'interval-history__segment').length)
+    assert.equal(walk(interval.root, node => node.props.type === 'RightOutlined').length, 0)
+    assert.equal(textContent(interval.root).includes(output.label), false)
+  } finally { interval.close() }
+
+  const primary = { ...output, options:{ cardTrendInput:'voltage' } }
+  const inputTemplate = { ...intervalTemplate, outputs:[primary], inputDefinitions:[{ id:'voltage', name:'电压', valueType:{ type:'double' } }] }
+  const mapping = { kind:'property', id:'voltage' }
+  const reads = []
+  let propertyValue = null
+  const readCardInputHistory = async (...args) => {
+    reads.push(args)
+    return { values:[{ metricId:'voltage', eventTime:end-1000, timestamp:end-1000, value:propertyValue }] }
+  }
+  const inputProps = reactive({ context:{ ownerId:'device-a', readCardInputHistory }, template:inputTemplate,
+    configuration:{ ...config, targetId:'device-a', inputMappings:{ voltage:mapping } }, output:primary, value:sample,
+    history:{ bounds, values:[] }, deviceDetail:true, trendOnly:true, hideEmptyTrend:true })
+  const input = mount(Card, inputProps)
+  try {
+    await flush()
+    assert.deepEqual(reads, [[mapping, 'device-a', bounds]])
+    assert.match(textContent(input.root), /电压/)
+    assert.match(textContent(input.root), /noHistory/)
+    assert.equal(walk(input.root, node => node.props.class === 'metric-trend-mini__plot').length, 0)
+    propertyValue = 0
+    inputProps.history = { bounds:[end-120_000,end], values:[] }
+    await flush()
+    assert.doesNotMatch(textContent(input.root), /noHistory/)
+    assert.equal(walk(input.root, node => node.props.class === 'metric-trend-mini__plot').length, 1)
+    assert.equal(textContent(input.root).includes(primary.label), false)
+  } finally { input.close() }
+})
+
+test('推荐概览不为已返回空结果的趋势占位，但保留有效零值、布尔值、加载、失败和个人概览空态', () => {
+  const Card = load('components/Metric/extensions/MetricCardContent.vue').default
+  const props = { context:{}, configuration:config, deviceDetail:true, trendOnly:true }
+  for (const { hideEmptyTrend, loading, error, visible, samples = [], type = 'double' } of [
+    { hideEmptyTrend:true, visible:false }, { hideEmptyTrend:false, visible:true },
+    { hideEmptyTrend:true, samples:[null, ' ', undefined], visible:false },
+    { hideEmptyTrend:true, samples:[null, 0], visible:true },
+    { hideEmptyTrend:true, samples:[false], type:'boolean', visible:true },
+    { hideEmptyTrend:true, loading:true, visible:true }, { hideEmptyTrend:true, error:'failure', visible:true },
+  ]) {
+    const output = { metricId:'reading', valueType:type }
+    const values = samples.map((value, index) => ({ metricId:'reading', value, evaluationTime:1100 + index * 100 }))
+    const view = mount(Card, { ...props, template:{ ...template, outputs:[output] }, output, hideEmptyTrend,
+      history:{ bounds:[1000,4000], values, loading, error } })
+    try {
+      assert.equal(walk(view.root, node => node.props.class === 'metric-card-content__trend').length, Number(visible))
+      if (error) assert.match(textContent(view.root), /historyFailed/)
+    } finally { view.close() }
+  }
+})
+
+test('概览复用模板主输出、计时、颜色及提示，不显示结果时间', () => {
+  const Card = load('components/Metric/extensions/MetricCardContent.vue').default
+  const now = Date.now()
+  const output = { metricId:'connection', label:'当前连接状态', metricKind:'state', displayHint:{zh:'说明连接状态的口径'} }
+  const model = { ...template, outputs:[output], definitions:[{ id:'connection', stateTracking:{}, resultType:{type:'enum', elements:[{value:1,text:'在线',icon:'color:#52c41a'}]} }] }
+  const sample = { ...value, metricId:'connection', value:1, evaluationTime:now,
+    state:{ currentInterval:{ id:'known', value:1, startTime:now-5000, startKnown:true, validUntil:now+10000 }, readView:{ time:now, duration:5 } } }
+  for (const overview of [false, true]) {
+    const view = mount(Card, { template:model, output, context:{}, configuration:config, value:sample, deviceDetail:true, overview })
+    try {
+      const content = textContent(view.root)
+      assert.ok(content.indexOf(output.label) < content.indexOf(model.definitions[0].resultType.elements[0].text))
+      assert.ok(content.includes('intervalCardElapsed'))
+      assert.equal(walk(view.root, node => node.props.class === 'metric-state-text__dot')[0].props.style.backgroundColor, '#52c41a')
+      const tooltip = nodes(view.root, 'a-tooltip').find(node => node.props.title === output.displayHint.zh)
+      assert.ok(tooltip)
+      assert.equal(walk(view.root, node => node.props.class === 'metric-output-label__info')[0].props.tabindex, overview ? 0 : undefined)
+      assert.equal(nodes(view.root, 'time').length, overview ? 0 : 1)
+      assert.equal(content.includes('readAt'), !overview)
+    } finally { view.close() }
+  }
+})
+
+test('概览保留指标卡的空读数和主读数，不附加运行反馈', () => {
+  const Card = load('components/Metric/extensions/MetricCardContent.vue').default
+  const degraded = { state:'degraded', errorCode:'error.metric_config_execution_failed' }
+  const failedSample = { ...value, status:'invalid', quality:{ valid:false }, errorCode:'error.metric_config_execution_failed' }
+  for (const [runtime, sample, readingClass] of [
+    [{ state:'loaded' }, undefined, 'metric-card-content__reading-state'],
+    [degraded, undefined, 'metric-card-empty'],
+    [degraded, value, 'metric-value__main'],
+    [degraded, failedSample, 'metric-value__main'],
+  ]) {
+    const props = { template, output:template.outputs[0], context:{}, configuration:config, value:sample, runtime, deviceDetail:true,
+      history:{ values:[], bounds:[0,1], latestLoading:false } }
+    const metric = mount(Card, props)
+    const overview = mount(Card, { ...props, overview:true })
+    try {
+      const reading = root => textContent(walk(root, node => node.props.class === readingClass)[0])
+      assert.equal(reading(overview.root), reading(metric.root))
+      assert.ok(reading(overview.root))
+      const hasRuntime = root => walk(root, node => node.props.class?.includes('metric-runtime')).length > 0
+      assert.equal(hasRuntime(metric.root), runtime === degraded)
+      assert.equal(hasRuntime(overview.root), false)
+      const summary = textContent(overview.root)
+      assert.doesNotMatch(summary, /runtimeDegraded|runtimeExecutionFailed/)
+      assert.equal(nodes(overview.root, 'time').length, 0)
+    } finally { overview.close(); metric.close() }
+  }
 })
 
 test('区间卡片按输出含义决定主读数，不因模板身份改变', () => {

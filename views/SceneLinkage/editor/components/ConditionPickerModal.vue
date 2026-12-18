@@ -26,14 +26,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
-import type { SceneConditionForm } from '../../utils'
+import { PROCESS_EXECUTOR, type SceneConditionForm } from '../../utils'
+import { isTriggerCategorySupported } from '../triggerPickerOptions'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
   legacy: Boolean,
   showTimeRange: { type: Boolean, default: true },
+  supportedTriggers: { type: Array as PropType<string[]>, required: true },
+  supportedActions: { type: Array as PropType<string[]>, required: true },
 })
 const emit = defineEmits<{
   (event: 'cancel'): void
@@ -52,8 +55,17 @@ const conditionTypes = computed(() => {
     { key: 'iotAlarmState', value: 'alarmState', source: 'iot-device', icon: 'SafetyCertificateOutlined', label: t('IotSceneLinkage.condition.iotAlarmState'), description: t('IotSceneLinkage.condition.iotAlarmStateHint') },
     { key: 'visualAlarmState', value: 'alarmState', source: 'visual-ai', icon: 'EyeOutlined', label: t('IotSceneLinkage.condition.visualAlarmState'), description: t('IotSceneLinkage.condition.visualAlarmStateHint') },
   ]
-  return types.filter(item => item.value === 'timeRange' ? props.showTimeRange
-    : props.legacy ? item.value !== 'compare' : item.value === 'compare')
+  // 旧查询动作按宿主能力展示。新场景只使用入口比较。
+  return types.filter(item => {
+    if (item.value === 'timeRange') return props.showTimeRange
+    if (item.value === 'compare') return !props.legacy && props.supportedActions.includes(PROCESS_EXECUTOR)
+    if (!props.legacy) return false
+    if (item.value === 'deviceProperty') {
+      return props.supportedTriggers.includes('device') && props.supportedActions.includes('device-data')
+    }
+    const category = item.source === 'visual-ai' ? 'visual-alarm' : 'iot-alarm'
+    return props.supportedActions.includes('alarm-record-query') && isTriggerCategorySupported(category, props.supportedTriggers)
+  })
 })
 
 function selectType(type: { value: ConditionPickerType; source?: 'iot-device' | 'visual-ai' }) {
