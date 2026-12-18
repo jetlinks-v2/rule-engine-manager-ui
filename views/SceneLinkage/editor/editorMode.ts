@@ -152,7 +152,7 @@ const mergeActionGroups = (originalGroups: SceneRuleRecord[], quickGroups: Scene
     actions: asRecords(group.actions).map((action, actionIndex) => {
       const originalAction = asRecords(original?.actions).find(item => item.actionId && item.actionId === action.actionId)
         || asRecords(original?.actions)[actionIndex]
-      return mergeRuleNode(originalAction, action)
+      return mergeRuleNode(originalAction?.executor === action.executor ? originalAction : undefined, action)
     }),
   }
 })
@@ -175,7 +175,7 @@ const omitEditorFields = (value: unknown): any => {
   if (Array.isArray(value)) return value.map(omitEditorFields)
   if (!isRecord(value)) return value
   return Object.entries(value).reduce<SceneRuleRecord>((result, [key, item]) => {
-    if (!EDITOR_ONLY_FIELDS.has(key)) result[key] = omitEditorFields(item)
+    if (!EDITOR_ONLY_FIELDS.has(key)) result[key] = key === 'configuration' ? cloneRule(item) : omitEditorFields(item)
     return result
   }, {})
 }

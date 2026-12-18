@@ -1,7 +1,7 @@
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import dayjs, { type Dayjs } from 'dayjs'
 import { querySceneContextRecords, querySceneRecordsByScene } from '../../../api/scene-linkage'
-import { normalizeResult } from '../utils'
+import { PROCESS_EXECUTOR, normalizeResult } from '../utils'
 
 export interface SceneExecutionRecord {
   id: string
@@ -9,10 +9,26 @@ export interface SceneExecutionRecord {
   createTime?: number | string
   timestamp?: number | string
   nodeName?: string
+  executor?: string
+  attrs?: { processResult?: string; processExecutionId?: string }
+  cancel?: boolean
   action?: string | { value?: string, text?: string }
   useNanos?: number | string
   hasError?: boolean
   errorDetail?: string
+}
+
+/** 触发记录只能证明已触发。过程节点没有结果证据时保留待确认状态。 */
+export function recordState(record: SceneExecutionRecord) {
+  if (record.hasError || record.cancel) return { status: 'error', text: 'IotSceneLinkage.record.failed' }
+  if (record.executor === 'scene') return { status: 'processing', text: 'IotSceneLinkage.operations.triggered' }
+  if (record.executor === PROCESS_EXECUTOR) {
+    const result = record.attrs?.processResult
+    if (result === 'completed') return { status: 'success', text: 'IotSceneLinkage.operations.completed' }
+    if (result === 'failed') return { status: 'error', text: 'IotSceneLinkage.operations.failed' }
+    return { status: 'warning', text: result === 'accepted' ? 'IotSceneLinkage.operations.accepted' : 'IotSceneLinkage.operations.pending' }
+  }
+  return { status: 'success', text: 'IotSceneLinkage.record.success' }
 }
 
 export interface SceneExecutionRecordState {
@@ -50,7 +66,7 @@ export function useSceneExecutionRecords() {
   const detailLoading = ref(false)
   const detailError = ref(false)
   const detailRecords = ref<SceneExecutionRecord[]>([])
-  const range = ref<SceneExecutionRecordRange>(createDefaultRange())
+  const range = shallowRef<SceneExecutionRecordRange>(createDefaultRange())
   let listRequestVersion = 0
   let detailRequestVersion = 0
   const pageSize = 10

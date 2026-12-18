@@ -1,10 +1,17 @@
+import { PROCESS_EXECUTOR, type Reading } from './editor/operations/sequence'
+import { encodeConditions, decodeBranch, triggerComparison, type Comparison } from './editor/operations/conditions'
 import { randomNumber } from '@jetlinks-web/utils'
 import type { TriggerCollector } from '../Scene/typings'
 import type { SceneEditorMode } from './editor/editorMode'
+import type { MetricConfig } from '../../components/Metric/types'
 
 export type { SceneEditorMode } from './editor/editorMode'
 
-export type SceneTriggerKind = 'manual' | 'repeat' | 'date' | 'interval' | 'property' | 'event' | 'online' | 'offline' | 'state' | 'alarm' | 'ai-event' | 'collector'
+export type SceneTriggerKind = 'manual' | 'repeat' | 'date' | 'interval' | 'property' | 'event' | 'online' | 'offline' | 'state' | 'alarm' | 'ai-event' | 'collector' | 'metric'
+
+export const triggerProvider = (kind: SceneTriggerKind) => ['repeat', 'date', 'interval'].includes(kind)
+    ? 'timer'
+    : ['property', 'event', 'online', 'offline', 'state'].includes(kind) ? 'device' : kind
 
 type SceneTranslator = (key: string, values?: Record<string, unknown>) => string
 
@@ -17,6 +24,7 @@ export const formatSceneDuration = (t: SceneTranslator, seconds: number) => seco
 
 /** 与后端 MultiTrigger 约定保持一致，手动、采集及嵌套组合不参与任一触发。 */
 export const MULTI_TRIGGER_PROVIDERS = ['device', 'timer', 'alarm', 'ai-event'] as const
+export { PROCESS_EXECUTOR } from './editor/operations/sequence'
 
 export const AI_EVENT_RESULT_COLUMNS = ['hitResults', 'maxTargetScore', 'targetCount', 'results', 'numberResults'] as const
 
@@ -76,7 +84,7 @@ export interface SceneAlarmTriggerConfig {
 
 export interface SceneActionForm {
   actionId?: number
-  type: 'delay' | 'device' | 'sceneNotify' | 'collector'
+  type: 'delay' | 'device' | 'sceneNotify' | 'collector' | typeof PROCESS_EXECUTOR
   time?: number
   unit?: 'seconds' | 'minutes' | 'hours'
   config?: Record<string, any>
@@ -128,6 +136,8 @@ export interface SceneLinkageForm {
   debounceMode: 'continuous' | 'interval'
   debounceTime: number
   triggerKind: SceneTriggerKind
+  metric?: { configId: string; outputId: string; name: string; label: string; type: 'number' | 'boolean' | 'string'; unit?: string; integer?: boolean }
+    & Partial<Pick<MetricConfig, 'scope' | 'targetType' | 'targetId' | 'ownerType' | 'ownerId'>>
   productId?: string
   productName?: string
   dynamicScope: boolean
@@ -137,6 +147,7 @@ export interface SceneLinkageForm {
   groupIds: string[]
   deviceIds: string[]
   propertyId?: string
+  triggerReading?: Reading
   propertyName?: string
   eventId?: string
   eventName?: string
@@ -159,6 +170,8 @@ export interface SceneLinkageForm {
   intervalUnit: 'seconds' | 'minutes' | 'hours'
   alarm: SceneAlarmTriggerConfig
   aiEvent: SceneAiEventTriggerConfig
+  comparisons: Comparison[]
+  legacyActions?: boolean
   collector?: TriggerCollector
   collectorOptions?: Record<string, unknown>
   additionalConditions: SceneConditionForm[]
@@ -167,7 +180,7 @@ export interface SceneLinkageForm {
 }
 
 export type SceneMultiTriggerForm = Pick<SceneLinkageForm,
-  'triggerKind' | 'productId' | 'productName'
+  'triggerKind' | 'productId' | 'productName' | 'metric'
   | 'dynamicScope' | 'dynamicScopeType' | 'scopeOptions' | 'allDevices' | 'groupIds' | 'deviceIds'
   | 'propertyId' | 'propertyName' | 'eventId' | 'eventName' | 'eventOutputId' | 'eventOutputName'
   | 'eventTermType' | 'eventTermValue' | 'deviceState' | 'deviceStateTriggerMode' | 'deviceStateSustainedTime'
@@ -226,6 +239,8 @@ export const defaultForm = (): SceneLinkageForm => ({
   intervalUnit: 'minutes',
   alarm: { modes: [] },
   aiEvent: { mediaTargets: [] },
+  comparisons: [],
+  legacyActions: false,
   collector: undefined,
   collectorOptions: undefined,
   additionalConditions: [],
@@ -234,18 +249,22 @@ export const defaultForm = (): SceneLinkageForm => ({
 
 const cloneTriggerValue = <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value))
 
+type TriggerFields = Omit<SceneMultiTriggerForm, 'clientId'>
+
+function copyTriggerFields(target: TriggerFields, source: TriggerFields) {
+  triggerFormFields.forEach(<K extends keyof TriggerFields>(field: K) => {
+    target[field] = cloneTriggerValue(source[field])
+  })
+}
+
 export const toMultiTriggerForm = (form: SceneLinkageForm, clientId = randomNumber()): SceneMultiTriggerForm => {
   const result = { clientId } as SceneMultiTriggerForm
-  triggerFormFields.forEach(field => {
-    result[field] = cloneTriggerValue(form[field])
-  })
+  copyTriggerFields(result, form)
   return result
 }
 
 export const applyMultiTriggerForm = (form: SceneLinkageForm, triggerForm: SceneMultiTriggerForm) => {
-  triggerFormFields.forEach(field => {
-    form[field] = cloneTriggerValue(triggerForm[field])
-  })
+  copyTriggerFields(form, triggerForm)
 }
 
 export const defaultMultiTriggerForm = (): SceneMultiTriggerForm => toMultiTriggerForm(defaultForm())
@@ -346,7 +365,7 @@ const parseTimer = (timer: any, form: SceneLinkageForm) => {
 const normalizeTime = (value: unknown) => String(value || '').slice(0, 5)
 const MANUAL_TIME_RANGE_GATE = '__sceneManualTimeRangeGate'
 
-const isManualTimeRangeGate = (action: any) => action?.executor === 'delay'
+export const isManualTimeRangeGate = (action: any) => action?.executor === 'delay'
   && action.options?.[MANUAL_TIME_RANGE_GATE] === true
 
 const toTimeRange = (value: unknown) => {
@@ -435,9 +454,12 @@ export const toForm = (detail: any): SceneLinkageForm => {
   const manualTimeRangeGates = rawSourceActions.filter(isManualTimeRangeGate)
   const sourceActions = rawSourceActions.filter((action: any) => !isManualTimeRangeGate(action))
   // 新规则将属性触发条件写入首个分支；根 terms 只用于兼容此前保存的场景。
-  const propertyTriggerTerm = findPropertyTriggerTerm((scene.branches || []).flatMap((branch: any) => branch.when || []))
+  const decoded = decodeBranch(scene.branches?.[0] || {})
+  const property = device.operation?.operator === 'reportProperty' ? decoded?.reading : undefined
+  const event = device.operation?.operator === 'reportEvent' ? decoded?.reading : undefined
+  const propertyTriggerTerm = (property && decoded?.term) || findPropertyTriggerTerm((scene.branches || []).flatMap((branch: any) => branch.when || []))
     || findPropertyTriggerTerm(scene.terms || [])
-  const eventTriggerTerm = findEventTriggerTerm((scene.branches || []).flatMap((branch: any) => branch.when || []))
+  const eventTriggerTerm = (event && decoded?.term) || findEventTriggerTerm((scene.branches || []).flatMap((branch: any) => branch.when || []))
     || findEventTriggerTerm(scene.terms || [])
   const deviceStateTriggerTerm = findDeviceStateTriggerTerm((scene.branches || []).flatMap((branch: any) => branch.when || []))
   const aiEventTerms = (scene.branches || []).flatMap((branch: any) => branch.when || [])
@@ -505,6 +527,9 @@ export const toForm = (detail: any): SceneLinkageForm => {
     id: scene.id,
     editorMode: scene.options?.editorMode === 'detail' ? 'detail' : 'quick',
     branchId: scene.branches?.[0]?.branchId,
+    legacyActions: rawSourceActions.some((action: any) => action.executor !== PROCESS_EXECUTOR),
+    comparisons: decoded?.rows || [],
+    triggerReading: decoded?.reading,
     name: scene.name,
     description: scene.description,
     summary: scene.options?.summary || '',
@@ -523,18 +548,18 @@ export const toForm = (detail: any): SceneLinkageForm => {
     scopeOptions: { ...device.options, names: selectorValues.map((item: any, index: number) => item.name || device.options?.names?.[index] || String(item.value)) },
     groupIds: ['space', 'device-group'].includes(device.selector) ? selectorValues.map((item: any) => String(item.value)) : [],
     deviceIds: device.selector === 'fixed' ? selectorValues.map((item: any) => String(item.value)) : [],
-    propertyId: propertyTriggerTerm?.column?.split('.')?.[1],
+    propertyId: property?.id || propertyTriggerTerm?.column?.slice('properties.'.length, -'.current'.length),
     propertyName: scene.options?.trigger?.action,
     eventId: device.operation?.eventId,
     eventName: scene.options?.trigger?.action,
-    eventOutputId: eventTriggerTerm?.column?.replace(/^event\.data\./, ''),
+    eventOutputId: event?.id || eventTriggerTerm?.column?.replace(/^event\.data\./, ''),
     eventTermType: eventTriggerTerm?.termType || 'eq',
-    eventTermValue: eventTriggerTerm?.value,
+    eventTermValue: eventTriggerTerm?.termType === 'notnull' ? undefined : eventTriggerTerm?.value,
     deviceState: String(deviceStateTriggerTerm?.value) === '1' ? 'online' : deviceStateTriggerTerm ? 'offline' : 'any',
     deviceStateTriggerMode: branchShakeLimit.enabled && branchShakeLimit.continuous ? 'sustained' : 'immediate',
     deviceStateSustainedTime: Number(branchShakeLimit.time || 30),
     termType: propertyTriggerTerm?.termType || 'eq',
-    termValue: propertyTriggerTerm?.value,
+    termValue: propertyTriggerTerm?.termType === 'notnull' ? undefined : propertyTriggerTerm?.value,
     alarm: {
       alarmConfigId: trigger.configuration?.alarmConfigId,
       targetType: trigger.configuration?.targetType,
@@ -562,6 +587,7 @@ export const toForm = (detail: any): SceneLinkageForm => {
         return [{ actionId: action.actionId, type: action.executor, config: action[action.executor], options: action.options }]
       }
       if (action.executor === 'sceneNotify') return [{ actionId: action.actionId, type: 'sceneNotify', config: action.configuration, options: action.options }]
+      if (action.executor === PROCESS_EXECUTOR) return [{ actionId: action.actionId, type: PROCESS_EXECUTOR, config: action.configuration, options: action.options }]
       return []
     }),
   } as SceneLinkageForm
@@ -577,6 +603,10 @@ export const toForm = (detail: any): SceneLinkageForm => {
   else if (device.operation?.operator === 'offline') form.triggerKind = 'offline'
   else if (device.operation?.operator === 'state') form.triggerKind = 'state'
   else if (trigger.type === 'alarm') form.triggerKind = 'alarm'
+  else if (trigger.type === 'metric') {
+    form.triggerKind = 'metric'
+    form.metric = { ...scene.options?.trigger?.metric, configId: trigger.configuration?.configId, outputId: trigger.configuration?.outputId }
+  }
   else if (trigger.type === 'ai-event') form.triggerKind = 'ai-event'
   else form.triggerKind = 'property'
   return form
@@ -609,7 +639,65 @@ const timerCron = (form: SceneLinkageForm) => {
   return `0 ${minute} ${hour} ? * ${days}`
 }
 
-export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneConditionColumns = {}) => {
+export const hasTriggerTerm = (type?: string, value?: unknown) =>
+  type === 'notnull' || (value !== undefined && value !== null && value !== '')
+
+// 规则引擎会忽略未提供 value 的叶子。沿用详细编辑器的一元判断格式，不把占位值回填为阈值。
+const triggerTerm = (column: string, termType = 'eq', value?: string | number | boolean) => ({
+  column, termType, value: termType === 'notnull' ? { source: 'manual', value: 1 } : value,
+})
+
+export const fixedTriggerDevice = (form: Pick<SceneLinkageForm, 'allDevices' | 'dynamicScope' | 'deviceIds'>) =>
+  !form.allDevices && !form.dynamicScope && form.deviceIds.length === 1 ? form.deviceIds[0] : undefined
+
+export const buildTrigger = (form: SceneLinkageForm): Record<string, any> => {
+  const isDeviceTrigger = triggerProvider(form.triggerKind) === 'device'
+  const selectorValues = form.dynamicScope
+    ? form.groupIds.map(value => ({ value }))
+    : form.deviceIds.map((value, index) => ({ value, name: form.scopeOptions.names?.[index] }))
+  return form.triggerKind === 'manual'
+    ? { type: 'manual', configuration: {} }
+    : isDeviceTrigger
+      ? {
+          type: 'device',
+          device: {
+            productId: form.productId,
+            ...(!form.allDevices && !form.dynamicScope && { source: 'fixed' }),
+            selector: form.allDevices ? 'all' : form.dynamicScope ? form.dynamicScopeType : 'fixed',
+            selectorValues,
+            options: form.scopeOptions,
+            operation: {
+              operator: form.triggerKind === 'event' ? 'reportEvent' : form.triggerKind === 'online' ? 'online' : form.triggerKind === 'offline' ? 'offline' : form.triggerKind === 'state' ? 'state' : 'reportProperty',
+              ...(form.triggerKind === 'event' ? { eventId: form.eventId } : {}),
+            },
+          },
+        }
+      : form.triggerKind === 'metric'
+        ? { type: 'metric', configuration: { configId: form.metric?.configId, outputId: form.metric?.outputId } }
+      : form.triggerKind === 'alarm'
+        ? {
+            type: 'alarm',
+            // sourceKind 是编辑器状态；运行时仍只读取通用告警 Trigger 的标准配置。
+            configuration: (({ sourceKind: _sourceKind, ...configuration }) => configuration)(form.alarm),
+          }
+        : form.triggerKind === 'ai-event'
+          ? {
+              type: 'ai-event',
+              configuration: {
+                sceneId: form.aiEvent.sceneId,
+                taskTarget: form.aiEvent.taskTarget,
+                mediaTargets: (form.aiEvent.mediaTargets || []).map(target => ({
+                  deviceId: target.deviceId,
+                  channelId: target.channelId,
+                })),
+              },
+            }
+        : form.triggerKind === 'collector'
+          ? { type: 'collector', collector: form.collector }
+          : { type: 'timer', timer: { trigger: 'cron', cron: timerCron(form) } }
+}
+
+export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneConditionColumns = {}, reading = form.triggerReading) => {
   const createId = () => randomNumber()
   const ensureActionId = (item: { actionId?: number }) => item.actionId || (item.actionId = createId())
   // 原版编辑器将 branchId/actionId 作为已保存分支和动作的身份标识；首次保存后回写表单，后续编辑不会重建它们。
@@ -617,12 +705,13 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     if (form.triggerKind === 'collector') return { ...form.collectorOptions }
     const triggerTypes: Record<Exclude<SceneTriggerKind, 'collector'>, string> = {
       manual: '手动触发', repeat: '重复时间', date: '日期时间', interval: '间隔时间',
-      property: '属性上报', event: '事件上报', online: '上线', offline: '离线', state: '设备状态变化', alarm: '告警状态变化', 'ai-event': '视觉事件',
+      property: '属性上报', event: '事件上报', online: '上线', offline: '离线', state: '设备状态变化', alarm: '告警状态变化', 'ai-event': '视觉事件', metric: '指标变化',
     }
     return {
       name: form.scopeOptions.names?.join('、') || form.productName || '',
       productName: form.productName || '',
       type: form.multiTriggers?.length ? '多条件触发' : triggerTypes[form.triggerKind],
+      ...(form.triggerKind === 'metric' ? { metric: form.metric } : {}),
       action: form.triggerKind === 'property' ? form.propertyName || form.propertyId : form.triggerKind === 'event' ? form.eventName || form.eventId : '',
       selector: form.allDevices ? 'all' : form.dynamicScope ? form.dynamicScopeType : 'fixed',
       aiEvent: form.triggerKind === 'ai-event' ? {
@@ -649,47 +738,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     }
     return action.options && Object.keys(action.options).length ? action.options : { type: action.type, name: action.type }
   }
-  const isDeviceTrigger = ['property', 'event', 'online', 'offline', 'state'].includes(form.triggerKind)
-  const selectorValues = form.dynamicScope
-    ? form.groupIds.map(value => ({ value }))
-    : form.deviceIds.map((value, index) => ({ value, name: form.scopeOptions.names?.[index] }))
-  let trigger: Record<string, any> = form.triggerKind === 'manual'
-    ? { type: 'manual', configuration: {} }
-    : isDeviceTrigger
-      ? {
-          type: 'device',
-          device: {
-            productId: form.productId,
-            selector: form.allDevices ? 'all' : form.dynamicScope ? form.dynamicScopeType : 'fixed',
-            selectorValues,
-            options: form.scopeOptions,
-            operation: {
-              operator: form.triggerKind === 'event' ? 'reportEvent' : form.triggerKind === 'online' ? 'online' : form.triggerKind === 'offline' ? 'offline' : form.triggerKind === 'state' ? 'state' : 'reportProperty',
-              ...(form.triggerKind === 'event' ? { eventId: form.eventId } : {}),
-            },
-          },
-        }
-      : form.triggerKind === 'alarm'
-        ? {
-            type: 'alarm',
-            // sourceKind 是编辑器状态；运行时仍只读取通用告警 Trigger 的标准配置。
-            configuration: (({ sourceKind: _sourceKind, ...configuration }) => configuration)(form.alarm),
-          }
-        : form.triggerKind === 'ai-event'
-          ? {
-              type: 'ai-event',
-              configuration: {
-                sceneId: form.aiEvent.sceneId,
-                taskTarget: form.aiEvent.taskTarget,
-                mediaTargets: (form.aiEvent.mediaTargets || []).map(target => ({
-                  deviceId: target.deviceId,
-                  channelId: target.channelId,
-                })),
-              },
-            }
-        : form.triggerKind === 'collector'
-          ? { type: 'collector', collector: form.collector }
-          : { type: 'timer', timer: { trigger: 'cron', cron: timerCron(form) } }
+  let trigger = buildTrigger(form)
   // 场景运行时在分支层执行防抖；触发器上的 shakeLimit 仅用于兼容旧规则。
   const debounceShakeLimit = form.debounceEnabled && form.debounceLimitEnabled && form.triggerKind !== 'state'
     ? {
@@ -724,11 +773,11 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
           rolling: true,
         }
     : undefined
-  const triggerTerms = form.triggerKind === 'property' && form.propertyId && form.termValue !== undefined && form.termValue !== ''
-    ? [{ column: `properties.${form.propertyId}.current`, termType: form.termType, value: form.termValue }]
+  const triggerTerms = form.triggerKind === 'property' && form.propertyId && hasTriggerTerm(form.termType, form.termValue)
+    ? [triggerTerm(`properties.${form.propertyId}.current`, form.termType, form.termValue)]
     : []
-  const eventTriggerTerms = form.triggerKind === 'event' && form.eventOutputId && form.eventTermValue !== undefined && form.eventTermValue !== ''
-    ? [{ column: `event.data.${form.eventOutputId}`, termType: form.eventTermType || 'eq', value: form.eventTermValue }]
+  const eventTriggerTerms = form.triggerKind === 'event' && form.eventOutputId && hasTriggerTerm(form.eventTermType, form.eventTermValue)
+    ? [triggerTerm(`event.data.${form.eventOutputId}`, form.eventTermType, form.eventTermValue)]
     : []
   const stateTriggerTerms = form.triggerKind === 'state' && form.deviceState !== 'any'
     ? [{ column: 'deviceState', termType: 'eq', value: form.deviceState === 'online' ? '1' : '-1' }]
@@ -769,6 +818,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
             debounceEnabled: false,
             branchId: undefined,
             actions: [],
+            comparisons: [],
             additionalConditions: [],
             multiTriggers: undefined,
           })
@@ -785,10 +835,8 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   }
   let deviceConditionIndex = 0
   let alarmStateConditionIndex = 0
-  let conditionActionIndex = 0
   const conditionActions = form.additionalConditions.flatMap(condition => {
     if (condition.type === 'timeRange') return []
-    const actionIndex = ++conditionActionIndex
     if (condition.type === 'deviceProperty') {
       const column = conditionColumns.devicePropertyColumns?.[deviceConditionIndex++]
       return [{
@@ -849,7 +897,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     .filter(condition => condition.source !== 'effective-period' || form.debounceEnabled)
   const createTimeTerm = (start: string, end: string) => ({
     column: '_now',
-    value: { source: 'manual', value: [`${start}:00`, `${end}:00`] },
+    value: { source: 'manual', value: [start, end].map(time => time.length === 5 ? `${time}:00` : time) },
     type: 'and',
     termType: 'btw',
     options: [],
@@ -866,8 +914,8 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
           termType: 'eq',
           options: [],
           terms: [
-            createTimeTerm('20:00', '23:59:59'),
-            { ...createTimeTerm('00:00', '08:00'), type: 'or' },
+            createTimeTerm(range.start, '23:59:59'),
+            { ...createTimeTerm('00:00', range.end), type: 'or' },
           ],
         }
       : {
@@ -875,8 +923,18 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
           type: index ? 'or' : 'and',
         }),
   }))
-  // 手动触发不会为首个动作建立分支条件连线，使用零时长节点将时间条件转移到后续动作连线。
-  const manualTimeRangeGate = form.triggerKind === 'manual' && timeConditionTerms.length
+  // 已有串行动作保留原判断位置。新过程场景的所有条件都在进入动作前求值。
+  const legacy = form.legacyActions || conditionActions.length || form.actions.some(action => action.type !== PROCESS_EXECUTOR)
+  const threshold = !legacy && !multiTriggers && reading
+    ? form.triggerKind === 'property' && triggerTerms.length && reading.id === form.propertyId
+      ? triggerComparison(reading, form.termType, form.termValue)
+      : form.triggerKind === 'event' && eventTriggerTerms.length && reading.id === form.eventOutputId
+        ? triggerComparison(reading, form.eventTermType || 'eq', form.eventTermValue) : undefined
+    : undefined
+  const rows = form.comparisons || []
+  const { condition, labels } = encodeConditions(threshold ? [threshold, ...rows] : rows)
+  if (condition && (legacy || form.actions.length > 1)) throw new Error('Object conditions require one process action')
+  const manualTimeRangeGate = legacy && form.triggerKind === 'manual' && timeConditionTerms.length
     ? [{
         executor: 'delay',
         delay: { time: 0, unit: 'seconds' },
@@ -888,6 +946,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   const actions = [...manualTimeRangeGate, ...conditionActions, ...form.actions.map(action => {
     const actionId = ensureActionId(action)
     const options = buildActionOptions(action)
+    if (action.type === PROCESS_EXECUTOR) return { actionId, executor: action.type, configuration: action.config, options }
     if (action.type === 'delay') return { actionId, executor: 'delay', delay: { time: action.time || 1, unit: action.unit || 'seconds' }, options }
     if (action.type === 'sceneNotify') {
       const { template: _template, ...configuration } = action.config || {}
@@ -896,17 +955,17 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     return { actionId, executor: action.type, [action.type]: action.config, options }
   })]
   // 分支模式会禁用触发 SQL 的 where，属性触发条件必须放在首分支中才能拦截动作。
-  const branchWhen = multiTriggers ? [] : [
-    ...triggerTerms,
-    ...eventTriggerTerms,
+  const branchWhen = multiTriggers ? timeConditionTerms : [
+    ...(!threshold ? [...triggerTerms, ...eventTriggerTerms] : []),
     ...stateTriggerTerms,
     ...aiEventTriggerTerms,
     ...visualAiAlarmTriggerTerms,
-    ...(form.triggerKind !== 'manual' ? timeConditionTerms : []),
+    ...(!legacy || form.triggerKind !== 'manual' ? timeConditionTerms : []),
   ]
   const branchId = form.branchId || (form.branchId = createId())
   const branches = [{
     when: branchWhen,
+    ...(!legacy && { condition, options: { conditionLabels: labels, triggerFieldId: threshold ? reading?.id : null } }),
     then: [{ parallel: false, actions }],
     branchId,
     branchName: '条件 1',

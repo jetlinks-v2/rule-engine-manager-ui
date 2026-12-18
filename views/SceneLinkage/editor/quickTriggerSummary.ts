@@ -14,6 +14,17 @@ export function collectorTriggerSummaryParts(collector: SceneRuleRecord, options
   return collector.timer ? [...timerNodeSummaryParts(collector.timer, tags), summaryPlainText('：'), ...parts] : parts
 }
 
+export function metricScopeText(metric: NonNullable<QuickTriggerSummaryForm['metric']>, t: SummaryTranslate) {
+  const { scope, targetType, targetId, ownerType, ownerId, configId } = metric
+  if (!targetType) return configId
+  if (scope === 'type') return t('IotSceneLinkage.metric.allOfType', { type: targetType })
+  if (scope === 'children' && ownerId) {
+    return t('IotSceneLinkage.metric.childrenOf', { owner: [ownerType, ownerId].filter(Boolean).join(' / '), type: targetType })
+  }
+  return targetId && targetId !== '*' ? `${targetType} / ${targetId}` : configId
+}
+
+
 /** 快速模式的单触发卡片、多触发卡片和预览使用相同语句；外部可补充异步解析的资源名称。 */
 export function quickTriggerSummaryParts(form: QuickTriggerSummaryForm, t: SummaryTranslate, labels: TriggerLabels = {}): SummaryPart[] {
   if (form.triggerKind === 'collector') {
@@ -53,6 +64,11 @@ export function quickTriggerSummaryParts(form: QuickTriggerSummaryForm, t: Summa
       ? [options.sceneName, options.taskTargetName, options.deviceName].filter(Boolean).join(' · ')
       : options.deviceName || options.productName || labels.alarmTarget
     return validSummaryParts([...(resource ? [summaryField(resource), summaryPlainText(t('IotSceneLinkage.alarmPhrase.ofAlarm'))] : []), summaryField(labels.alarm || options.alarmConfigName || t('IotSceneLinkage.detail.previewUnconfigured')), summaryPlainText(' '), summaryField(state)])
+  }
+  if (form.triggerKind === 'metric') {
+    return validSummaryParts([summaryField(form.metric?.name || t('IotSceneLinkage.detail.previewUnconfigured')),
+      summaryPlainText(' · '), summaryField(form.metric?.label || t('IotSceneLinkage.metric.output')),
+      ...(form.metric ? [summaryPlainText(' · '), summaryField(metricScopeText(form.metric, t))] : [])])
   }
   if (form.triggerKind === 'ai-event') {
     const event = form.aiEvent

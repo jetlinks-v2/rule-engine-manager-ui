@@ -1,0 +1,808 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { effectScope, nextTick, reactive, ref } from 'vue'
+import { buildRequest, defaultForm, fixedTriggerDevice, toForm } from '../views/SceneLinkage/utils'
+import { getValueOptions } from '../views/SceneLinkage/editor/thingModel'
+import { mergeQuickDraft } from '../views/SceneLinkage/editor/editorMode'
+import { actionNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
+import { metricScopeText, quickTriggerSummaryParts } from '../views/SceneLinkage/editor/quickTriggerSummary'
+import { getSceneCompatibility, toSceneTemplate } from '../views/SceneLinkage/sceneCompatibility'
+import { AUTOMATABLE, readSequence, sequenceAction, type Operation } from '../views/SceneLinkage/editor/operations/sequence'
+import { acceptsReading, matchesOperation, operationFields, operationOptions } from '../views/SceneLinkage/editor/operations/catalog'
+import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
+import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
+import { currentMetric, metricSelection, readingSource, triggerReading } from '../views/SceneLinkage/editor/operations/service'
+import { parseProductMetadata, useProductMetadata } from '../views/SceneLinkage/editor/useProductMetadata'
+import { comparable, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
+import { checkConditions, checkSceneOperations, loadCatalogs, targetReader, triggerObject } from '../views/SceneLinkage/editor/operations/service'
+import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
+import { setSceneTestRequestHandler } from './sceneTestHttp'
+
+const reading = { path: ['properties', 'temperature'], id: 'temperature', name: '实测温度', type: 'number' as const, unit: 'celsius' }
+const first: Operation = { target: { type: 'machine', id: '1', name: '一号机' }, provider: 'source', capability: 'set',
+  name: '调节', args: [{ path: ['properties', 'key'], name: '设定值', reading }] }
+const second: Operation = { target: { type: 'pump', id: '2', name: '二号泵' }, provider: 'pump', capability: 'adjust',
+  name: '设置', args: [{ path: ['error'], name: '复位', value: false }, { path: ['id'], name: '位置', value: 0 }] }
+
+function request() {
+  const form = defaultForm()
+  Object.assign(form, { triggerKind: 'property', productId: 'product', deviceIds: ['1'], scopeOptions: { names: ['一号机'] },
+    propertyId: reading.id, termType: 'gt', termValue: 30, actions: [sequenceAction([first, second])] })
+  return JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(reactive(form)))))
+}
+
+test('one native action retains branch conditions, per-step targets, references and business keys across save, edit and export', () => {
+  const scene = request()
+  assert.equal(scene.branches[0].when[0].value, 30)
+  assert.deepEqual(scene.actions, [])
+  const actions = scene.branches[0].then[0].actions
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0].executor, 'thing-process')
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  const form = toForm(scene)
+  assert.deepEqual(readSequence(form.actions[0].config, form.actions[0].options), [first, second])
+  assert.deepEqual(mergeQuickDraft(scene, buildRequest(form)).branches[0].then[0].actions, actions)
+  const exported = toSceneTemplate(reactive(scene)) as typeof scene
+  assert.deepEqual(exported.branches[0].then[0].actions[0].configuration, actions[0].configuration)
+  assert.equal(exported.branches[0].then[0].actions[0].actionId, undefined)
+  const summary = actionNodeSummaryParts(actions[0], key => key).map(item => item.text).join('')
+  assert.match(summary, /一号机.*二号泵/)
+  assert.doesNotMatch(summary, /thing-process|step1|memberProvider/)
+})
+
+test('a storage layer may reorder argument keys without moving a label or a value to another field', () => {
+  const { configuration, options } = request().branches[0].then[0].actions[0]
+  const step = configuration.template.root.body[1]
+  step.arguments = Object.fromEntries(Object.entries(step.arguments).reverse())
+  assert.deepEqual(readSequence(configuration, options), [first, second])
+  options.labels.step2.fields[0].parameter = 'id'
+  assert.equal(readSequence(configuration, options), undefined)
+})
+
+test('enabling checks both target declarations and the current reading again, leaving old actions alone', async t => {
+  const scene = request()
+  const calls: string[] = []
+  let enabled = true, installed = true, unit = 'celsius', inputType = 'double', sourceType = 'double'
+  const field = (id: string, type: string, extra = {}) => ({ id, name: id, valueType: { type, ...extra } })
+  const model = (providerId: string, id: string, inputs: unknown[]) => ({
+    providerId, metadata: { functions: [{ id, name: id, inputs,
+      expands: { functionKind: 'action', semanticTypes: enabled ? [AUTOMATABLE] : [] } }] },
+  })
+  setSceneTestRequestHandler(async (_method, url) => {
+    calls.push(String(url))
+    switch (url) {
+      case '/scene/action/supports': return { result: installed ? [{ provider: 'thing-process' }] : [] }
+      case '/scene/trigger/fields': return { result: [{ id: reading.id, path: reading.path, valueType: { type: sourceType }, unit }] }
+      case '/relation/objects/machine/1/providers':
+        return { status: 200, result: [model('source', 'set', [field('properties', 'object', {
+          properties: [field('key', inputType, { unit: 'celsius' })],
+        })])] }
+      case '/relation/objects/pump/2/providers':
+        return { status: 200, result: [model('pump', 'adjust', [field('error', 'boolean'), field('id', 'int')])] }
+      default: throw Error(String(url))
+    }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  assert.equal(await checkSceneOperations({ options: { editorMode: 'quick' }, actions: [{ executor: 'device' }] }), true)
+  assert.deepEqual(calls, [])
+  assert.equal(await checkSceneOperations(scene), true)
+  assert.equal(calls.length, 4)
+  inputType = 'int'
+  assert.equal(await checkSceneOperations(scene), false)
+  sourceType = 'long'
+  assert.equal(await checkSceneOperations(scene), true)
+  enabled = false
+  assert.equal(await checkSceneOperations(scene), false)
+  enabled = true
+  unit = 'watt'
+  assert.equal(await checkSceneOperations(scene), false)
+  installed = false
+  calls.length = 0
+  assert.equal(await checkSceneOperations(scene), false)
+  assert.deepEqual(calls, ['/scene/action/supports'])
+})
+
+test('the source owns the binding path, including dotted field names and custom roots', () => {
+  const form = toForm(request())
+  form.propertyId = 'temperature.current'
+  const path = ['reported', 'sensors', form.propertyId]
+  const field = { id: form.propertyId, path, valueType: { type: 'double' }, unit: 'celsius' }
+  const source = readingSource(form)
+  assert.deepEqual(source?.trigger, request().trigger)
+  const value = triggerReading(source, [field])!
+  const step = { ...first, args: [{ ...first.args[0], reading: value }] }
+  const group = sequenceAction([step])
+  assert.deepEqual(group.config.parameters.step1_arg0.root.path, path)
+  assert.deepEqual(triggerField(value).path, path)
+  assert.deepEqual(readSequence(group.config, group.options), [step])
+  const legacy = request().branches[0].then[0].actions[0]
+  delete legacy.options.labels.step1.fields[0].field
+  assert.deepEqual(readSequence(legacy.configuration, legacy.options), [first, second])
+})
+
+test('a single fixed trigger uses the same device for the form, field preview and saved subscription', async t => {
+  const form = toForm(request())
+  const calls: string[] = []
+  t.after(() => setSceneTestRequestHandler())
+  setSceneTestRequestHandler(async (_, url) => {
+    calls.push(String(url))
+    return { result: { metadata: { properties: [{ id: calls.length === 1 ? 'local' : 'common' }] } } }
+  })
+  const metadata = useProductMetadata(() => form.productId, undefined, () => fixedTriggerDevice(form))
+  await metadata.load()
+  assert.equal(metadata.metadata.value.properties[0].id, 'local')
+  assert.equal(readingSource(form)?.trigger.device.source, 'fixed')
+  assert.deepEqual(readingSource(form)?.trigger, buildRequest(form).trigger)
+  form.deviceIds.push('2')
+  await metadata.load()
+  assert.equal(metadata.metadata.value.properties[0].id, 'common')
+  form.dynamicScope = true
+  form.deviceIds = ['1']
+  assert.equal(fixedTriggerDevice(form), undefined)
+  assert.deepEqual(calls, ['/device-instance/1/detail', '/device-product/product'])
+})
+
+test('scalar property and event thresholds share the declared path and round-trip independently of comparison rows', () => {
+  for (const kind of ['property', 'event'] as const) {
+    const form = toForm(request())
+    form.triggerKind = kind
+    const id = 'temperature.current'
+    const field = { ...reading, id, path: [kind === 'property' ? 'properties' : 'data', id] }
+    if (kind === 'property') {
+      form.propertyId = id
+      form.termType = 'gte'
+    } else {
+      form.eventId = 'alert'
+      form.eventOutputId = id
+      form.eventTermType = 'notnull'
+    }
+    form.comparisons = [{ left: triggerField(field), operator: 'lt', right: { value: 80 } }]
+    const scene = JSON.parse(JSON.stringify(buildRequest(form, {}, field)))
+    assert.equal(getSceneCompatibility(scene).supported, true)
+    const branch = scene.branches[0]
+    assert.deepEqual(branch.when, [])
+    assert.deepEqual(Object.keys(branch.condition.inputs), ['v0'])
+    assert.deepEqual(branch.condition.inputs.v0.path, field.path)
+    assert.equal(branch.condition.expression.root.operands[0].operator, kind === 'property' ? 'ge' : 'ne')
+    const decoded = toForm(scene)
+    assert.equal(kind === 'property' ? decoded.propertyId : decoded.eventOutputId, id)
+    assert.equal(kind === 'property' ? decoded.termType : decoded.eventTermType, kind === 'property' ? 'gte' : 'notnull')
+    assert.deepEqual(JSON.parse(JSON.stringify(decoded.comparisons)), form.comparisons)
+    assert.deepEqual(JSON.parse(JSON.stringify(buildRequest(decoded))).branches[0].condition, branch.condition)
+    assert.equal(legacyId(form), id)
+  }
+  function legacyId(form: ReturnType<typeof toForm>) {
+    const decoded = toForm(buildRequest(form))
+    return form.triggerKind === 'property' ? decoded.propertyId : decoded.eventOutputId
+  }
+})
+
+test('an older trigger preview cannot replace the declaration reloaded at save', async t => {
+  const scope = effectScope()
+  t.after(() => { scope.stop(); setSceneTestRequestHandler() })
+  const form = reactive(toForm(request()))
+  form.actions = []
+  const calls: ((value: unknown) => void)[] = []
+  setSceneTestRequestHandler(async (_, url) => {
+    assert.equal(url, '/scene/trigger/fields')
+    return new Promise(resolve => calls.push(resolve))
+  })
+  const editor = scope.run(() => useSceneOperations(form, ref(['thing-process']), ref(false)))!
+  const latest = editor.refreshReading()
+  const response = (type: string) => ({ result: [{ ...reading, valueType: { type } }] })
+  calls[1](response('int'))
+  assert.equal((await latest)?.integer, true)
+  calls[0](response('double'))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(editor.reading.value?.integer, true)
+  form.deviceIds = ['2']
+  const saving = editor.refreshReading()
+  await nextTick()
+  assert.equal(calls.length, 3)
+  calls[2](response('double'))
+  assert.deepEqual((await saving)?.path, reading.path)
+  form.propertyId = ''
+  await nextTick()
+  assert.equal(editor.reading.value, undefined)
+})
+
+test('comparison accepts numeric readings while integer actions require an integral source', () => {
+  const form = toForm(request())
+  const input = { id: 'speed', name: 'speed', valueType: { type: 'int', unit: 'celsius' } }
+  const source = (type: string) => triggerReading(readingSource(form), [{ ...input, id: reading.id, path: reading.path, valueType: { type }, unit: 'celsius' }])!
+  const decimal = source('double'), integer = source('long')
+  assert.ok(comparable(triggerField(decimal), triggerField(integer), 'gt'))
+  assert.equal(acceptsReading(input, decimal), false)
+  assert.equal(acceptsReading(input, integer), true)
+  assert.equal(acceptsReading(input, reading), false)
+  const step = { ...first, args: [{ ...first.args[0], reading: integer }] }
+  const encoded = sequenceAction([step])
+  assert.deepEqual(readSequence(encoded.config, encoded.options), [step])
+  const target = { provider: 'source', capability: 'set', name: 'set', reliable: false,
+    fields: [{ key: 'properties', nested: true, choices: [{ ...input, id: 'key' }] }] }
+  assert.equal(matchesOperation(step, [target], decimal), false)
+  assert.equal(matchesOperation(step, [target], integer), true)
+  for (const [type, ok] of [['int', true], ['float', false]] as const) {
+    form.triggerKind = 'event'
+    Object.assign(form, { eventId: 'hot', eventOutputId: 'speed', eventTermValue: 0 })
+    const event = triggerReading(readingSource(form), [{ ...input, path: ['data', input.id], valueType: { type }, unit: 'celsius' }])
+    assert.equal(acceptsReading(input, event), ok)
+    form.triggerKind = 'metric'
+    form.metric = metricSelection({ id: 'c', state: 'enabled' }, { metricId: 'speed', publish: true, valueType: type, unit: 'celsius' })
+    assert.equal(acceptsReading(input, triggerReading(readingSource(form), [{ ...input, path: ['value'], valueType: { type }, unit: 'celsius' }])), ok)
+  }
+})
+
+function pumpModel(protocol: Record<string, unknown>, lookupKind = 'query') {
+  const field = (id: string, type: string) => ({ id, name: id, valueType: { type } })
+  const identity = field('operationId', 'string')
+  return { providerId: 'pump', name: '泵', identity: false, metadata: { functions: [
+    { id: 'adjust', name: '设置', inputs: [identity, field('error', 'boolean'), field('id', 'int')],
+      expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE], operationProtocol: { operationIdParameter: 'operationId', ...protocol } } },
+    { id: 'status', name: '进度', inputs: [identity], expands: { functionKind: lookupKind } },
+  ] } }
+}
+
+test('command input order is not part of a saved binding, but keys and types are', () => {
+  const model = pumpModel({ durableIdempotency: true })
+  const inputs = model.metadata.functions[0].inputs
+  inputs.reverse()
+  const options = operationOptions([model])
+  assert.deepEqual(operationFields(options[0], second)?.map(item => item.input?.id), ['error', 'id'])
+  assert.equal(matchesOperation(second, options, undefined, true), true)
+  assert.equal(matchesOperation({ ...second, args: [second.args[0], second.args[0]] }, options), false)
+  inputs[0].valueType.type = 'string'
+  assert.equal(matchesOperation(second, operationOptions([model])), false)
+  inputs[0].id = 'position'
+  assert.equal(operationFields(operationOptions([model])[0], second), undefined)
+})
+
+test('reliable submission needs host support and a current protocol on every target', async t => {
+  const scene = request()
+  const entry = scene.branches[0].then[0].actions[0]
+  const other = { ...second, target: { ...second.target, id: '3' } }
+  const action = sequenceAction([second, other], true)
+  Object.assign(entry, { configuration: action.config, options: action.options })
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  const durable = pumpModel({ durableIdempotency: true })
+  const lookup = pumpModel({ lookup: 'status' })
+  assert.deepEqual(operationOptions([durable])[0].fields.map(field => field.key), ['error', 'id'])
+  let host = false, model = lookup
+  setSceneTestRequestHandler(async (_method, url) => {
+    if (url === '/scene/action/supports') return { result: [{ provider: 'thing-process', reliableExecution: host }] }
+    if (url === '/relation/objects/pump/2/providers') return { status: 200, result: [durable] }
+    if (url === '/relation/objects/pump/3/providers') return { status: 200, result: [model] }
+    throw Error(String(url))
+  })
+  t.after(() => setSceneTestRequestHandler())
+  assert.equal(await checkSceneOperations(scene), false)
+  host = true
+  assert.equal(await checkSceneOperations(scene), true)
+  model = pumpModel({ lookup: 'status' }, 'action')
+  assert.equal(await checkSceneOperations(scene), false)
+  model = pumpModel({})
+  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(entry.configuration.reliable, true)
+  entry.configuration.reliable = false
+  assert.equal(await checkSceneOperations(scene), true)
+})
+
+test('reordering preserves reliable intent and receipt semantics even when the host loses support', async t => {
+  const accepted = { ...second, completion: 'accepted' as const }
+  const other = { ...accepted, target: { ...second.target, id: '3' } }
+  const form = reactive(defaultForm())
+  form.actions = [sequenceAction([accepted, other])]
+  const host = ref(true)
+  const scope = effectScope()
+  let requests = 0, durableIdempotency = true
+  setSceneTestRequestHandler(async () => {
+    requests++
+    return { status: 200, result: [pumpModel({ durableIdempotency, completion: 'accepted' })] }
+  })
+  t.after(() => { scope.stop(); setSceneTestRequestHandler() })
+  const editor = scope.run(() => useSceneOperations(form, ref(['thing-process']), host))!
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(editor.canSubmitReliably.value, true)
+  editor.setReliable(true)
+  await nextTick()
+  editor.move(1, -1)
+  await nextTick()
+  assert.deepEqual(editor.steps.value, [other, accepted])
+  assert.equal(requests, 2, 'one preview request per target across reorder and selection')
+  assert.equal(await editor.validate(), true)
+  assert.equal(requests, 4, 'save must recheck both targets')
+  durableIdempotency = false
+  assert.equal(await editor.validate(), false)
+  assert.deepEqual(editor.issue.value, { reason: 'noRecovery', index: 1, name: other.name })
+  assert.equal(editor.reliable.value, true)
+  host.value = false
+  await nextTick()
+  assert.equal(editor.canSubmitReliably.value, false)
+  assert.equal(editor.issue.value?.reason, 'noHost')
+  assert.equal(editor.reliable.value, true)
+  assert.equal(await editor.validate(), false)
+  editor.setReliable(false)
+  assert.equal(await editor.validate(), true)
+})
+
+test('unsupported execution details, invalid references, missing labels and mixed groups cannot be silently overwritten', () => {
+  for (const change of [
+    (item: any) => { item.configuration.reliable = 'true' },
+    (item: any) => { item.configuration.template.root.body[0].onRejected = [{ type: 'end' }] },
+    (item: any) => { item.configuration.parameters.step1_arg0.root.path[0] = 'invalid' },
+    (item: any) => { delete item.options.labels },
+    (item: any) => { item.configuration.actions.step1.object.id = '$subject' },
+  ]) {
+    const scene = request()
+    change(scene.branches[0].then[0].actions[0])
+    assert.equal(getSceneCompatibility(scene).supported, false)
+  }
+  const scene = request()
+  scene.branches[0].then[0].actions.push({ executor: 'delay', delay: { time: 1 } })
+  assert.equal(getSceneCompatibility(scene).supported, false)
+})
+
+test('automatic actions require an explicit instance declaration and valid input type, unit, provider and target fields', () => {
+  const input = { id: 'properties', valueType: { type: 'object', properties: [
+    { id: 'key', name: '设定值', valueType: { type: 'double', unit: 'celsius', min: 0, max: 100 } },
+  ] } }
+  const metadata = { id: 'set', name: '调节', inputs: [input], expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }
+  const model = { providerId: 'source', identity: false, name: '来源', metadata: { functions: [metadata] } }
+  const options = operationOptions([model])
+  assert.ok(matchesOperation(first, options, reading))
+  const constant = (value: number) => ({ ...first, args: [{ path: ['properties', 'key'], name: '设定值', value }] })
+  assert.ok(matchesOperation(constant(31.257), options))
+  Object.assign(input.valueType.properties[0].valueType, { scale: 2 })
+  const scaled = operationOptions([model])
+  assert.ok(!matchesOperation(constant(31.257), scaled))
+  assert.ok(!matchesOperation(constant(1e-7), scaled))
+  assert.ok(matchesOperation(constant(31.25), scaled))
+  assert.ok(!matchesOperation(first, options, { ...reading, unit: 'watt' }))
+  assert.ok(!matchesOperation(first, options, { ...reading, id: 'humidity' }))
+  assert.ok(!matchesOperation({ ...first, provider: 'other' }, options, reading))
+  assert.ok(!matchesOperation({ ...first, args: [{ path: ['properties', 'key'], name: '设定值', value: 101 }] }, options))
+  metadata.expands.functionKind = 'query'
+  assert.deepEqual(operationOptions([model]), [])
+  metadata.expands.functionKind = 'action'
+  metadata.expands.semanticTypes = []
+  assert.deepEqual(operationOptions([model]), [])
+})
+
+test('trigger success and missing, accepted or failed process results are distinct from completed work', () => {
+  assert.equal(recordState({ id: 's', executor: 'scene' }).status, 'processing')
+  for (const [processResult, status] of [[undefined, 'warning'], ['pending', 'warning'], ['accepted', 'warning'], ['failed', 'error'], ['completed', 'success']]) {
+    assert.equal(recordState({ id: 'p', executor: 'thing-process', attrs: { processResult } }).status, status)
+  }
+})
+
+test('event readings bind to the selected output, reject changed sources and preserve validity', () => {
+  const form = defaultForm()
+  Object.assign(form, { triggerKind: 'event', productId: 'p', eventId: 'hot', eventOutputId: 'temperature', eventTermValue: 0 })
+  const field = { id: 'temperature', name: '最高温度', valueType: { type: 'double', unit: 'celsius' } }
+  const event = triggerReading(readingSource(form), [{ ...field, path: ['data', field.id], unit: 'celsius' }])
+  assert.equal(event?.eventId, 'hot')
+  const step = { ...first, args: [{ ...first.args[0], reading: event }] }
+  const group = sequenceAction([step], true, 45000)
+  assert.deepEqual(group.config.parameters.step1_arg0.root.path, ['data', 'temperature'])
+  assert.deepEqual(readSequence(group.config, group.options), [step])
+  const options = [{ provider: 'source', capability: 'set', name: '设置', reliable: false,
+    fields: [{ key: 'properties', nested: true, choices: [{ ...field, id: 'key' }] }] }]
+  assert.equal(matchesOperation(step, options, event), true)
+  assert.equal(matchesOperation(step, options, reading), false)
+  assert.equal(readSequence({ ...group.config, validForMillis: 0 }, group.options), undefined)
+  assert.equal(readSequence({ ...group.config, reliable: false }, group.options), undefined)
+  const altered = structuredClone(group)
+  altered.config.parameters.step1_arg0.root.path[0] = 'properties'
+  assert.equal(readSequence(altered.config, altered.options), undefined)
+  form.eventId = 'other'
+  assert.equal(matchesOperation(step, options, triggerReading(readingSource(form), [{ ...field, path: ['data', field.id], unit: 'celsius' }])), false)
+})
+
+test('recovery reloads the execution, prevents double submission and reuses an uncertain request', async t => {
+  const requests: { requestId: string; reason: string }[] = []
+  let state = 'attention'
+  setSceneTestRequestHandler(async (method, url, data) => {
+    if (method === 'get') {
+      assert.equal(url, '/process/executions/run')
+      return { result: { state, canRedrive: state === 'attention' } }
+    }
+    assert.equal(url, '/process/executions/run/_redrive')
+    requests.push(data as { requestId: string; reason: string })
+    if (requests.length === 1) throw new Error('response lost')
+    state = 'pending'
+    return { result: { executionId: 'run' } }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const model = useSceneProcessProgress('run')
+  assert.equal(model.progress.value, undefined)
+  await model.refresh()
+  model.reason.value = '  '
+  await model.recover()
+  assert.equal(requests.length, 0)
+  model.reason.value = '  service restored  '
+  await Promise.all([model.recover(), model.recover()])
+  assert.equal(requests.length, 1)
+  assert.equal(model.problem.value, 'recoveryUnknown')
+  await model.recover()
+  assert.deepEqual(requests[0], requests[1])
+  assert.equal(requests[0].reason, 'service restored')
+  assert.equal(model.progress.value?.state, 'pending')
+  assert.equal(model.canSubmit.value, false)
+  assert.equal(model.problem.value, '')
+})
+
+test('single metric binds the published value and retains configuration and output identity', () => {
+  const form = defaultForm()
+  const config = { id: 'pressure', state: 'enabled', name: 'Pressure' }
+  const output = { metricId: 'avg', label: 'Mean', valueType: 'double', unit: 'kPa', publish: true }
+  assert.equal(metricSelection(config, { ...output, publish: false }), undefined)
+  assert.equal(metricSelection({ ...config, state: 'disabled' }, output), undefined)
+  assert.equal(metricSelection(config, { ...output, valueType: 'object' }), undefined)
+  form.triggerKind = 'metric'
+  form.metric = metricSelection(config, output)
+  const fields = [{ id: output.metricId, path: ['value'], name: output.label, valueType: { type: 'double' }, unit: 'kPa' }]
+  const value = triggerReading(readingSource(form), fields)!
+  const action = sequenceAction([{ ...first, args: [{ ...first.args[0], reading: value }] }])
+  form.actions = [action]
+  const scene = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(reactive(form)))))
+  assert.deepEqual(scene.trigger.configuration, { configId: 'pressure', outputId: 'avg' })
+  assert.equal(scene.trigger.type, 'metric')
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  assert.deepEqual(triggerReading(readingSource(toForm(scene)), fields), value)
+  assert.deepEqual(Object.values<any>(action.config.parameters)[0].root.path, ['value'])
+  assert.deepEqual(readSequence(action.config, action.options)?.[0].args[0].reading, value)
+  Object.values<any>(action.config.parameters)[0].root.path = ['properties', 'avg']
+  assert.equal(readSequence(action.config, action.options), undefined)
+})
+
+test('expired manual verification requires evidence and never calls redrive', async t => {
+  let posted = 0
+  setSceneTestRequestHandler(async (method, url, data) => {
+    if (method === 'get') return { result: { state: 'attention', expired: true, resolutionOperationId: 'op', canConfirm: false } }
+    assert.equal(url, '/process/executions/run/operations/op/_resolve')
+    assert.equal((data as any).decision, 'rejected')
+    posted++
+    return { result: { executionId: 'run' } }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const model = useSceneProcessProgress('run')
+  await model.refresh()
+  model.reason.value = 'source ticket 7'
+  assert.equal(model.canSubmit.value, false)
+  model.decision.value = 'completed'
+  await model.recover()
+  assert.equal(posted, 0)
+  model.decision.value = 'rejected'
+  await model.recover()
+  assert.equal(posted, 1)
+})
+
+test('metric selection and summary distinguish equal names by the actual target or scope', () => {
+  const output = { metricId: 'value', label: 'Pressure', valueType: 'double', publish: true }
+  const config = { state: 'enabled', name: 'Config', targetType: 'device' }
+  const t = (key: string, data?: Record<string, unknown>) => key + JSON.stringify(data || {})
+  const one = metricSelection({ ...config, id: 'a', targetId: 'pump-1' }, output)!
+  const two = metricSelection({ ...config, id: 'b', targetId: 'pump-2' }, output)!
+  const all = metricSelection({ ...config, id: 'c', scope: 'type', targetId: '*' }, output)!
+  const group = metricSelection({ ...config, id: 'd', scope: 'children', targetId: '*', ownerType: 'product', ownerId: 'pumps' }, output)!
+  assert.notEqual(metricScopeText(one, t), metricScopeText(two, t))
+  assert.match(metricScopeText(all, t), /allOfType.*device/)
+  assert.match(metricScopeText(group, t), /product.*pumps.*device/)
+  const form = defaultForm()
+  form.triggerKind = 'metric'
+  form.metric = one
+  const saved = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(form))))
+  assert.deepEqual(saved.trigger.configuration, { configId: 'a', outputId: 'value' })
+  assert.match(quickTriggerSummaryParts(toForm(saved), t).map(part => part.text).join(''), /pump-1/)
+})
+
+test('enabling a metric scene rechecks the source even with constant parameters or legacy actions', async t => {
+  let state = 'enabled'
+  const calls: string[] = []
+  setSceneTestRequestHandler(async (_, url) => {
+    calls.push(String(url))
+    if (url === '/metric/configs/c') return { result: { id: 'c', name: 'Config', state } }
+    if (url === '/metric/configs/c/template') return { result: { outputs: [{ metricId: 'result', publish: true, valueType: 'double' }] } }
+    throw Error(String(url))
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const form = defaultForm()
+  form.triggerKind = 'metric'
+  form.metric = { configId: 'c', outputId: 'result', name: 'Config', label: 'Result', type: 'number' }
+  form.actions = [sequenceAction([second])]
+  const scene = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(form))))
+  state = 'disabled'
+  assert.equal(await checkSceneOperations(scene), false)
+  assert.deepEqual(calls.sort(), ['/metric/configs/c', '/metric/configs/c/template'])
+  const legacy = { ...scene, branches: [], actions: [{ executor: 'device' }] }
+  assert.equal(await checkSceneOperations(legacy), false)
+  state = 'enabled'
+  assert.equal(await checkSceneOperations(legacy), true)
+})
+
+test('metric selection reloads the authorized configuration and rejects a withdrawn output', async t => {
+  let published = true
+  setSceneTestRequestHandler(async (method, url) => {
+    assert.equal(method, 'get')
+    if (url === '/metric/configs/c') return { result: { id: 'c', state: 'enabled', name: 'Config' } }
+    assert.equal(url, '/metric/configs/c/template')
+    return { result: { outputs: [{ metricId: 'result', label: 'Result', publish: published, valueType: 'boolean' }] } }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const selection = { configId: 'c', outputId: 'result', name: 'old', label: 'old', type: 'number' as const }
+  assert.equal((await currentMetric(selection))?.type, 'boolean')
+  published = false
+  assert.equal(await currentMetric(selection), undefined)
+})
+
+test('record distinguishes denied access, disabled reliable execution and an expired record', async t => {
+  let status = 403, enabled = false
+  setSceneTestRequestHandler(async (_, url) => url === '/scene/action/supports'
+    ? { result: [{ provider: 'thing-process', reliableExecution: enabled }] } : { status })
+  t.after(() => setSceneTestRequestHandler())
+  const model = useSceneProcessProgress('run')
+  await model.refresh()
+  assert.equal(model.problem.value, 'progressForbidden')
+  status = 404
+  await model.refresh()
+  assert.equal(model.problem.value, 'executionDisabled')
+  enabled = true
+  await model.refresh()
+  assert.equal(model.problem.value, 'progressUnavailable')
+})
+
+test('trigger and directed relation bindings round-trip without freezing a preview identity', () => {
+  const current = { ...first, target: { type: 'device', id: '$subject', name: '当前触发设备' } }
+  const related = { ...second, target: { ...current.target,
+    related: { objectType: 'space', relation: 'contains', options: { reverse: true },
+      next: { objectType: 'pump', relation: 'controls' } } } }
+  const group = sequenceAction([current, related], true)
+  assert.deepEqual(group.config.targets?.step2, { objectType: 'device', objectId: '$subject', related: related.target.related })
+  assert.ok(!('object' in (group.config.actions.step2 as object)))
+  assert.deepEqual(group.config.subject?.root.entries.id.path, ['sourceId'])
+  const form = toForm(request())
+  form.actions = [group]
+  const scene = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(reactive(form)))))
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  const saved = toForm(scene).actions[0]
+  assert.deepEqual(readSequence(saved.config, saved.options), [current, related])
+  const alarm = { ...second, target: { type: 'alarmOccurrence', id: '$subject', name: '本次告警', subjectKey: 'id' as const } }
+  const alarmGroup = sequenceAction([alarm])
+  assert.deepEqual(readSequence(alarmGroup.config, alarmGroup.options), [alarm])
+  const confused = structuredClone(saved.config)
+  confused.actions.step2.object = { type: 'pump', id: 'other' }
+  assert.equal(readSequence(confused, saved.options), undefined)
+  const extra = structuredClone(saved.config)
+  extra.reply = { mode: 'reliable' }
+  assert.equal(readSequence(extra, saved.options), undefined)
+})
+
+test('preview resolves once per directed path, rejects incomplete targets and rechecks the actual capability', async t => {
+  const target = { type: 'device', id: '$subject', related: { relation: 'feeds', objectType: 'pump', options: { reverse: true } } }
+  let hits = 0
+  let result = { objects: [{ type: 'pump', id: 'two' }], limited: false }
+  setSceneTestRequestHandler(async (_method, path, body, config) => {
+    if (path === '/relation/objects/_resolve') {
+      hits++
+      assert.deepEqual(body, { objectType: 'device', objectId: 'one', related: target.related })
+      assert.equal((config as any).params.limit, 2)
+      return { status: 200, result }
+    }
+    assert.equal(path, '/relation/objects/pump/two/providers')
+    return { status: 200, result: [{ providerId: 'pump', metadata: { functions: [{ id: 'adjust', name: '设置',
+      expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }] } }] }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const subject = { type: 'device', id: 'one' }
+  const catalog = await loadCatalogs([{ ...second, target }, { ...second, target }], targetReader(subject))
+  assert.equal(hits, 1)
+  assert.equal([...catalog.values()][0][0].capability, 'adjust')
+  assert.equal(target.id, '$subject')
+  result.limited = true
+  await assert.rejects(targetReader(subject).actions(target))
+  result = { objects: [], limited: false }
+  await assert.rejects(targetReader(subject).actions(target))
+  result.objects.push({ type: 'pump', id: 'one' }, { type: 'pump', id: 'two' })
+  await assert.rejects(targetReader(subject).actions(target))
+  assert.deepEqual(await targetReader({ type: 'space', id: 'one' }).actions(target), [])
+})
+
+const relatedValue: Operand = {
+  object: { objectType: 'device', objectId: '$subject', related: { relation: 'feeds', objectType: 'pump' } },
+  memberProvider: 'pump', property: 'setpoint', label: '设定温度', valueType: 'number', unit: 'celsius',
+}
+
+test('comparisons survive edit, export and removal without adding lookup or gate actions', () => {
+  const form = toForm(request())
+  form.termType = 'notnull'
+  form.termValue = undefined
+  form.comparisons = [
+    { left: triggerField(reading), operator: 'gt', right: relatedValue },
+    { left: relatedValue, operator: 'ge', right: { value: 0 } },
+  ]
+  const scene = JSON.parse(JSON.stringify(buildRequest(form)))
+  const branch = scene.branches[0]
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  assert.deepEqual(branch.then[0].actions.map((action: any) => action.executor), ['thing-process'])
+  assert.deepEqual(branch.when, [{ column: 'properties.temperature.current', termType: 'notnull', value: { source: 'manual', value: 1 } }])
+  assert.equal(toForm(scene).propertyId, 'temperature')
+  assert.equal(toForm(scene).termValue, undefined)
+  assert.equal(branch.condition.inputs.v1.unit, 'celsius')
+  assert.deepEqual(branch.condition.inputs.v0.path, ['properties', 'temperature'])
+  assert.equal(branch.condition.expression.root.operator, 'and')
+  assert.equal(Object.keys(branch.condition.inputs).length, 2)
+  assert.deepEqual(branch.condition.inputs.v1.object, relatedValue.object)
+  assert.equal(branch.condition.inputs.v1.label, undefined)
+  assert.deepEqual(JSON.parse(JSON.stringify(toForm(scene).comparisons)), form.comparisons)
+  assert.deepEqual((toSceneTemplate(scene) as any).branches[0].condition, branch.condition)
+  const edited = toForm(scene)
+  edited.comparisons = []
+  assert.equal(mergeQuickDraft(scene, buildRequest(edited)).branches[0].condition, null)
+  branch.condition.expression.root.operator = 'or'
+  assert.equal(getSceneCompatibility(scene).supported, false)
+  return checkSceneOperations(scene).then(available => assert.equal(available, false))
+})
+
+test('manual scenes keep overnight periods and typed false on the branch before the process', () => {
+  const form = defaultForm()
+  form.triggerKind = 'manual'
+  form.actions = [sequenceAction([second])]
+  form.additionalConditions = [{ type: 'timeRange', ranges: [{ start: '22:15', end: '06:30' }] }]
+  const field: Operand = { object: { objectType: 'pump', objectId: '2' }, memberProvider: 'pump',
+    property: 'paused', label: '暂停', valueType: 'boolean' }
+  form.comparisons = [{ left: field, operator: 'eq', right: { value: false } }]
+  const scene = JSON.parse(JSON.stringify(buildRequest(form)))
+  const branch = scene.branches[0]
+  assert.deepEqual(branch.then[0].actions.map((action: any) => action.executor), ['thing-process'])
+  assert.deepEqual(branch.when[0].terms[0].terms.map((term: any) => term.value.value),
+    [['22:15:00', '23:59:59'], ['00:00:00', '06:30:00']])
+  assert.deepEqual(toForm(scene).comparisons[0].right, { value: false })
+  assert.equal(comparable(field, { value: 0 }, 'eq'), false)
+  assert.equal(comparable(field, { value: false }, 'gt'), false)
+  assert.equal(comparable(relatedValue, { ...relatedValue, unit: 'bar' }, 'gt'), false)
+})
+
+test('recheck compares only declared current properties on the unique authorized endpoint', async t => {
+  const form = toForm(request())
+  form.comparisons = [{ left: triggerField(reading), operator: 'gt', right: relatedValue },
+    { left: relatedValue, operator: 'ge', right: { value: 0 } }]
+  let unit = 'celsius', hits = 0
+  setSceneTestRequestHandler(async (_method, path) => {
+    if (path === '/relation/objects/_resolve') return { status: 200, result: { objects: [{ type: 'pump', id: '2' }] } }
+    assert.equal(path, '/relation/objects/pump/2/providers')
+    hits++
+    return { status: 200, result: [{ providerId: 'pump', metadata: { properties: [
+      { id: 'setpoint', name: '设定温度', valueType: { type: 'double', unit }, expands: { objectSampleAccess: true } },
+    ] } }] }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const subject = triggerObject(form, [{ provider: 'device', subject: { type: 'device', idKey: 'sourceId' } }])
+  assert.equal(await checkConditions(form, reading), false)
+  assert.equal(await checkConditions(form, reading, targetReader(subject)), true)
+  assert.equal(hits, 1)
+  unit = 'bar'
+  assert.equal(await checkConditions(form, reading, targetReader(subject)), false)
+  assert.equal(await checkConditions(form, { ...reading, id: 'other' }, targetReader(subject)), false)
+})
+
+test('source declarations bind the same identity for comparisons and process actions', () => {
+  const form = toForm(request())
+  assert.equal(triggerObject(form, []), undefined)
+  form.triggerKind = 'alarm'
+  assert.deepEqual(triggerObject(form, [{ provider: 'alarm', subject: { type: 'occurrence', idKey: 'id' } }]),
+    { type: 'occurrence', subjectKey: 'id' })
+  form.triggerKind = 'metric'
+  form.metric = { configId: 'current', outputId: 'temperature', name: '温度', label: '温度', type: 'number', targetType: 'pump', targetId: '*' }
+  const subject = triggerObject(form, [{ provider: 'metric', subject: { typeKey: 'thingType', idKey: 'sourceId' } }])
+  assert.deepEqual(subject, { type: 'pump', subjectTypeKey: 'thingType' })
+  const operation = { ...second, target: { ...subject!, id: '$subject', name: '当前对象' } }
+  const action = sequenceAction([operation])
+  assert.deepEqual(action.config.subject?.root.entries.type, { type: 'reference', id: 'data', path: ['thingType'] })
+  assert.deepEqual(readSequence(action.config, action.options)?.[0].target, operation.target)
+})
+
+test('object metadata offers only current scalar properties of available providers without metric management', async t => {
+  const field = { id: 'temperature', name: '温度', valueType: { type: 'double' } }
+  setSceneTestRequestHandler(async (_method, path) => {
+    assert.equal(path, '/relation/objects/pump/providers')
+    return { status: 200, result: [
+      { providerId: 'offline', status: 'unavailable', metadata: { properties: [{ ...field, expands: { objectSampleAccess: true } }] } },
+      { providerId: 'live', metadata: { properties: [field, { ...field, id: 'value', expands: { dataAccess: { current: 'read' } } }] } },
+    ] }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const fields = await targetReader({ type: 'pump' }).properties({ type: 'pump', id: '$subject' })
+  assert.deepEqual(fields.map(item => [item.memberProvider, item.property]), [['live', 'value']])
+})
+
+test('trigger, comparison and action share declared scalar encodings without editing the source catalog', async t => {
+  const fields = [
+    { id: 'level', name: '等级', valueType: { type: 'enum', valueType: { type: 'int' }, elements: [{ value: '0' }] } },
+    { id: 'enabled', name: '启用', valueType: { type: 'enum', valueType: { type: 'boolean' }, elements: [{ value: 'false' }] } },
+    { id: 'code', name: '编码', valueType: { type: 'enum', valueType: { type: 'string' }, elements: [{ value: '001' }] } },
+    { id: 'total', name: '合计', valueType: { type: 'decimal' } },
+    { id: 'count', name: '数量', valueType: { type: 'integer' } },
+  ]
+  const model = { providerId: 'pump', identity: false, name: '泵', metadata: {
+    properties: fields.map(field => ({ ...field, expands: { objectSampleAccess: true } })),
+    functions: [{ id: 'adjust', name: '设置', inputs: fields, expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }],
+  } }
+  const form = toForm(request())
+  form.propertyId = 'level'
+  const choices = fields.slice(0, 3).map(field => getValueOptions(field.valueType, { true: '是', false: '否' })?.[0].value)
+  assert.deepEqual(choices, [0, false, '001'])
+  assert.equal(triggerReading(readingSource(form), fields.map(item => ({ ...item, path: ['properties', item.id] })))?.type, 'number')
+  setSceneTestRequestHandler(async () => ({ status: 200, result: [model] }))
+  t.after(() => setSceneTestRequestHandler())
+  const options = await targetReader().properties(second.target)
+  assert.deepEqual(options.map(item => item.valueType), ['number', 'boolean', 'string', 'number', 'number'])
+  const actions = operationOptions([model])
+  const values = [0, false, '001', 1.5, 2]
+  const args = fields.map(({ id, name }, index) => ({ path: [id], name, value: values[index] }))
+  assert.equal(matchesOperation({ ...second, args }, actions), true)
+  assert.equal(fields[0].valueType.elements?.[0].value, '0')
+  args[4].value = 2.5
+  assert.equal(matchesOperation({ ...second, args }, actions), false)
+})
+
+test('ambiguous enum codes never become selectable trigger, condition or action values', async t => {
+  const metadata = parseProductMetadata(`{"properties":[{"id":"level","name":"等级","expands":{"objectSampleAccess":true},
+    "valueType":{"type":"enum","valueType":{"type":"long"},"elements":[{"value":9007199254740992},{"value":9007199254740993}]}}]}`)
+  const field = metadata.properties[0]
+  assert.deepEqual(field.valueType.elements.map((item: { value: string }) => item.value), ['9007199254740992', '9007199254740993'])
+  const form = toForm(request())
+  form.propertyId = 'level'
+  const model = { providerId: 'pump', name: '泵', identity: false, metadata: {
+    properties: [field], functions: [{ id: 'adjust', name: '设置', inputs: [field],
+      expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }],
+  } }
+  setSceneTestRequestHandler(async () => ({ status: 200, result: [model] }))
+  t.after(() => setSceneTestRequestHandler())
+  for (const [type, values] of [['long', field.valueType.elements], ['int', [{ value: '1.5' }]],
+    ['decimal', [{ value: '0.123456789123456789' }]]]) {
+    field.valueType = { type: 'enum', valueType: { type }, elements: values }
+    assert.equal(triggerReading(readingSource(form), [{ ...field, path: ['properties', field.id] }]), undefined)
+    assert.deepEqual(await targetReader().properties(second.target), [])
+    assert.deepEqual(operationOptions([model]), [])
+  }
+  assert.equal(comparable(triggerField(reading), { value: 2 ** 53 }, 'eq'), false)
+  assert.throws(() => sequenceAction([{ ...second, args: [{ path: ['level'], name: '等级', value: 2 ** 53 }] }]))
+})
+
+test('comparison and action share a single authorized path lookup only for this validation', async t => {
+  let resolves = 0, models = 0
+  setSceneTestRequestHandler(async (_, url) => {
+    if (url === '/relation/objects/_resolve') {
+      resolves++
+      return { status: 200, result: { objects: [{ type: 'pump', id: '2' }], limited: false } }
+    }
+    assert.equal(url, '/relation/objects/pump/2/providers')
+    models++
+    return { status: 200, result: [{ providerId: 'pump', metadata: {
+      properties: [{ id: 'setpoint', name: '设定温度', valueType: { type: 'double', unit: 'celsius' }, expands: { objectSampleAccess: true } }],
+      functions: [{ id: 'adjust', name: '设置', expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }],
+    } }] }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const form = toForm(request())
+  form.comparisons = [{ left: relatedValue, operator: 'gt', right: { value: 1 } }]
+  const step = { ...second, target: { type: 'device', id: '$subject', related: relatedValue.object!.related } }
+  for (const round of [1, 2]) {
+    const read = targetReader({ type: 'device', id: 'one' })
+    assert.equal(await checkConditions(form, undefined, read), true)
+    const actions = await loadCatalogs([step], read)
+    assert.equal([...actions.values()][0][0].capability, 'adjust')
+    assert.deepEqual([resolves, models], [round, round])
+  }
+})
+
+test('overlong relation paths cannot be reopened, previewed or used to check a comparison', async () => {
+  const hop = { objectType: 'pump', relation: 'feeds' }
+  const related = { ...hop, next: { ...hop, next: { ...hop, next: { ...hop, next: hop } } } }
+  const target = { type: 'device', id: '$subject', related }
+  const group = sequenceAction([{ ...second, target }])
+  assert.equal(readSequence(group.config, group.options), undefined)
+  const read = targetReader({ type: 'device' })
+  await assert.rejects(read.actions(target), /Invalid relation path/)
+  await assert.rejects(read.properties(target), /Invalid relation path/)
+})

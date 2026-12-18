@@ -1,12 +1,34 @@
 import { notificationRecipientCapabilities, queryNotificationRecipientNotifier } from '@jetlinks-web-core/api/notificationRecipients'
 import type { NotificationRecipient, NotificationRecipientType } from '@jetlinks-web-core/api/notificationRecipients'
 import { request } from '@jetlinks-web/core'
+import { parseJsonResponseWithPrecision } from '@jetlinks-web-core/utils/json'
 import { IOT_DEVICE_LIST_EXCLUDED_ACCESS_PROVIDERS } from './deviceListDefaultTerms'
 import { toSceneNotifyMethods } from '../utils/sceneNotify'
 
 export type { NotificationRecipient }
 
 export type SceneEntity = Record<string, any>
+
+export interface SceneProcessProgress {
+  state: 'pending' | 'attention' | 'completed' | 'failed' | 'accepted'
+  status: string
+  step?: string
+  reason?: string
+  validUntil?: number
+  expired: boolean
+  canRedrive: boolean
+  resolutionOperationId?: string
+  canConfirm?: boolean
+}
+
+export const getSceneProcessProgress = (id: string) =>
+  request.get(`/process/executions/${encodeURIComponent(id)}`)
+
+export const recoverSceneProcess = (id: string, data: { requestId: string; reason: string }) =>
+  request.post(`/process/executions/${encodeURIComponent(id)}/_redrive`, data)
+
+export const resolveSceneProcess = (id: string, operation: string, data: { requestId: string; reason: string; decision: 'completed' | 'rejected' }) =>
+  request.post(`/process/executions/${encodeURIComponent(id)}/operations/${encodeURIComponent(operation)}/_resolve`, data)
 
 export interface SceneRuntimeInfo {
   instanceId: string
@@ -53,9 +75,11 @@ export interface SceneNotifyUser {
 }
 
 export interface SceneProviderInfo {
+  subject?: { type?: string; idKey: string; typeKey?: string }
   provider: string
   name?: string
   description?: string
+  reliableExecution?: boolean
 }
 
 export interface AiTaskTargetOption {
@@ -197,12 +221,15 @@ export const queryDevicesPage = (data: Record<string, any>) =>
     request.post('/device-instance/_query', data),
   )
 
+export const getDeviceDetail = (id: string) =>
+  request.get(`/device-instance/${encodeURIComponent(id)}/detail`, undefined, { transformResponse: parseJsonResponseWithPrecision })
+
 export const getProduct = (id: string) => {
   const pending = pendingProductRequests.get(id)
   if (pending) return pending
 
   // 场景编辑需要使用产品的最新物模型；这里只合并并发请求，不缓存已完成结果。
-  const requestPromise = request.get(`/device-product/${id}`)
+  const requestPromise = request.get(`/device-product/${id}`, undefined, { transformResponse: parseJsonResponseWithPrecision })
   pendingProductRequests.set(id, requestPromise)
   requestPromise.then(
     () => pendingProductRequests.delete(id),
@@ -350,6 +377,17 @@ export const parseSceneVariables = (data: Record<string, any>, params?: Record<s
 
 export const querySceneTermColumns = (data: Record<string, any>) =>
   request.post('/scene/parse-term-column', data)
+
+export interface SceneTriggerField {
+  id: string
+  name?: string
+  path: string[]
+  valueType: Record<string, unknown>
+  unit?: string
+}
+
+export const querySceneTriggerFields = (trigger: Record<string, unknown>, signal?: AbortSignal) =>
+  request.post('/scene/trigger/fields', trigger, { signal })
 
 export const querySceneSupportedTriggers = () =>
   request.get<SceneProviderInfo[]>('/scene/trigger/supports')

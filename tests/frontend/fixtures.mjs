@@ -186,6 +186,11 @@ export function createFixtureBackend() {
       return true
     }
     if (path === '/scene/trigger/supports') return triggerProviders
+    if (path === '/scene/trigger/fields') {
+      const eventId = body.device?.operation?.eventId
+      const fields = eventId ? metadata.events.find(event => event.id === eventId)?.valueType?.properties : metadata.properties
+      return (fields || []).map(field => ({ ...field, path: [eventId ? 'data' : 'properties', field.id], unit: field.valueType.unit }))
+    }
     if (path === '/scene/action/supports') return actionProviders
     if (path === '/scene/parse-term-column') return columns
     if (path === '/scene/parse-variables') {

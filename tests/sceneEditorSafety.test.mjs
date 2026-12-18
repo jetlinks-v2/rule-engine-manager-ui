@@ -207,13 +207,14 @@ function sfcBindings(file, names, context) {
   return new Function(...Object.keys(context), `${code}; return { ${names.join(',')} }`)(...Object.values(context))
 }
 
-function quickPickerOptions(triggers, actions) {
+function quickPickerOptions(triggers, actions, legacy = true) {
   const context = {
     ...load('triggerPickerOptions.ts'),
     computed: vue.computed, t: key => key, lockedTriggerProviders: vue.ref([]),
     triggerProviders: vue.ref(triggers.map(provider => ({ provider }))), supportedActions: vue.ref(actions),
     addDelay() {}, addNotifyAction() {},
-    props: { supportedTriggers: triggers, supportedActions: actions, showTimeRange: true },
+    PROCESS_EXECUTOR: 'thing-process',
+    props: { legacy, supportedTriggers: triggers, supportedActions: actions, showTimeRange: true },
   }
   const { triggerOptions, quickActions } = sfcBindings('index.vue', ['triggerOptions', 'actionEditors', 'quickActions'], context)
   const { conditionTypes } = sfcBindings('components/ConditionPickerModal.vue', ['conditionTypes'], context)
@@ -223,6 +224,18 @@ function quickPickerOptions(triggers, actions) {
     actions: quickActions.value.map(item => item.value),
   }
 }
+
+test('新建场景只展示入口比较和时间条件，旧查询动作仍受宿主能力约束', () => {
+  const triggers = ['device', 'alarm', 'metric', 'collector']
+  const actions = ['device-data', 'alarm-record-query', 'thing-process']
+  const picker = quickPickerOptions(triggers, actions, false)
+  assert.deepEqual(picker.conditions, ['timeRange', 'compare'])
+  assert.deepEqual(picker.actions, [])
+  assert.ok(picker.triggers.includes('metric'))
+  assert.ok(picker.triggers.includes('collector'))
+  assert.deepEqual(quickPickerOptions(triggers, ['device-data'], false).conditions, ['timeRange'])
+  assert.deepEqual(quickPickerOptions(triggers, actions, true).conditions, ['timeRange', 'deviceProperty', 'iotAlarmState'])
+})
 
 test('快速配置在没有设备和视觉来源时不显示通用告警或告警查询入口', () => {
   assert.deepEqual(quickPickerOptions([], []), {

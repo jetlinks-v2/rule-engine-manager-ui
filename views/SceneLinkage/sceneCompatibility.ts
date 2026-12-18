@@ -1,5 +1,8 @@
-import { AI_EVENT_RESULT_COLUMNS } from './utils'
+import { decodeBranch } from './editor/operations/conditions'
+import { PROCESS_EXECUTOR, AI_EVENT_RESULT_COLUMNS, isManualTimeRangeGate } from './utils'
+import { cloneDeep } from 'lodash-es'
 import { resolveInitialEditorMode } from './editor/editorMode'
+import { readSequence } from './editor/operations/sequence'
 export { hasUnsupportedLegacyAlarmAction } from './sceneRule'
 
 export interface SceneCompatibilityResult {
@@ -9,9 +12,9 @@ export interface SceneCompatibilityResult {
 
 type SceneRecord = Record<string, any>
 
-const SUPPORTED_TRIGGERS = new Set(['manual', 'timer', 'device', 'alarm', 'ai-event', 'collector', 'multi'])
+const SUPPORTED_TRIGGERS = new Set(['manual', 'timer', 'device', 'alarm', 'ai-event', 'collector', 'metric', 'multi'])
 const SUPPORTED_DEVICE_OPERATORS = new Set(['reportProperty', 'reportEvent', 'online', 'offline', 'state'])
-const SUPPORTED_ACTIONS = new Set(['delay', 'device', 'sceneNotify', 'collector', 'device-data', 'alarm-record-query'])
+const SUPPORTED_ACTIONS = new Set(['delay', 'device', 'sceneNotify', 'collector', 'device-data', 'alarm-record-query', PROCESS_EXECUTOR])
 const TEMPLATE_OMIT_KEYS = new Set([
   'id',
   'branchId',
@@ -93,7 +96,7 @@ function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
   if (type === 'multi') {
     const triggers = asArray(trigger.multi?.triggers)
     if (!triggers.length || triggers.some(item => !isRecord(item.trigger)
-      || item.trigger.type === 'collector'
+      || item.trigger.type === 'collector' || item.trigger.type === 'metric'
       || !validateTrigger(item.trigger).supported
       || asArray(item.terms).some(term => !isSupportedTerm(term)))) {
       return unsupported('IotSceneLinkage.message.unsupportedTrigger')
@@ -107,6 +110,13 @@ function validateActions(branch: SceneRecord): SceneCompatibilityResult {
   if (groups.length !== 1 || groups[0].parallel === true) return unsupported('IotSceneLinkage.message.unsupportedBranch')
 
   const actions = asArray(groups[0].actions)
+  const process = actions.find(action => action.executor === PROCESS_EXECUTOR)
+  if (branch.condition && (!process || actions.length !== 1)) return unsupported('IotSceneLinkage.message.unsupportedCondition')
+  if (process && (actions.at(-1) !== process || !readSequence(process.configuration, process.options)
+    || asArray(process.terms).length || actions.slice(0, -1).some(item =>
+      !isManualTimeRangeGate(item) && !['device-data', 'alarm-record-query'].includes(item.executor)))) {
+    return unsupported('IotSceneLinkage.operations.unavailable')
+  }
   if (actions.some(action => !SUPPORTED_ACTIONS.has(String(action.executor || ''))
     || (action.executor === 'collector' && !isValidCollectorAction(action.collector)))) {
     return unsupported('IotSceneLinkage.message.unsupportedAction')
@@ -137,8 +147,12 @@ export function getSceneCompatibility(scene: unknown): SceneCompatibilityResult 
   if (!triggerResult.supported) return triggerResult
 
   const branches = asArray(scene.branches)
+  if (asArray(scene.actions).length) return unsupported('IotSceneLinkage.message.unsupportedBranch')
   if (branches.length !== 1) return unsupported('IotSceneLinkage.message.unsupportedBranch')
-  if (asArray(branches[0].when).some(term => !isSupportedTerm(term))) {
+  const decoded = decodeBranch(branches[0])
+  if (!decoded || (decoded.reading && (!['reportProperty', 'reportEvent'].includes(scene.trigger.device?.operation?.operator)
+    || asArray(branches[0].when).some(term => !isTimeTerm(term))))
+    || asArray(branches[0].when).some(term => !isSupportedTerm(term))) {
     return unsupported('IotSceneLinkage.message.unsupportedCondition')
   }
   return validateActions(branches[0])
@@ -164,7 +178,10 @@ function stripTemplateInstanceFields(scene: unknown): unknown {
   if (Array.isArray(scene)) return scene.map(stripTemplateInstanceFields)
   if (!isRecord(scene)) return scene
   return Object.entries(scene).reduce<SceneRecord>((result, [key, value]) => {
-    if (!TEMPLATE_OMIT_KEYS.has(key)) result[key] = Array.isArray(value)
+    // 条件变量 id 和过程中的对象 id 是执行语义，不属于场景实例字段。
+    if ((key === 'condition' && Array.isArray(scene.then)) ||
+      (key === 'configuration' && scene.executor === PROCESS_EXECUTOR)) result[key] = cloneDeep(value)
+    else if (!TEMPLATE_OMIT_KEYS.has(key)) result[key] = Array.isArray(value)
       ? value.map(item => isRecord(item) || Array.isArray(item) ? stripTemplateInstanceFields(item) : item)
       : isRecord(value) ? stripTemplateInstanceFields(value) : value
     return result

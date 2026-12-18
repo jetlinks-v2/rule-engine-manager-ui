@@ -180,11 +180,12 @@
         </j-pro-table>
       </section>
       <SceneRecordTimeline
+        :can-query-execution="hasScenePermission('executionView') || hasScenePermission('executionRecover')"
         v-if="recordScene"
         :open="recordDrawerOpen"
         :scene="recordScene"
         :state="recordState"
-        :range="recordLogs.range"
+        :range="recordLogs.range.value"
         @update:open="updateRecordDrawerOpen"
         @toggle-record="recordLogs.toggleRecord"
         @load-more="recordLogs.loadMore"
@@ -221,6 +222,7 @@ import { formatDeviceScopeText, formatDeviceScopeTitle, formatProductScopeText, 
 import { toSceneTemplate } from './sceneCompatibility'
 import { formatSceneSummaryClauses, splitSceneSummaryParts } from './sceneSummary'
 import { resolveInitialEditorMode } from './editor/editorMode'
+import { checkSceneOperations, processActions } from './editor/operations/service'
 
 interface SceneRecordTarget {
   id: string
@@ -365,6 +367,15 @@ async function toggle(scene: any) {
   pendingId.value = scene.id
   try {
     const enabled = stateValue(scene) !== 'started'
+    if (enabled && scene.options?.editorMode === 'quick'
+      && (!scene.branches || sceneTriggerType(scene) === 'metric' || processActions(scene).length)) {
+      const response = await getSceneDetail(scene.id)
+      const detail = response?.result ?? response
+      if (!detail?.trigger || !await checkSceneOperations(detail)) {
+        onlyMessage(t('IotSceneLinkage.operations.check'), 'warning')
+        return
+      }
+    }
     enabled ? await enableScene(scene.id) : await disableScene(scene.id)
     onlyMessage(t(enabled ? 'IotSceneLinkage.message.enabled' : 'IotSceneLinkage.message.disabled', { name: scene.name }), 'success')
     reload()
