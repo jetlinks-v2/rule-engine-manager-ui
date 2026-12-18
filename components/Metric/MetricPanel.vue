@@ -143,8 +143,7 @@ import { metricCardReading, metricResultFacts } from './resultSummary'
 import { useMetricPanel } from './useMetricPanel'
 import { metricApi } from './api'
 import { useMetricReadNotification } from './useMetricReadNotification'
-import { metricHistoryKey, useMetricTrends } from './useMetricTrends'
-import { metricRecordingOutputIds } from './outputStorage'
+import { metricHistoryKey, metricTrendTarget, useMetricTrends } from './useMetricTrends'
 import { tracksStateIntervals } from './stateIntervals'
 import { metricConfigurationIcon } from './extensions/presentationSettings'
 import { metricCalculatorsKey, metricAggregationsKey } from './calculatorContext'
@@ -196,11 +195,7 @@ watch(editorOpen,open=>{if (!open) applyingTemplate.value=undefined})
 const trendTargets = computed(() => error.value ? [] : configurations.value.flatMap(config => {
   const id = config.id, template = id ? rawTemplates.value[id] : undefined
   if (!id || !template || scopeDefinition(config)) return []
-  const outputs = template.outputs.map(output => output.metricId)
-  const recordingOutputs = metricRecordingOutputIds(template.outputs,config.outputStorage || {})
-  const intervalOutputs = outputs.filter(output => tracksStateIntervals(template, output))
-  const target = metricDataTarget(config, props.context)
-  return [{ id, key: metricResultKey(config, '') + JSON.stringify([outputs, recordingOutputs, intervalOutputs, target]), outputs, recordingOutputs, intervalOutputs, ...target }]
+  return [metricTrendTarget(config, template, props.context)]
 }))
 function scopeDefinition(config: MetricConfig) { return props.context.scope==='type' ? ['children','type'].includes(config.scope || '') : config.scope === 'children' && config.ownerType === props.context.ownerType && config.ownerId === props.context.ownerId }
 const secondaryReadings = computed(() => new Map(cardGroups.value.map(card => {

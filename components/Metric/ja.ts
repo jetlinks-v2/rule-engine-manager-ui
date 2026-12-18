@@ -306,6 +306,7 @@ export const metricJapaneseMessages = {
   stateMatrixHint:'各セルは期間内のレコード数を表します。継続時間ではありません。セルを選択すると元のレコードを表示します。',
   stateRecordCount:'{count} 件',
   historyOperationHint_distribution:'時間帯ごとの状態別レコード数',
+  previewMetrics:'指標', previewTotal:'指標合計: {count} 件', previewExpandAll:'さらに表示', previewCollapse:'折りたたむ',
   historyFailed:'履歴を読み込めませんでした。詳細を開いて再試行してください',
   loadingHistory:'履歴を読み込み中',
   latestResultHint:'最新の計算結果です。期間指定は履歴の推移にのみ適用されます',

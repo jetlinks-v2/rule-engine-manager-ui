@@ -10,8 +10,12 @@ import type { MetricApi, MetricConfig, MetricContext, MetricLatest, MetricRefere
 const templateRevisionKey = (config: MetricConfig) => JSON.stringify([config.templateId, config.templateVersion, config.templateRevision || 1])
 
 /** 一个面板管理一个对象；旧请求不得回填切换后的对象。轮询随页面可见性暂停。 */
-export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = metricApi, initialReference?: Ref<MetricReference | undefined>, manage?:(config:MetricConfig)=>boolean) {
+export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = metricApi, initialReference?: Ref<MetricReference | undefined>, manage?:(config:MetricConfig)=>boolean,
+  projectConfigurations?: (configs: MetricConfig[]) => MetricConfig[], refreshMode: 'automatic' | 'manual' = 'automatic') {
+  const manual = refreshMode === 'manual'
+  const resultStream = !manual && !!api.watchResults
   const configurations = ref<MetricConfig[]>([])
+  const availableConfigurations = ref<MetricConfig[]>([])
   const templates = ref<Record<string, MetricTemplate>>({})
   const outputs = ref<Record<string, Record<string, MetricValue>>>({})
   const runtimes = ref<Record<string, MetricRuntime>>({})
@@ -58,7 +62,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
     return sorted.sort((a, b) => (positions.get(a.id!) ?? positions.size) - (positions.get(b.id!) ?? positions.size))
   })
   const cards = computed(() => displayedConfigurations.value.flatMap(config => config.id
-    ? (templates.value[config.id] ? metricVisibleOutputs(templates.value[config.id]) : (api.watchResults && !itemErrors.value[config.id] ? [{ metricId: '' }] : [])).map(output => ({ config, output, reference: { configId: config.id!, outputId: outputId(output) } })) : []))
+    ? (templates.value[config.id] ? metricVisibleOutputs(templates.value[config.id]) : (resultStream && !itemErrors.value[config.id] ? [{ metricId: '' }] : [])).map(output => ({ config, output, reference: { configId: config.id!, outputId: outputId(output) } })) : []))
   const cardGroups = computed(() => {
     const groups = new Map<string, typeof cards.value>()
     for (const card of cards.value) {
@@ -191,20 +195,26 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
     void task.finally(() => { if (inFlight === task) inFlight = undefined })
     return task
   }
-  async function refreshQueued(){if(inFlight)await inFlight;return refresh()}
+  async function refreshQueued() {
+    const epoch = ownerEpoch
+    if (inFlight) await inFlight
+    if (active && ownerEpoch === epoch) await refresh()
+  }
   async function readSnapshot(readValues: boolean) {
     const token = ++generation
     const owner = copy(context.value)
     // 成功的空列表也是快照，后台轮询不能在关联卡片前重新插入首屏骨架。
     loading.value = !hasSnapshot
     try {
-      const configs = await api.byOwner(owner.ownerType, owner.ownerId)
+      const available = await api.byOwner(owner.ownerType, owner.ownerId)
       if (token !== generation) return
+      const configs = projectConfigurations?.(available) ?? available
+      availableConfigurations.value = available
       const metadata: Record<string, MetricTemplate> = {}
       const errors: Record<string, string> = {}
       const cache = new Map(configurations.value.flatMap(config => config.id && templates.value[config.id]
         ? [[templateRevisionKey(config), templates.value[config.id]] as const] : []))
-      if (api.watchResults) {
+      if (resultStream) {
         templates.value = Object.fromEntries(configs.flatMap(config => config.id && cache.has(templateRevisionKey(config)) ? [[config.id, cache.get(templateRevisionKey(config))!]] : []))
         configurations.value = configs; loading.value = false; itemErrors.value = {}
       }
@@ -221,7 +231,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
             const template = await request
             if (token !== generation) return
             metadata[config.id] = template
-            if (api.watchResults) templates.value = { ...templates.value, [config.id]: template }
+            if (resultStream) templates.value = { ...templates.value, [config.id]: template }
           } catch (cause) { if (token === generation) { errors[config.id] = errorText(cause); itemErrors.value = { ...errors } } }
         }
       }))
@@ -229,7 +239,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
       const targets = new Map(configs.flatMap(config => config.id ? [[config.id, metricDataTarget(config, owner)] as const] : []))
       const ids = [...targets.keys()]
       // 持续流更新当前值；低频同步只刷新配置，不重复读取最新值或重建有效订阅。
-      const latest = !api.watchResults && (readValues || !api.watchLatest || !subscriptions.size || Object.keys(latestErrors.value).length || inaccessibleIds.value.length)
+      const latest = !resultStream && (readValues || !api.watchLatest || !subscriptions.size || Object.keys(latestErrors.value).length || inaccessibleIds.value.length)
         ? await loadMetricLatest(api, ids, outputs.value, inaccessibleIds.value, () => token === generation, runtimes.value, targets)
         : { outputs: Object.fromEntries(ids.map(id => [id, outputs.value[id] || {}])),
           runtimes: Object.fromEntries(ids.filter(id => runtimes.value[id]).map(id => [id, runtimes.value[id]])),
@@ -299,7 +309,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
     retryingCards.value[id] = token
     const current = () => active && epoch === ownerEpoch && retryingCards.value[id] === token
       && !!latestErrors.value[id] && !inaccessibleIds.value.includes(id) && !error.value
-      && configurations.value.some(item => item.id === id && item.revision === config.revision && item.state === config.state)
+      && configurations.value.some(item => item.id === id && item.revision === config.revision && item.state === config.state && item.dataVersion === config.dataVersion && item.enabledAt === config.enabledAt)
     try {
       const latest = await loadMetricLatest(api, [id], outputs.value, inaccessibleIds.value, current, runtimes.value, new Map([[id, target]]))
       // 先等在途列表快照落地；如果已自动恢复，不再用重试结果覆盖它。
@@ -328,7 +338,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
   function stop() { scheduleGeneration++; if (timer) clearTimeout(timer); timer = undefined }
   function stopSubscriptions() { subscriptions.forEach(stop => stop()); subscriptions.clear() }
   function synchronizeSubscriptions() {
-    if (api.watchResults) return
+    if (manual || resultStream) return
     if (!api.watchLatest || !active || document.hidden || error.value) { stopSubscriptions(); return }
     const byId = new Map<string, ReturnType<typeof metricDataTarget>>()
     for (const config of configurations.value) {
@@ -377,9 +387,9 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
   async function poll() {
     stop()
     const scheduleToken = scheduleGeneration
-    if (!active || document.hidden) return
-    await refresh(false)
-    if (!api.watchResults && scheduleToken === scheduleGeneration && active && !document.hidden) timer = setTimeout(poll, 15000)
+    if (!active || !manual && document.hidden) return
+    await refresh(manual)
+    if (!manual && !resultStream && scheduleToken === scheduleGeneration && active && !document.hidden) timer = setTimeout(poll, 15000)
   }
   function receiveResult(id: string, frame: MetricResultFrame) {
     const config = configurations.value.find(item => item.id === id)
@@ -420,6 +430,7 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
     inFlight = undefined
     hasSnapshot = false
     configurations.value = []
+    availableConfigurations.value = []
     templates.value = {}
     outputs.value = {}
     runtimes.value = {}
@@ -434,13 +445,13 @@ export function useMetricPanel(context: Ref<MetricContext>, api: MetricApi = met
     void poll()
   }, { flush: 'sync' })
   watch(() => context.value.editable, editable => { if (!editable && editorOpen.value) closeDrawer() }, { flush: 'sync' })
-  onMounted(() => { document.addEventListener('visibilitychange', visibility); void poll() })
-  onActivated(() => { if (!active) { active = true; void poll() } })
-  onDeactivated(() => { active = false; generation++; invalidateWrites(); resetPresentationOrder(); stop(); stopSubscriptions() })
+  onMounted(() => { if (!manual) document.addEventListener('visibilitychange', visibility); void poll() })
+  onActivated(() => { if (!active) { active = true; if (!manual || !hasSnapshot) void poll() } })
+  onDeactivated(() => { active = false; if (manual) inFlight = undefined; generation++; invalidateWrites(); resetPresentationOrder(); stop(); stopSubscriptions() })
   onScopeDispose(() => { active = false; generation++; invalidateWrites(); stop(); stopSubscriptions(); document.removeEventListener('visibilitychange', visibility) })
   async function rename(config: MetricConfig, name: string) {
     await writeConfig(config, id => api.getConfig(id).then(saved => api.saveConfig({ ...saved, name })))
   }
-  return { configurations, templates, outputs, runtimes, selectedLatest, itemErrors, inaccessibleIds, latestErrors, actionError, loading, error, busyId, busyAction, retryingCards, selectedId, selectedOutputId,
+  return { configurations, availableConfigurations, templates, outputs, runtimes, selectedLatest, itemErrors, inaccessibleIds, latestErrors, actionError, loading, error, busyId, busyAction, retryingCards, selectedId, selectedOutputId,
     selected, selectedOutput, reference, cards, cardGroups, select, closeDetail, editorOpen, editing, openEditor, closeDrawer, dismissDrawer, takeFocusReference, saved, refresh, refreshQueued, retryCard, resetPresentationOrder, setEnabled, rename, remove, canManage, canFeature, canOrder, orderGroup, setFeatured, reorder, refreshInterval, receiveResult }
 }
