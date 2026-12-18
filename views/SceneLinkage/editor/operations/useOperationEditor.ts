@@ -1,7 +1,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { cloneDeep, isEqual } from 'lodash-es'
 import { matchesOperation, operationFields, type Option } from './catalog'
-import { targetOptions, type TriggerObject } from './service'
+import { targetReader, type TriggerObject } from './service'
 import { type Argument, type Operation, type OperationTarget, type Reading } from './sequence'
 
 export function useOperationEditor(props: { initial?: Operation; target?: TriggerObject; reading?: Reading }) {
@@ -19,7 +19,7 @@ export function useOperationEditor(props: { initial?: Operation; target?: Trigge
     onCleanup(() => request.abort())
     loading.value = true
     try {
-      const items = await targetOptions(selected, current, request.signal)
+      const items = await targetReader(current, request.signal).actions(selected)
       if (!request.signal.aborted) options.value = items
     } catch {
       if (!request.signal.aborted) unavailable.value = true

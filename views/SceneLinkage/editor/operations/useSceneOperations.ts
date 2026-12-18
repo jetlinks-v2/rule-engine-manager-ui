@@ -2,7 +2,7 @@ import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import type { SceneProviderInfo } from '../../../../api/scene-linkage'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import { PROCESS_EXECUTOR, type SceneLinkageForm } from '../../utils'
-import { loadCatalogs, matchesGroup, reliabilityIssue, targetSetKey, triggerObject, triggerReading, type TriggerEventMetadata } from './service'
+import { loadCatalogs, matchesGroup, reliabilityIssue, targetReader, targetSetKey, triggerObject, triggerReading, type TriggerEventMetadata } from './service'
 import { readSequence, sequenceAction, type Operation, type Reading } from './sequence'
 
 export function useSceneOperations(form: SceneLinkageForm, properties: Ref<ObjectPropertyMetadata[]>,
@@ -32,7 +32,7 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
     onCleanup(() => controller.abort())
     checking.value = true
     try {
-      const catalogs = await loadCatalogs(steps.value, controller.signal, target.value)
+      const catalogs = await loadCatalogs(steps.value, targetReader(target.value, controller.signal))
       if (!controller.signal.aborted) preview.value = catalogs
     } catch {
       // 读取失败保留原有可靠选择，禁止静默降级。
@@ -72,14 +72,14 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
     next.splice(index + by, 0, ...next.splice(index, 1))
     update(next)
   }
-  async function validate() {
+  async function validate(read = targetReader(target.value)) {
     if (!current.value) return true
     if (!supported.value || form.actions.length !== 1 || !steps.value) return false
     if (reliable.value && !hostReliable.value) return false
     const group = steps.value
     try {
       const origin = target.value
-      const catalogs = await loadCatalogs(group, undefined, origin)
+      const catalogs = await loadCatalogs(group, read)
       if (origin !== target.value || group !== steps.value || !supported.value || (reliable.value && !hostReliable.value)) return false
       preview.value = catalogs
       return matchesGroup(group, catalogs, reading.value, reliable.value)

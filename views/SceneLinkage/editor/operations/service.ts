@@ -1,7 +1,10 @@
+import { selectionTargetType } from '@jetlinks-web-core/components/RelationSelector/path'
+import { sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import { isEqual } from 'lodash-es'
 import { comparable, triggerField, type Operand } from './conditions'
+import type { ObjectProviderModel } from '@jetlinks-web-core/object-capability/types'
 import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
-import { matchesOperation, operationOptions, scalarType, type Option } from './catalog'
+import { matchesOperation, operationOptions, type Option } from './catalog'
 import { getProduct, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo } from '../../../../api/scene-linkage'
 import { getSceneCompatibility } from '../../sceneCompatibility'
 import { PROCESS_EXECUTOR, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
@@ -39,14 +42,14 @@ export function triggerReading(form: SceneLinkageForm, properties: ObjectPropert
     && hasTriggerTerm(form.eventTermType, form.eventTermValue) ? events.find(item => item.id === form.eventId) : undefined
   const source = event ? eventOutputs(event).find(field => field.id === form.eventOutputId)
     : form.triggerKind === 'property' ? properties.find(field => field.id === form.propertyId) : undefined
-  const type = scalarType(source?.valueType)
+  const type = sourceScalarType(source?.valueType)
   if (source?.name && type) return { id: source.id, name: source.name, type, unit: source.valueType.unit, ...(event ? { eventId: event.id } : {}) }
 }
 
 export function metricSelection(config: Partial<Pick<MetricConfig, 'scope' | 'targetType' | 'targetId' | 'ownerType' | 'ownerId' | 'id' | 'name'>> & { state: string }, output: {
   publish?: boolean; valueType?: string; unit?: string; metricId: string; label?: string
 }): SceneLinkageForm['metric'] {
-  const type = output.valueType && scalarType({ type: output.valueType })
+  const type = output.valueType && sourceScalarType({ type: output.valueType })
   if (config.id && config.state === 'enabled' && output.publish === true && type && output.metricId) {
     const { scope, targetType, targetId, ownerType, ownerId } = config
     return { configId: config.id, outputId: output.metricId, name: config.name || config.id,
@@ -99,8 +102,9 @@ export async function checkSceneOperations(scene: SavedRule) {
       || form.comparisons.some(({ left, right }) => left.object?.objectId === SUBJECT
         || ('object' in right && right.object?.objectId === SUBJECT))
     const subject = dynamic ? triggerObject(form, normalizeResult<SceneProviderInfo>(await querySceneSupportedTriggers()).data) : undefined
-    if (!await checkConditions(form, reading, subject)) return false
-    return matchesGroup(steps, await loadCatalogs(steps, undefined, subject), reading, reliable)
+    const read = targetReader(subject)
+    if (!await checkConditions(form, reading, read)) return false
+    return matchesGroup(steps, await loadCatalogs(steps, read), reading, reliable)
   } catch { return false }
 }
 
@@ -140,13 +144,10 @@ export async function resolveTarget(target: OperationTarget, subject?: TriggerOb
   const api = objectCapabilitiesApi({})
   const dynamic = target.id === SUBJECT
   if (dynamic && (target.type !== subject?.type || target.subjectKey !== subject?.subjectKey)) return
-  let type = target.type, id = dynamic ? subject?.id : target.id
+  let id = dynamic ? subject?.id : target.id
+  const type = target.related === undefined ? target.type : selectionTargetType(target.related)
+  if (!type) throw new Error('Invalid relation path')
   if (target.related) {
-    let depth = 0
-    for (let step: OperationTarget['related'] = target.related; step; step = step.next) {
-      if (++depth > 4) throw new Error('Relation path too long')
-      type = step.objectType
-    }
     if (id) {
       const result = await api.resolve({ ...targetSpec(target), objectId: id }, signal, 2)
       if (result.limited || result.objects.length !== 1 || result.objects[0].type !== type || !result.objects[0].id)
@@ -163,15 +164,38 @@ export function operandTarget(field?: Operand): OperationTarget | undefined {
     related: root.related, subjectKey: field?.subjectKey } : undefined
 }
 
-export async function propertyOptions(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal): Promise<Operand[]> {
-  const selected = await resolveTarget(target, subject, signal)
-  if (!selected) return []
-  const models = await objectCapabilitiesApi({}).models(selected.type, selected.id, signal)
+/** 只在一次校验内共享请求。条件和动作保留各自的成员约束。 */
+export function targetReader(subject?: TriggerObject, signal?: AbortSignal) {
+  const read = async (target: OperationTarget) => {
+    const selected = await resolveTarget(target, subject, signal)
+    return selected ? objectCapabilitiesApi({}).models(selected.type, selected.id, signal) : []
+  }
+  const requests = new Map<string, ReturnType<typeof read>>()
+  const models = (target: OperationTarget) => {
+    const key = JSON.stringify([targetSpec(target), target.subjectKey])
+    const existing = requests.get(key)
+    if (existing) return existing
+    const pending = read(target)
+    requests.set(key, pending)
+    return pending
+  }
+  return {
+    async actions(target: OperationTarget) {
+      if (target.id === SUBJECT && target.subjectTypeKey !== subject?.subjectTypeKey) return []
+      return operationOptions(await models(target))
+    },
+    async properties(target: OperationTarget) {
+      return propertyOptions(target, await models(target))
+    },
+  }
+}
+
+function propertyOptions(target: OperationTarget, models: ObjectProviderModel[]): Operand[] {
   return models.flatMap(model => model.status === 'unavailable' ? [] : (model.metadata.properties || []).flatMap(property => {
     const access = property.expands?.dataAccess
     if (property.expands?.objectSampleAccess !== true && (!access || typeof access !== 'object'
       || Array.isArray(access) || !Object.keys(access).length)) return []
-    const valueType = scalarType(property.valueType)
+    const valueType = sourceScalarType(property.valueType)
     if (!valueType || !model.providerId || !property.id) return []
     return [{ object: targetSpec(target), memberProvider: model.providerId, property: property.id, valueType,
       label: property.name || property.id, unit: property.valueType.unit, rootName: target.name,
@@ -179,8 +203,7 @@ export async function propertyOptions(target: OperationTarget, subject?: Trigger
   }))
 }
 
-export async function checkConditions(form: SceneLinkageForm, reading?: Reading, subject?: TriggerObject) {
-  const fields = new Map<string, Operand[]>()
+export async function checkConditions(form: SceneLinkageForm, reading?: Reading, read = targetReader()) {
   try {
     for (const { left, right, operator } of form.comparisons) {
       if (!comparable(left, right, operator)) return false
@@ -192,9 +215,8 @@ export async function checkConditions(form: SceneLinkageForm, reading?: Reading,
         }
         const target = operandTarget(field)
         if (!target) return false
-        const key = JSON.stringify([field.object, field.subjectKey])
-        if (!fields.has(key)) fields.set(key, await propertyOptions(target, subject))
-        if (!fields.get(key)?.some(item => item.memberProvider === field.memberProvider
+        const fields = await read.properties(target)
+        if (!fields.some(item => item.memberProvider === field.memberProvider
           && item.property === field.property && item.valueType === field.valueType && item.unit === field.unit)) return false
       }
     }
@@ -202,20 +224,15 @@ export async function checkConditions(form: SceneLinkageForm, reading?: Reading,
   } catch { return false }
 }
 
-export async function targetOptions(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal) {
-  const selected = await resolveTarget(target, subject, signal)
-  return selected && (target.id !== SUBJECT || target.subjectTypeKey === subject?.subjectTypeKey) ? operationOptions(await objectCapabilitiesApi({}).models(selected.type, selected.id, signal)) : []
-}
-
 /** 操作排序和参数不影响目标的能力目录。 */
 export function targetSetKey(steps: Operation[]) {
   return JSON.stringify([...new Set(steps.map(targetKey))].sort())
 }
 
-export async function loadCatalogs(steps: Operation[], signal?: AbortSignal, subject?: TriggerObject) {
+export async function loadCatalogs(steps: Operation[], read = targetReader()) {
   const targets = new Map(steps.map(step => [targetKey(step), step.target]))
   return new Map(await Promise.all([...targets].map(async ([key, target]) =>
-    [key, await targetOptions(target, subject, signal)] as const)))
+    [key, await read.actions(target)] as const)))
 }
 
 export function reliabilityIssue(steps: Operation[], catalogs: Map<string, Option[]>, reading?: Reading) {

@@ -331,7 +331,7 @@ import { sceneTriggerOptions } from './triggerPickerOptions'
 import { hasUnsupportedLegacyAction, hasUnsupportedLegacyAlarmAction } from '../sceneRule'
 import ActionPickerModal from './components/ActionPickerModal.vue'
 import OperationList from './operations/OperationList.vue'
-import { checkConditions, eventOutputs } from './operations/service'
+import { checkConditions, eventOutputs, targetReader } from './operations/service'
 import ComparisonEditor from './operations/ComparisonEditor.vue'
 import { comparisonText, type Comparison } from './operations/conditions'
 import OperationEditor from './operations/OperationEditor.vue'
@@ -939,8 +939,10 @@ async function validate() {
     if (!latest || form.metric !== selected || form.triggerKind !== 'metric') return invalid('trigger', 'IotSceneLinkage.metric.unavailable')
     form.metric = latest
   }
-  if (!await checkConditions(form, operations.reading.value, operations.target.value)) return invalid('condition', 'IotSceneLinkage.compare.invalid')
-  if (!await operations.validate()) return invalid('action', 'IotSceneLinkage.operations.check')
+  const origin = operations.target.value
+  const read = targetReader(origin)
+  if (!await checkConditions(form, operations.reading.value, read)) return invalid('condition', 'IotSceneLinkage.compare.invalid')
+  if (origin !== operations.target.value || !await operations.validate(read)) return invalid('action', 'IotSceneLinkage.operations.check')
   if (form.actions.some(action => action.type === 'collector' && !isValidCollectorAction(action.config))) return invalid('action', 'Collector.actions.index-6100078-13')
   if (form.actions.some(hasIncompleteDeviceAction)) return invalid('action', 'IotSceneLinkage.message.deviceActionRequired')
   if (form.actions.some(hasMissingWritePropertyValue)) return invalid('action', 'IotSceneLinkage.message.deviceActionValueRequired')

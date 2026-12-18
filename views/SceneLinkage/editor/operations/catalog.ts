@@ -1,6 +1,7 @@
-import type { ObjectFunctionMetadata, ObjectPropertyMetadata, ObjectValueType } from '@jetlinks-web-core/components'
+import { sourceEnumCode, sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
+import type { ObjectFunctionMetadata, ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { ObjectProviderModel } from '@jetlinks-web-core/object-capability/types'
-import { AUTOMATABLE, scalar, validFieldKey, type Operation, type Reading, type ScalarType } from './sequence'
+import { AUTOMATABLE, scalar, validFieldKey, type Operation, type Reading } from './sequence'
 
 export interface Option {
   provider: string
@@ -12,15 +13,12 @@ export interface Option {
   fields: { key: string; choices: ObjectPropertyMetadata[]; nested: boolean }[]
 }
 
-export function scalarType(value?: ObjectValueType): ScalarType | undefined {
-  if (!value) return
-  if (['byte', 'short', 'int', 'long', 'float', 'double', 'number'].includes(value.type)) return 'number'
-  if (value.type === 'boolean') return 'boolean'
-  if (['string', 'text'].includes(value.type)) return 'string'
-  if (value.type === 'enum' && value.elements?.length) {
-    const type = typeof value.elements[0].value
-    if (['string', 'boolean', 'number'].includes(type) && value.elements.every(element => typeof element.value === type)) return type as ScalarType
-  }
+// 选择、回显和参数校验使用同一组类型化的编码，不改写原始模型。
+function inputField(field: ObjectPropertyMetadata): ObjectPropertyMetadata {
+  const spec = field.valueType
+  if (spec.type !== 'enum' || !spec.elements) return field
+  const elements = spec.elements.map(item => ({ ...item, value: sourceEnumCode(spec, item.value) }))
+  return { ...field, valueType: { ...spec, elements } }
 }
 
 function protocolFor(member: ObjectFunctionMetadata, members: ObjectFunctionMetadata[]) {
@@ -59,7 +57,7 @@ function option(provider: string, member: ObjectFunctionMetadata, members: Objec
     // 一个复合输入一次选一个可写成员。需要同时填写多个必填子项的操作不投影到快捷编辑器。
     const required = candidates.filter(child => child.expands?.required === true)
     const choices = (required.length ? required : candidates).filter(child =>
-      validFieldKey(child.id) && child.name && !child.expands?.reference && scalarType(child.valueType))
+      validFieldKey(child.id) && child.name && !child.expands?.reference && sourceScalarType(child.valueType)).map(inputField)
     if (required.length > 1 || !choices.length || !validFieldKey(field.id) || fields.some(item => item.key === field.id)) return []
     fields.push({ key: field.id, choices, nested })
   }
@@ -85,7 +83,7 @@ export function operationFields(option: Option, operation: Operation) {
 }
 
 export function acceptsReading(field: ObjectPropertyMetadata, reading?: Reading) {
-  if (!reading || field.valueType.type === 'enum' || scalarType(field.valueType) !== reading.type) return false
+  if (!reading || field.valueType.type === 'enum' || sourceScalarType(field.valueType) !== reading.type) return false
   return (reading.unit || '') === (field.valueType.unit || '')
 }
 
@@ -99,9 +97,9 @@ export function matchesOperation(operation: Operation, options: Option[], readin
     if (arg.reading) return !!reading && arg.reading.configId === reading.configId && arg.reading.eventId === reading.eventId && arg.reading.id === reading.id && arg.reading.type === reading.type
       && (arg.reading.unit || '') === (reading.unit || '') && acceptsReading(field, reading)
     const value = arg.value, spec = field.valueType
-    if (!scalar(value) || typeof value !== scalarType(spec) || value === '') return false
+    if (!scalar(value) || typeof value !== sourceScalarType(spec) || value === '') return false
     if (spec.type === 'enum') return spec.elements?.some(item => item.value === value)
-    if (typeof value === 'number') return (!['byte', 'short', 'int', 'long'].includes(spec.type) || Number.isSafeInteger(value))
+    if (typeof value === 'number') return (!['byte', 'short', 'int', 'long', 'integer', 'bigint'].includes(spec.type) || Number.isSafeInteger(value))
       && (spec.min == null || value >= Number(spec.min)) && (spec.max == null || value <= Number(spec.max))
     return true
   })

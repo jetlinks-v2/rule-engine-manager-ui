@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ObjectTargetPicker from './ObjectTargetPicker.vue'
-import { operandTarget, propertyOptions, type TriggerObject } from './service'
+import { operandTarget, targetReader, type TriggerObject } from './service'
 import { triggerField, type Operand } from './conditions'
 import type { OperationTarget, Reading } from './sequence'
 
@@ -27,7 +27,7 @@ watch([target, mode, retry], async ([root, kind], _, onCleanup) => {
   onCleanup(() => controller.abort())
   loading.value = true
   try {
-    const fields = await propertyOptions(root, props.subject, controller.signal)
+    const fields = await targetReader(props.subject, controller.signal).properties(root)
     if (controller.signal.aborted) return
     options.value = fields
     const index = fields.findIndex(item => item.memberProvider === props.initial?.memberProvider && item.property === props.initial?.property)

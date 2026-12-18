@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { ObjectReferenceSelect, RelationSelector, type ObjectReference, type RelationSelectorOrigin, type VariableObjectSpec } from '@jetlinks-web-core/components'
 import { useI18n } from 'vue-i18n'
+import { OBJECT_SELECTION_MAX_STEPS } from '@jetlinks-web-core/components/RelationSelector/path'
 import { isEqual } from 'lodash-es'
 import { loadTargetTypes, type TriggerObject } from './service'
 import { SUBJECT, targetSpec, type OperationTarget } from './sequence'
@@ -20,7 +21,7 @@ const origins = computed(() => {
     if (root) items.push({ key: root.id === SUBJECT ? 'trigger' : 'fixed', label: root.name || root.id,
       root: { objectType: root.type, objectId: root.id } })
   }
-  return { origins: items }
+  return { origins: items, maxSteps: OBJECT_SELECTION_MAX_STEPS }
 })
 const types = shallowRef<Awaited<ReturnType<typeof loadTargetTypes>>>([])
 const type = ref(target.value?.type)

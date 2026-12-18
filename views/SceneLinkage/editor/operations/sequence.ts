@@ -1,3 +1,5 @@
+import { selectionTargetType } from '@jetlinks-web-core/components/RelationSelector/path'
+import type { SourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import { isEqual } from 'lodash-es'
 import type { ObjectReference, ObjectSpec, RelationSpec } from '@jetlinks-web-core/components'
 export const PROCESS_EXECUTOR = 'thing-process'
@@ -5,7 +7,7 @@ export const PROCESS_EXECUTOR = 'thing-process'
 export const AUTOMATABLE = 'scene:automatable'
 type Scalar = number | boolean | string
 export const readingPath = (reading: Reading) => reading.configId ? ['value'] : [reading.eventId ? 'data' : 'properties', reading.id]
-export type ScalarType = 'number' | 'string' | 'boolean'
+export type ScalarType = SourceScalarType
 export interface Reading { eventId?: string; configId?: string; id: string; name: string; type: ScalarType; unit?: string }
 export interface Argument {
   path: string[]
@@ -125,12 +127,7 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
       if (id.path[0] !== 'sourceId') target.subjectKey = id.path[0]
     }
     if (record(spec)) {
-      let depth = 0
-      for (let step = spec.related; step !== undefined;) {
-        if (++depth > 4 || !record(step) || !nonBlank(step.relation) || !nonBlank(step.objectType)) return
-        if (step.options !== undefined && (!record(step.options) || typeof step.options.reverse !== 'boolean')) return
-        step = step.next
-      }
+      if (!selectionTargetType(spec.related)) return
       target.related = spec.related as RelationSpec
     }
     // 数据库可以重排 JSON 对象的键。按保存时的参数顺序取值，避免把字段名套到另一项的值上。

@@ -12,7 +12,7 @@ import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecord
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, triggerReading } from '../views/SceneLinkage/editor/operations/service'
 import { comparable, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
-import { checkConditions, checkSceneOperations, loadCatalogs, targetOptions, triggerObject, propertyOptions } from '../views/SceneLinkage/editor/operations/service'
+import { checkConditions, checkSceneOperations, loadCatalogs, targetReader, triggerObject } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
 
@@ -449,17 +449,17 @@ test('preview resolves once per directed path, rejects incomplete targets and re
   })
   t.after(() => setSceneTestRequestHandler())
   const subject = { type: 'device', id: 'one' }
-  const catalog = await loadCatalogs([{ ...second, target }, { ...second, target }], undefined, subject)
+  const catalog = await loadCatalogs([{ ...second, target }, { ...second, target }], targetReader(subject))
   assert.equal(hits, 1)
   assert.equal([...catalog.values()][0][0].capability, 'adjust')
   assert.equal(target.id, '$subject')
   result.limited = true
-  await assert.rejects(targetOptions(target, subject))
+  await assert.rejects(targetReader(subject).actions(target))
   result = { objects: [], limited: false }
-  await assert.rejects(targetOptions(target, subject))
+  await assert.rejects(targetReader(subject).actions(target))
   result.objects.push({ type: 'pump', id: 'one' }, { type: 'pump', id: 'two' })
-  await assert.rejects(targetOptions(target, subject))
-  assert.deepEqual(await targetOptions(target, { type: 'space', id: 'one' }), [])
+  await assert.rejects(targetReader(subject).actions(target))
+  assert.deepEqual(await targetReader({ type: 'space', id: 'one' }).actions(target), [])
 })
 
 const relatedValue: Operand = {
@@ -533,11 +533,11 @@ test('recheck compares only declared current properties on the unique authorized
   t.after(() => setSceneTestRequestHandler())
   const subject = triggerObject(form, [{ provider: 'device', subject: { type: 'device', idKey: 'sourceId' } }])
   assert.equal(await checkConditions(form, reading), false)
-  assert.equal(await checkConditions(form, reading, subject), true)
+  assert.equal(await checkConditions(form, reading, targetReader(subject)), true)
   assert.equal(hits, 1)
   unit = 'bar'
-  assert.equal(await checkConditions(form, reading, subject), false)
-  assert.equal(await checkConditions(form, { ...reading, id: 'other' }, subject), false)
+  assert.equal(await checkConditions(form, reading, targetReader(subject)), false)
+  assert.equal(await checkConditions(form, { ...reading, id: 'other' }, targetReader(subject)), false)
 })
 
 test('source declarations bind the same identity for comparisons and process actions', () => {
@@ -566,6 +566,72 @@ test('object metadata offers only current scalar properties of available provide
     ] }
   })
   t.after(() => setSceneTestRequestHandler())
-  const fields = await propertyOptions({ type: 'pump', id: '$subject' }, { type: 'pump' })
+  const fields = await targetReader({ type: 'pump' }).properties({ type: 'pump', id: '$subject' })
   assert.deepEqual(fields.map(item => [item.memberProvider, item.property]), [['live', 'value']])
+})
+
+test('trigger, comparison and action share declared scalar encodings without editing the source catalog', async t => {
+  const fields = [
+    { id: 'level', name: '等级', valueType: { type: 'enum', valueType: { type: 'int' }, elements: [{ value: '0' }] } },
+    { id: 'enabled', name: '启用', valueType: { type: 'enum', valueType: { type: 'boolean' }, elements: [{ value: 'false' }] } },
+    { id: 'code', name: '编码', valueType: { type: 'enum', valueType: { type: 'string' }, elements: [{ value: '001' }] } },
+    { id: 'total', name: '合计', valueType: { type: 'decimal' } },
+    { id: 'count', name: '数量', valueType: { type: 'integer' } },
+  ]
+  const model = { providerId: 'pump', identity: false, name: '泵', metadata: {
+    properties: fields.map(field => ({ ...field, expands: { objectSampleAccess: true } })),
+    functions: [{ id: 'adjust', name: '设置', inputs: fields, expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }],
+  } }
+  const form = toForm(request())
+  form.propertyId = 'level'
+  assert.equal(triggerReading(form, fields, [])?.type, 'number')
+  setSceneTestRequestHandler(async () => ({ status: 200, result: [model] }))
+  t.after(() => setSceneTestRequestHandler())
+  const options = await targetReader().properties(second.target)
+  assert.deepEqual(options.map(item => item.valueType), ['number', 'boolean', 'string', 'number', 'number'])
+  const actions = operationOptions([model])
+  const values = [0, false, '001', 1.5, 2]
+  const args = fields.map(({ id, name }, index) => ({ path: [id], name, value: values[index] }))
+  assert.equal(matchesOperation({ ...second, args }, actions), true)
+  assert.equal(fields[0].valueType.elements?.[0].value, '0')
+  args[4].value = 2.5
+  assert.equal(matchesOperation({ ...second, args }, actions), false)
+})
+
+test('comparison and action share a single authorized path lookup only for this validation', async t => {
+  let resolves = 0, models = 0
+  setSceneTestRequestHandler(async (_, url) => {
+    if (url === '/relation/objects/_resolve') {
+      resolves++
+      return { status: 200, result: { objects: [{ type: 'pump', id: '2' }], limited: false } }
+    }
+    assert.equal(url, '/relation/objects/pump/2/providers')
+    models++
+    return { status: 200, result: [{ providerId: 'pump', metadata: {
+      properties: [{ id: 'setpoint', name: '设定温度', valueType: { type: 'double', unit: 'celsius' }, expands: { objectSampleAccess: true } }],
+      functions: [{ id: 'adjust', name: '设置', expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }],
+    } }] }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  const form = toForm(request())
+  form.comparisons = [{ left: relatedValue, operator: 'gt', right: { value: 1 } }]
+  const step = { ...second, target: { type: 'device', id: '$subject', related: relatedValue.object!.related } }
+  for (const round of [1, 2]) {
+    const read = targetReader({ type: 'device', id: 'one' })
+    assert.equal(await checkConditions(form, undefined, read), true)
+    const actions = await loadCatalogs([step], read)
+    assert.equal([...actions.values()][0][0].capability, 'adjust')
+    assert.deepEqual([resolves, models], [round, round])
+  }
+})
+
+test('overlong relation paths cannot be reopened, previewed or used to check a comparison', async () => {
+  const hop = { objectType: 'pump', relation: 'feeds' }
+  const related = { ...hop, next: { ...hop, next: { ...hop, next: { ...hop, next: hop } } } }
+  const target = { type: 'device', id: '$subject', related }
+  const group = sequenceAction([{ ...second, target }])
+  assert.equal(readSequence(group.config, group.options), undefined)
+  const read = targetReader({ type: 'device' })
+  await assert.rejects(read.actions(target), /Invalid relation path/)
+  await assert.rejects(read.properties(target), /Invalid relation path/)
 })
