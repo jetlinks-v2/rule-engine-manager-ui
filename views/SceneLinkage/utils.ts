@@ -1,5 +1,5 @@
-import { PROCESS_EXECUTOR } from './editor/operations/sequence'
-import { encodeConditions, decodeConditions, type Comparison } from './editor/operations/conditions'
+import { PROCESS_EXECUTOR, type Reading } from './editor/operations/sequence'
+import { encodeConditions, decodeBranch, triggerComparison, type Comparison } from './editor/operations/conditions'
 import { randomNumber } from '@jetlinks-web/utils'
 import type { TriggerCollector } from '../Scene/typings'
 import type { SceneEditorMode } from './editor/editorMode'
@@ -147,6 +147,7 @@ export interface SceneLinkageForm {
   groupIds: string[]
   deviceIds: string[]
   propertyId?: string
+  triggerReading?: Reading
   propertyName?: string
   eventId?: string
   eventName?: string
@@ -453,9 +454,12 @@ export const toForm = (detail: any): SceneLinkageForm => {
   const manualTimeRangeGates = rawSourceActions.filter(isManualTimeRangeGate)
   const sourceActions = rawSourceActions.filter((action: any) => !isManualTimeRangeGate(action))
   // 新规则将属性触发条件写入首个分支；根 terms 只用于兼容此前保存的场景。
-  const propertyTriggerTerm = findPropertyTriggerTerm((scene.branches || []).flatMap((branch: any) => branch.when || []))
+  const decoded = decodeBranch(scene.branches?.[0] || {})
+  const property = device.operation?.operator === 'reportProperty' ? decoded?.reading : undefined
+  const event = device.operation?.operator === 'reportEvent' ? decoded?.reading : undefined
+  const propertyTriggerTerm = (property && decoded?.term) || findPropertyTriggerTerm((scene.branches || []).flatMap((branch: any) => branch.when || []))
     || findPropertyTriggerTerm(scene.terms || [])
-  const eventTriggerTerm = findEventTriggerTerm((scene.branches || []).flatMap((branch: any) => branch.when || []))
+  const eventTriggerTerm = (event && decoded?.term) || findEventTriggerTerm((scene.branches || []).flatMap((branch: any) => branch.when || []))
     || findEventTriggerTerm(scene.terms || [])
   const deviceStateTriggerTerm = findDeviceStateTriggerTerm((scene.branches || []).flatMap((branch: any) => branch.when || []))
   const aiEventTerms = (scene.branches || []).flatMap((branch: any) => branch.when || [])
@@ -524,7 +528,8 @@ export const toForm = (detail: any): SceneLinkageForm => {
     editorMode: scene.options?.editorMode === 'detail' ? 'detail' : 'quick',
     branchId: scene.branches?.[0]?.branchId,
     legacyActions: rawSourceActions.some((action: any) => action.executor !== PROCESS_EXECUTOR),
-    comparisons: decodeConditions(scene.branches?.[0]?.condition, scene.branches?.[0]?.options?.conditionLabels) || [],
+    comparisons: decoded?.rows || [],
+    triggerReading: decoded?.reading,
     name: scene.name,
     description: scene.description,
     summary: scene.options?.summary || '',
@@ -543,11 +548,11 @@ export const toForm = (detail: any): SceneLinkageForm => {
     scopeOptions: { ...device.options, names: selectorValues.map((item: any, index: number) => item.name || device.options?.names?.[index] || String(item.value)) },
     groupIds: ['space', 'device-group'].includes(device.selector) ? selectorValues.map((item: any) => String(item.value)) : [],
     deviceIds: device.selector === 'fixed' ? selectorValues.map((item: any) => String(item.value)) : [],
-    propertyId: propertyTriggerTerm?.column?.split('.')?.[1],
+    propertyId: property?.id || propertyTriggerTerm?.column?.slice('properties.'.length, -'.current'.length),
     propertyName: scene.options?.trigger?.action,
     eventId: device.operation?.eventId,
     eventName: scene.options?.trigger?.action,
-    eventOutputId: eventTriggerTerm?.column?.replace(/^event\.data\./, ''),
+    eventOutputId: event?.id || eventTriggerTerm?.column?.replace(/^event\.data\./, ''),
     eventTermType: eventTriggerTerm?.termType || 'eq',
     eventTermValue: eventTriggerTerm?.termType === 'notnull' ? undefined : eventTriggerTerm?.value,
     deviceState: String(deviceStateTriggerTerm?.value) === '1' ? 'online' : deviceStateTriggerTerm ? 'offline' : 'any',
@@ -642,6 +647,9 @@ const triggerTerm = (column: string, termType = 'eq', value?: string | number | 
   column, termType, value: termType === 'notnull' ? { source: 'manual', value: 1 } : value,
 })
 
+export const fixedTriggerDevice = (form: Pick<SceneLinkageForm, 'allDevices' | 'dynamicScope' | 'deviceIds'>) =>
+  !form.allDevices && !form.dynamicScope && form.deviceIds.length === 1 ? form.deviceIds[0] : undefined
+
 export const buildTrigger = (form: SceneLinkageForm): Record<string, any> => {
   const isDeviceTrigger = triggerProvider(form.triggerKind) === 'device'
   const selectorValues = form.dynamicScope
@@ -654,6 +662,7 @@ export const buildTrigger = (form: SceneLinkageForm): Record<string, any> => {
           type: 'device',
           device: {
             productId: form.productId,
+            ...(!form.allDevices && !form.dynamicScope && { source: 'fixed' }),
             selector: form.allDevices ? 'all' : form.dynamicScope ? form.dynamicScopeType : 'fixed',
             selectorValues,
             options: form.scopeOptions,
@@ -688,7 +697,7 @@ export const buildTrigger = (form: SceneLinkageForm): Record<string, any> => {
           : { type: 'timer', timer: { trigger: 'cron', cron: timerCron(form) } }
 }
 
-export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneConditionColumns = {}) => {
+export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneConditionColumns = {}, reading = form.triggerReading) => {
   const createId = () => randomNumber()
   const ensureActionId = (item: { actionId?: number }) => item.actionId || (item.actionId = createId())
   // 原版编辑器将 branchId/actionId 作为已保存分支和动作的身份标识；首次保存后回写表单，后续编辑不会重建它们。
@@ -916,7 +925,14 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   }))
   // 已有串行动作保留原判断位置。新过程场景的所有条件都在进入动作前求值。
   const legacy = form.legacyActions || conditionActions.length || form.actions.some(action => action.type !== PROCESS_EXECUTOR)
-  const { condition, labels } = encodeConditions(form.comparisons || [])
+  const threshold = !legacy && !multiTriggers && reading
+    ? form.triggerKind === 'property' && triggerTerms.length && reading.id === form.propertyId
+      ? triggerComparison(reading, form.termType, form.termValue)
+      : form.triggerKind === 'event' && eventTriggerTerms.length && reading.id === form.eventOutputId
+        ? triggerComparison(reading, form.eventTermType || 'eq', form.eventTermValue) : undefined
+    : undefined
+  const rows = form.comparisons || []
+  const { condition, labels } = encodeConditions(threshold ? [threshold, ...rows] : rows)
   if (condition && (legacy || form.actions.length > 1)) throw new Error('Object conditions require one process action')
   const manualTimeRangeGate = legacy && form.triggerKind === 'manual' && timeConditionTerms.length
     ? [{
@@ -940,8 +956,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   })]
   // 分支模式会禁用触发 SQL 的 where，属性触发条件必须放在首分支中才能拦截动作。
   const branchWhen = multiTriggers ? timeConditionTerms : [
-    ...triggerTerms,
-    ...eventTriggerTerms,
+    ...(!threshold ? [...triggerTerms, ...eventTriggerTerms] : []),
     ...stateTriggerTerms,
     ...aiEventTriggerTerms,
     ...visualAiAlarmTriggerTerms,
@@ -950,7 +965,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   const branchId = form.branchId || (form.branchId = createId())
   const branches = [{
     when: branchWhen,
-    ...(!legacy && { condition, options: { conditionLabels: labels } }),
+    ...(!legacy && { condition, options: { conditionLabels: labels, triggerFieldId: threshold ? reading?.id : null } }),
     then: [{ parallel: false, actions }],
     branchId,
     branchName: '条件 1',

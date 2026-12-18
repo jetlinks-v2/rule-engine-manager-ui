@@ -24,7 +24,8 @@ export function useSceneOperations(form: SceneLinkageForm, providers: Ref<string
     reading.value = value
     return value
   }
-  watch(source, current => {
+  watch(source, (current, previous) => {
+    if (previous && (previous.id !== current?.id || previous.eventId !== current?.eventId)) form.triggerReading = undefined
     // 保存时可能刚刷新了指标声明，等待中的预览不能打断同一配置的保存校验。
     if (request?.source === current) return
     reading.value = undefined

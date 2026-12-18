@@ -1,4 +1,4 @@
-import { decodeConditions } from './editor/operations/conditions'
+import { decodeBranch } from './editor/operations/conditions'
 import { PROCESS_EXECUTOR, AI_EVENT_RESULT_COLUMNS, isManualTimeRangeGate } from './utils'
 import { cloneDeep } from 'lodash-es'
 import { resolveInitialEditorMode } from './editor/editorMode'
@@ -149,7 +149,10 @@ export function getSceneCompatibility(scene: unknown): SceneCompatibilityResult 
   const branches = asArray(scene.branches)
   if (asArray(scene.actions).length) return unsupported('IotSceneLinkage.message.unsupportedBranch')
   if (branches.length !== 1) return unsupported('IotSceneLinkage.message.unsupportedBranch')
-  if (!decodeConditions(branches[0].condition, branches[0].options?.conditionLabels) || asArray(branches[0].when).some(term => !isSupportedTerm(term))) {
+  const decoded = decodeBranch(branches[0])
+  if (!decoded || (decoded.reading && (!['reportProperty', 'reportEvent'].includes(scene.trigger.device?.operation?.operator)
+    || asArray(branches[0].when).some(term => !isTimeTerm(term))))
+    || asArray(branches[0].when).some(term => !isSupportedTerm(term))) {
     return unsupported('IotSceneLinkage.message.unsupportedCondition')
   }
   return validateActions(branches[0])

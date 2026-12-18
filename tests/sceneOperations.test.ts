@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { effectScope, nextTick, reactive, ref } from 'vue'
-import { buildRequest, defaultForm, toForm } from '../views/SceneLinkage/utils'
+import { buildRequest, defaultForm, fixedTriggerDevice, toForm } from '../views/SceneLinkage/utils'
+import { getValueOptions } from '../views/SceneLinkage/editor/thingModel'
 import { mergeQuickDraft } from '../views/SceneLinkage/editor/editorMode'
 import { actionNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
 import { metricScopeText, quickTriggerSummaryParts } from '../views/SceneLinkage/editor/quickTriggerSummary'
@@ -11,7 +12,7 @@ import { acceptsReading, matchesOperation, operationFields, operationOptions } f
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, readingSource, triggerReading } from '../views/SceneLinkage/editor/operations/service'
-import { parseProductMetadata } from '../views/SceneLinkage/editor/useProductMetadata'
+import { parseProductMetadata, useProductMetadata } from '../views/SceneLinkage/editor/useProductMetadata'
 import { comparable, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
 import { checkConditions, checkSceneOperations, loadCatalogs, targetReader, triggerObject } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
@@ -117,6 +118,63 @@ test('the source owns the binding path, including dotted field names and custom 
   const legacy = request().branches[0].then[0].actions[0]
   delete legacy.options.labels.step1.fields[0].field
   assert.deepEqual(readSequence(legacy.configuration, legacy.options), [first, second])
+})
+
+test('a single fixed trigger uses the same device for the form, field preview and saved subscription', async t => {
+  const form = toForm(request())
+  const calls: string[] = []
+  t.after(() => setSceneTestRequestHandler())
+  setSceneTestRequestHandler(async (_, url) => {
+    calls.push(String(url))
+    return { result: { metadata: { properties: [{ id: calls.length === 1 ? 'local' : 'common' }] } } }
+  })
+  const metadata = useProductMetadata(() => form.productId, undefined, () => fixedTriggerDevice(form))
+  await metadata.load()
+  assert.equal(metadata.metadata.value.properties[0].id, 'local')
+  assert.equal(readingSource(form)?.trigger.device.source, 'fixed')
+  assert.deepEqual(readingSource(form)?.trigger, buildRequest(form).trigger)
+  form.deviceIds.push('2')
+  await metadata.load()
+  assert.equal(metadata.metadata.value.properties[0].id, 'common')
+  form.dynamicScope = true
+  form.deviceIds = ['1']
+  assert.equal(fixedTriggerDevice(form), undefined)
+  assert.deepEqual(calls, ['/device-instance/1/detail', '/device-product/product'])
+})
+
+test('scalar property and event thresholds share the declared path and round-trip independently of comparison rows', () => {
+  for (const kind of ['property', 'event'] as const) {
+    const form = toForm(request())
+    form.triggerKind = kind
+    const id = 'temperature.current'
+    const field = { ...reading, id, path: [kind === 'property' ? 'properties' : 'data', id] }
+    if (kind === 'property') {
+      form.propertyId = id
+      form.termType = 'gte'
+    } else {
+      form.eventId = 'alert'
+      form.eventOutputId = id
+      form.eventTermType = 'notnull'
+    }
+    form.comparisons = [{ left: triggerField(field), operator: 'lt', right: { value: 80 } }]
+    const scene = JSON.parse(JSON.stringify(buildRequest(form, {}, field)))
+    assert.equal(getSceneCompatibility(scene).supported, true)
+    const branch = scene.branches[0]
+    assert.deepEqual(branch.when, [])
+    assert.deepEqual(Object.keys(branch.condition.inputs), ['v0'])
+    assert.deepEqual(branch.condition.inputs.v0.path, field.path)
+    assert.equal(branch.condition.expression.root.operands[0].operator, kind === 'property' ? 'ge' : 'ne')
+    const decoded = toForm(scene)
+    assert.equal(kind === 'property' ? decoded.propertyId : decoded.eventOutputId, id)
+    assert.equal(kind === 'property' ? decoded.termType : decoded.eventTermType, kind === 'property' ? 'gte' : 'notnull')
+    assert.deepEqual(JSON.parse(JSON.stringify(decoded.comparisons)), form.comparisons)
+    assert.deepEqual(JSON.parse(JSON.stringify(buildRequest(decoded))).branches[0].condition, branch.condition)
+    assert.equal(legacyId(form), id)
+  }
+  function legacyId(form: ReturnType<typeof toForm>) {
+    const decoded = toForm(buildRequest(form))
+    return form.triggerKind === 'property' ? decoded.propertyId : decoded.eventOutputId
+  }
 })
 
 test('an older trigger preview cannot replace the declaration reloaded at save', async t => {
@@ -292,6 +350,13 @@ test('automatic actions require an explicit instance declaration and valid input
   const model = { providerId: 'source', identity: false, name: '来源', metadata: { functions: [metadata] } }
   const options = operationOptions([model])
   assert.ok(matchesOperation(first, options, reading))
+  const constant = (value: number) => ({ ...first, args: [{ path: ['properties', 'key'], name: '设定值', value }] })
+  assert.ok(matchesOperation(constant(31.257), options))
+  Object.assign(input.valueType.properties[0].valueType, { scale: 2 })
+  const scaled = operationOptions([model])
+  assert.ok(!matchesOperation(constant(31.257), scaled))
+  assert.ok(!matchesOperation(constant(1e-7), scaled))
+  assert.ok(matchesOperation(constant(31.25), scaled))
   assert.ok(!matchesOperation(first, options, { ...reading, unit: 'watt' }))
   assert.ok(!matchesOperation(first, options, { ...reading, id: 'humidity' }))
   assert.ok(!matchesOperation({ ...first, provider: 'other' }, options, reading))
@@ -664,6 +729,8 @@ test('trigger, comparison and action share declared scalar encodings without edi
   } }
   const form = toForm(request())
   form.propertyId = 'level'
+  const choices = fields.slice(0, 3).map(field => getValueOptions(field.valueType, { true: '是', false: '否' })?.[0].value)
+  assert.deepEqual(choices, [0, false, '001'])
   assert.equal(triggerReading(readingSource(form), fields.map(item => ({ ...item, path: ['properties', item.id] })))?.type, 'number')
   setSceneTestRequestHandler(async () => ({ status: 200, result: [model] }))
   t.after(() => setSceneTestRequestHandler())

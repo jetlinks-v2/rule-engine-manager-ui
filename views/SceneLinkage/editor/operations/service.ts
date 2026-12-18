@@ -7,7 +7,7 @@ import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
 import { integerSource, matchesOperation, operationOptions, type Option } from './catalog'
 import { querySceneTriggerFields, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo, type SceneTriggerField } from '../../../../api/scene-linkage'
 import { getSceneCompatibility } from '../../sceneCompatibility'
-import { PROCESS_EXECUTOR, buildTrigger, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
+import { PROCESS_EXECUTOR, buildTrigger, fixedTriggerDevice, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { MetricConfig } from '../../../../components/Metric/types'
 import { readSequence, SUBJECT, targetSpec, type Reading, type Operation, type OperationTarget } from './sequence'
@@ -80,7 +80,7 @@ export async function currentMetric(selection: NonNullable<SceneLinkageForm['met
 }
 
 export const usesTriggerReading = (form: SceneLinkageForm, steps: Operation[]) =>
-  steps.some(step => step.args.some(arg => arg.reading))
+  !!form.triggerReading || steps.some(step => step.args.some(arg => arg.reading))
     || form.comparisons.some(row => row.left.path || ('path' in row.right && row.right.path))
 
 export async function checkSceneOperations(scene: SavedRule) {
@@ -139,10 +139,10 @@ export function triggerObject(form: SceneLinkageForm, providers: SceneProviderIn
   const metric = provider === 'metric' ? form.metric : undefined
   const type = binding.type || metric?.targetType
   if (!type) return
-  const device = provider === 'device' && !form.allDevices && !form.dynamicScope && form.deviceIds.length === 1
+  const device = provider === 'device' && fixedTriggerDevice(form)
   return { type, ...(binding.idKey !== 'sourceId' && { subjectKey: binding.idKey }),
     ...(binding.typeKey && { subjectTypeKey: binding.typeKey }),
-    ...(device && { id: form.deviceIds[0], name: form.scopeOptions?.names?.[0] }),
+    ...(device && { id: device, name: form.scopeOptions?.names?.[0] }),
     ...(metric?.targetId && metric.targetId !== '*' && { id: metric.targetId }) }
 }
 
@@ -214,12 +214,14 @@ function propertyOptions(target: OperationTarget, models: ObjectProviderModel[])
 
 export async function checkConditions(form: SceneLinkageForm, reading?: Reading, read = targetReader()) {
   try {
+    if (form.triggerReading && (!reading || !isEqual(form.triggerReading.path, reading.path)
+      || form.triggerReading.type !== reading.type || (form.triggerReading.unit || '') !== (reading.unit || ''))) return false
     for (const { left, right, operator } of form.comparisons) {
       if (!comparable(left, right, operator)) return false
       for (const field of 'value' in right ? [left] : [left, right]) {
         if (field.path) {
           if (!reading || !isEqual(field.path, triggerField(reading).path)
-            || field.valueType !== reading.type || field.unit !== reading.unit) return false
+            || field.valueType !== reading.type || (field.unit || '') !== (reading.unit || '')) return false
           continue
         }
         const target = operandTarget(field)

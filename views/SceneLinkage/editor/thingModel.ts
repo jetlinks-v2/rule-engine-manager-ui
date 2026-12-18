@@ -1,9 +1,11 @@
 import { shallowRef } from 'vue'
+import { sourceEnumCode } from '@jetlinks-web-core/data-capability/sourceSchema'
 import type { ProtocolUnit } from '../../../api/scene-linkage'
 import { summaryText } from './summaryParts'
 
 export type ThingModelValueType = {
   type?: string
+  valueType?: { type?: string }
   elements?: Array<{ text?: string; label?: string; name?: string; value?: unknown; id?: unknown }>
   trueText?: string
   falseText?: string
@@ -104,11 +106,11 @@ export const getValueOptions = (
   booleanLabels: { true: string; false: string },
 ) => {
   const type = getValueTypeName(valueType)
-  if (type === 'enum') {
-    return (valueType?.elements || []).map(item => ({
+  if (valueType && type === 'enum') {
+    return (valueType.elements || []).map(item => ({
       label: item.text || item.label || item.name || String(item.value ?? item.id ?? ''),
-      value: item.value ?? item.id,
-    }))
+      value: sourceEnumCode(valueType, item.value ?? item.id),
+    })).filter(item => item.value !== undefined)
   }
   if (type === 'boolean' || type === 'bool') {
     return [

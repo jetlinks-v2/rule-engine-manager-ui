@@ -12,7 +12,7 @@ export type Field = {
   property?: string
 }
 export type Operand = Field & { label: string; rootName?: string }
-export type Constant = { value: string | boolean | number }
+export type Constant = { value: string | boolean | number | null }
 export type Comparison = { left: Operand; operator: string; right: Operand | Constant }
 export const triggerField = (reading: Reading): Operand => ({
   label: reading.name, unit: reading.unit, valueType: reading.type, path: reading.path,
@@ -20,7 +20,8 @@ export const triggerField = (reading: Reading): Operand => ({
 export const operators: Record<string, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' }
 export const comparable = (left: Operand, right: Comparison['right'], operator: string) => {
   if (!Object.hasOwn(operators, operator) || (left.valueType !== 'number' && !['eq', 'ne'].includes(operator))) return false
-  if ('value' in right) return scalar(right.value) && typeof right.value === left.valueType
+  if ('value' in right) return right.value === null ? !!left.path && operator === 'ne'
+    : scalar(right.value) && typeof right.value === left.valueType
   return left.valueType === right.valueType && (left.unit || '') === (right.unit || '')
 }
 
@@ -41,7 +42,7 @@ export function encodeConditions(rows: Comparison[]) {
   const operands = rows.map(({ left, operator, right }) => {
     if (!comparable(left, right, operator)) throw new Error('Invalid scene comparison')
     return { type: 'binary', operator, left: reference(left), right: 'value' in right
-      ? { type: 'literal', valueType: typeof right.value === 'number' ? 'double' : typeof right.value, value: right.value }
+      ? { type: 'literal', valueType: right.value === null ? 'null' : typeof right.value === 'number' ? 'double' : typeof right.value, value: right.value }
       : reference(right) }
   })
   const root = operands.length === 1 ? operands[0] : { type: 'logical', operator: 'and', operands }
@@ -68,12 +69,35 @@ export function decodeConditions(condition: unknown, labels: Record<string, Labe
   const rows: Comparison[] = []
   for (const node of nodes) {
     if (!record(node) || !record(node.right) || typeof node.operator !== 'string') return
-    const left = read(node.left), right = node.right.type === 'literal' && scalar(node.right.value)
+    const left = read(node.left), right = node.right.type === 'literal' && (node.right.value === null || scalar(node.right.value))
       ? { value: node.right.value } : read(node.right)
     if (!left || !right || !comparable(left, right, node.operator)) return
     rows.push({ left, operator: node.operator, right })
   }
   if (isEqual(json(encodeConditions(rows).condition), json(condition))) return rows
+}
+
+// 单字段触发阈值也是一次比较。编辑器只标记第一行的用途，不重复保存路径和阈值。
+const termOperators: Record<string, string> = { eq: 'eq', neq: 'ne', gt: 'gt', gte: 'ge', lt: 'lt', lte: 'le', notnull: 'ne' }
+export function triggerComparison(reading: Reading, term: string, value?: string | boolean | number): Comparison | undefined {
+  if (!Object.hasOwn(termOperators, term)) return
+  const threshold = term === 'notnull' ? null : value
+  if (threshold === undefined) throw new Error('Missing trigger threshold')
+  return { left: triggerField(reading), operator: termOperators[term], right: { value: threshold } }
+}
+
+export function decodeBranch(branch: Record<string, any>) {
+  const rows = decodeConditions(branch.condition, branch.options?.conditionLabels)
+  if (!rows) return
+  const id = branch.options?.triggerFieldId
+  if (id == null) return { rows }
+  const first = rows.shift()
+  if (typeof id !== 'string' || !id || !first?.left.path || !('value' in first.right)) return
+  const { value } = first.right
+  const termType = value === null ? 'notnull' : Object.keys(termOperators).find(key => termOperators[key] === first.operator)
+  if (!termType) return
+  const reading: Reading = { id, path: first.left.path, name: first.left.label, type: first.left.valueType, unit: first.left.unit }
+  return { rows, reading, term: { termType, value: value ?? undefined } }
 }
 
 export function comparisonText(row: Comparison, t: (key: string, params?: Record<string, unknown>) => string) {

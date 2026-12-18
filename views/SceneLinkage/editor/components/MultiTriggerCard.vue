@@ -61,7 +61,7 @@ import { computed, ref, watch, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onlyMessage } from '@jetlinks-web-core/utils/comm'
 import { useProductMetadata } from '../useProductMetadata'
-import type { SceneAiEventTriggerConfig, SceneMultiTriggerForm } from '../../utils'
+import { fixedTriggerDevice, type SceneAiEventTriggerConfig, type SceneMultiTriggerForm } from '../../utils'
 import AlarmStateConditionModal from './AlarmStateConditionModal.vue'
 import AiEventTriggerRow from './AiEventTriggerRow.vue'
 import DeviceScopeModal, { type DeviceScope } from './DeviceScopeModal.vue'
@@ -78,7 +78,7 @@ const emit = defineEmits<{ (event: 'remove'): void; (event: 'opened'): void; (ev
 const { t } = useI18n()
 const timerError = ref<string>(); const productSelectorVisible = ref(false); const deviceEditorVisible = ref(false); const triggerEditorVisible = ref(false); const originalTrigger = ref<SceneMultiTriggerForm>(); const createdByPicker = ref(false); const productDetail = ref<Record<string, any>>({})
 const trigger = computed(() => props.trigger)
-const { product: metadataProduct, metadata, loading: metadataLoading, failed: metadataFailed, load: loadMetadata } = useProductMetadata(() => trigger.value.productId)
+const { product: metadataProduct, metadata, loading: metadataLoading, failed: metadataFailed, load: loadMetadata } = useProductMetadata(() => trigger.value.productId, undefined, () => fixedTriggerDevice(trigger.value))
 const properties = computed(() => metadata.value.properties)
 const events = computed(() => metadata.value.events)
 const deviceTriggerChosen = ref(true)
@@ -135,7 +135,7 @@ function changeEvent(value?: string) { const option = eventOptions.value.find(it
 function changeEventOutput(value?: string) { const option = eventOutputOptions.value.find(item => item.value === value); Object.assign(trigger.value, { eventOutputName: option?.label, eventTermValue: undefined }) }
 function resetRepeatSelections() { trigger.value.repeatWeekdays = []; trigger.value.repeatMonthDays = [] }
 watch(metadataProduct, product => { if (product?.name) trigger.value.productName ||= product.name })
-watch(() => trigger.value.productId, () => { void loadMetadata() }, { immediate: true })
+watch([() => trigger.value.productId, () => fixedTriggerDevice(trigger.value)], () => { void loadMetadata() }, { immediate: true })
 watch(() => props.autoOpen, value => { if (!value || productSelectorVisible.value || deviceEditorVisible.value || triggerEditorVisible.value) return; createdByPicker.value = true; openEditor(); emit('opened') }, { immediate: true })
 </script>
 

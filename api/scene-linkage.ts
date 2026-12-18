@@ -221,6 +221,9 @@ export const queryDevicesPage = (data: Record<string, any>) =>
     request.post('/device-instance/_query', data),
   )
 
+export const getDeviceDetail = (id: string) =>
+  request.get(`/device-instance/${encodeURIComponent(id)}/detail`, undefined, { transformResponse: parseJsonResponseWithPrecision })
+
 export const getProduct = (id: string) => {
   const pending = pendingProductRequests.get(id)
   if (pending) return pending

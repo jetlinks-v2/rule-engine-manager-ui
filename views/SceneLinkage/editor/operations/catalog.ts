@@ -107,8 +107,14 @@ export function matchesOperation(operation: Operation, options: Option[], readin
     const value = arg.value, spec = field.valueType
     if (!scalar(value, spec.type) || typeof value !== sourceScalarType(spec) || value === '') return false
     if (spec.type === 'enum') return spec.elements?.some(item => item.value === value)
-    if (typeof value === 'number') return (spec.min == null || value >= Number(spec.min))
-      && (spec.max == null || value <= Number(spec.max))
+    if (typeof value === 'number') {
+      if (typeof spec.scale === 'number') {
+        const [digits, exponent] = String(value).split('e')
+        const decimals = (digits.split('.')[1]?.length || 0) - Number(exponent || 0)
+        if (decimals > spec.scale) return false
+      }
+      return (spec.min == null || value >= Number(spec.min)) && (spec.max == null || value <= Number(spec.max))
+    }
     return true
   })
 }

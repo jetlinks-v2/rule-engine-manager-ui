@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 import { parseJsonWithPrecision } from '@jetlinks-web-core/utils/json'
-import { getProduct } from '../../../api/scene-linkage'
+import { getDeviceDetail, getProduct } from '../../../api/scene-linkage'
 
 type ProductMetadata = { properties: any[]; functions: any[]; events: any[] }
 export function parseProductMetadata(raw?: unknown): ProductMetadata {
@@ -13,7 +13,7 @@ export function parseProductMetadata(raw?: unknown): ProductMetadata {
 }
 
 /** 清空旧产品能力，忽略过期响应；失败与空物模型分别展示，且允许重试。 */
-export function useProductMetadata(productId: () => string | undefined, fetchProduct = getProduct) {
+export function useProductMetadata(productId: () => string | undefined, fetchProduct = getProduct, deviceId?: () => string | undefined) {
   const metadata = ref<ProductMetadata>(parseProductMetadata())
   const product = ref<Record<string, any>>()
   const loading = ref(false)
@@ -21,21 +21,22 @@ export function useProductMetadata(productId: () => string | undefined, fetchPro
   let request = 0
   async function load() {
     const current = ++request
-    const id = productId()
+    const id = productId(), device = deviceId?.()
+    const active = () => current === request && id === productId() && device === deviceId?.()
     product.value = undefined
     metadata.value = parseProductMetadata()
     failed.value = false
     loading.value = Boolean(id)
     if (!id) return
     try {
-      const response: any = await fetchProduct(id)
+      const response: any = device ? await getDeviceDetail(device) : await fetchProduct(id)
       if (response?.success === false) throw new Error('Product metadata request failed')
       const detail = response?.result ?? response
-      if (current !== request || id !== productId()) return
+      if (!active()) return
       metadata.value = parseProductMetadata(detail?.metadata)
-      product.value = detail
+      if (!device) product.value = detail
     } catch {
-      if (current === request && id === productId()) failed.value = true
+      if (active()) failed.value = true
     } finally {
       if (current === request) loading.value = false
     }

@@ -165,7 +165,7 @@
 		<DeviceScopeModal :open="scopeVisible" :title="scopeDialogTitle" :width="1180" :product-id="form.productId"
 		                  :model-value="{ selector: form.allDevices ? 'all' : form.dynamicScope ? form.dynamicScopeType : 'fixed', selectorValues: form.dynamicScope ? form.groupIds.map(value => ({ value })) : form.deviceIds.map((value, index) => ({ value, name: form.scopeOptions.names?.[index] })), options: form.scopeOptions, productId: form.productId, productName: form.productName }"
 		                  :validate="validateDeviceTrigger"
-		                  @cancel="cancelTriggerScope" @select-device="selectTriggerDevice" @save="saveTriggerScope">
+		                  @cancel="cancelTriggerScope" @select-devices="selectTriggerDevices" @save="saveTriggerScope">
 			<template #configuration="{ hasSelection }">
 				<div class="scene-editor__device-trigger-config">
 					<a-form layout="vertical">
@@ -308,6 +308,7 @@ import SceneConfigPreview from './components/SceneConfigPreview.vue'
 import SceneEditorFooter from './components/SceneEditorFooter.vue'
 import DelayDurationField from './components/DelayDurationField.vue'
 import SceneTriggerSummary from './components/SceneTriggerSummary.vue'
+import { sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import { parseProductMetadata, useProductMetadata } from './useProductMetadata'
 import { quickTimerValidation } from './quickTimerValidation'
 import { useSceneDraftChanges, useSceneLeaveGuard } from './useSceneLeaveGuard'
@@ -321,7 +322,7 @@ import { onlyMessage } from '@jetlinks-web-core/utils/comm'
 import { isPrivateDeployment } from '@jetlinks-web-core/utils/deployment'
 import { createSceneLinkage, getProduct, getSceneDetail, queryCurrentSceneNotifyUser, queryProtocolUnits, querySceneNotifyMethods, querySceneNotifyUsers, querySceneSupportedActions, querySceneSupportedTriggers, updateSceneLinkage, type SceneNotifyMethod, type SceneNotifyUser, type SceneProviderInfo } from '../../../api/scene-linkage'
 import { canReceiveProfileBackedNotification, getNotifyUserOrganization, mergeNotifyUsersById } from '../../../utils/notifyUser'
-import { PROCESS_EXECUTOR, applyMultiTriggerForm, buildRequest, defaultForm, hasTriggerTerm, formatSceneDuration, MULTI_TRIGGER_PROVIDERS, normalizeResult, toForm, type SceneActionForm, type SceneConditionForm, type SceneEditorMode, type SceneLinkageForm, type SceneMultiTriggerForm, type SceneTimeRange, type SceneTriggerKind } from '../utils'
+import { PROCESS_EXECUTOR, applyMultiTriggerForm, buildRequest, defaultForm, fixedTriggerDevice, hasTriggerTerm, formatSceneDuration, MULTI_TRIGGER_PROVIDERS, normalizeResult, toForm, type SceneActionForm, type SceneConditionForm, type SceneEditorMode, type SceneLinkageForm, type SceneMultiTriggerForm, type SceneTimeRange, type SceneTriggerKind } from '../utils'
 import DetailedSceneEditor from './detail/DetailedSceneEditor.vue'
 import { createClearedDetailedDraft, mergeDetailedDraft, mergeQuickDraft, resolveInitialEditorMode, resolveLockedTriggerProviders, type SceneRuleRecord } from './editorMode'
 import { changeSceneNotifyMethod, isSceneNotifyConfigured, requiresSceneNotifyRecipients } from '../../../utils/sceneNotify'
@@ -344,6 +345,7 @@ import DeviceActionRow from './components/DeviceActionRow.vue'
 import SceneNodeCard from './components/SceneNodeCard.vue'
 import { triggerNodeTitle } from './triggerNodeSummary'
 import DeviceStateTriggerRow from './components/DeviceStateTriggerRow.vue'
+import type { DeviceOption } from './deviceScopeTree'
 import DeviceScopeModal, { type DeviceScope } from './components/DeviceScopeModal.vue'
 import MultiTriggerCard from './components/MultiTriggerCard.vue'
 import SceneConditionRow from './components/SceneConditionRow.vue'
@@ -370,7 +372,7 @@ const notifyUsersTotal = ref(0)
 const sceneRoutePermissionKey = computed(() => String(route.name || permissionKey).replace(/\/Editor$/, ''))
 const savePermission = computed(() => `${sceneRoutePermissionKey.value}:${route.params.id ? 'update' : 'add'}`)
 // 新编辑路由按当前菜单分别使用 SaaS 的 add/update 与私有化菜单的 add/update 动作权限。
-const route = useRoute(); const { t } = useI18n(); const permissionKey = useScenePermission(); const menuStore = useMenuStore(); const sceneRouteKey = computed(() => String(route.name || permissionKey).replace(/\/Editor$/, '')); const form = reactive<SceneLinkageForm>(defaultForm()); const { metadata: productMetadata, loading: metadataLoading, failed: metadataFailed, load: reloadMetadata } = useProductMetadata(() => form.productId); const properties = computed(() => productMetadata.value.properties); const events = computed(() => productMetadata.value.events); const saving = ref(false); const triggerPickerVisible = ref(false); const actionPickerVisible = ref(false); const scopeVisible = ref(false); const conditionVisible = ref(false); const delayEditorVisible = ref(false); const delayEditingIndex = ref<number>(); const delayCreating = ref(false); const delayDraft = reactive<{ time: number | null; unit: 'seconds' | 'minutes' | 'hours' }>({ time: 1, unit: 'seconds' }); const autoOpenActionIndex = ref<number>(); const autoOpenConditionIndex = ref<number>(); const notifyMethods = ref<SceneNotifyMethod[]>([]); const notifyUsers = ref<SceneNotifyUser[]>([]); const notifyMethodsLoading = ref(false); const notifyUsersLoading = ref(false);
+const route = useRoute(); const { t } = useI18n(); const permissionKey = useScenePermission(); const menuStore = useMenuStore(); const sceneRouteKey = computed(() => String(route.name || permissionKey).replace(/\/Editor$/, '')); const form = reactive<SceneLinkageForm>(defaultForm()); const { metadata: productMetadata, loading: metadataLoading, failed: metadataFailed, load: reloadMetadata } = useProductMetadata(() => form.productId, getProduct, () => fixedTriggerDevice(form)); const properties = computed(() => productMetadata.value.properties); const events = computed(() => productMetadata.value.events); const saving = ref(false); const triggerPickerVisible = ref(false); const actionPickerVisible = ref(false); const scopeVisible = ref(false); const conditionVisible = ref(false); const delayEditorVisible = ref(false); const delayEditingIndex = ref<number>(); const delayCreating = ref(false); const delayDraft = reactive<{ time: number | null; unit: 'seconds' | 'minutes' | 'hours' }>({ time: 1, unit: 'seconds' }); const autoOpenActionIndex = ref<number>(); const autoOpenConditionIndex = ref<number>(); const notifyMethods = ref<SceneNotifyMethod[]>([]); const notifyUsers = ref<SceneNotifyUser[]>([]); const notifyMethodsLoading = ref(false); const notifyUsersLoading = ref(false);
 const triggerProviders = ref<SceneProviderInfo[]>([])
 const actionProviders = ref<SceneProviderInfo[]>([])
 const supportedTriggers = computed(() => triggerProviders.value.map(item => item.provider))
@@ -612,14 +614,18 @@ function saveTriggerEditor() {
   triggerEditorVisible.value = false
 }
 /** 设备行是快速模式唯一的产品来源，切换设备时必须同步清空不属于新产品的物模型配置。 */
-function selectTriggerDevice(device: { productId: string; productName: string }) {
-  if (form.productId !== device.productId) {
+function selectTriggerDevices(devices: DeviceOption[]) {
+  const [device] = devices
+  if (device && form.productId !== device.productId) {
     form.productId = device.productId
     form.productName = device.productName
     deviceTriggerChosen.value = false
     clearScope()
   }
-  void loadMetadata(true)
+  form.allDevices = form.dynamicScope = false
+  form.deviceIds = devices.map(item => item.id)
+  form.scopeOptions.names = devices.map(item => item.name)
+  if (device) void loadMetadata(true)
 }
 /** Switching a device trigger type preserves the selected device but discards incompatible thing-model fields. */
 function changeDeviceTriggerKind(value: unknown) {
@@ -939,7 +945,10 @@ async function validate() {
     if (!latest || form.metric !== selected || form.triggerKind !== 'metric') return invalid('trigger', 'IotSceneLinkage.metric.unavailable')
     form.metric = latest
   }
-  if (usesTriggerReading(form, operations.steps.value || []) && !await operations.refreshReading())
+  const threshold = form.triggerKind === 'property' ? selectedProperty.value : form.triggerKind === 'event'
+    && hasTriggerTerm(form.eventTermType, form.eventTermValue) ? selectedEventOutput.value : undefined
+  if ((usesTriggerReading(form, operations.steps.value || []) || (!form.legacyActions && !form.multiTriggers?.length
+    && sourceScalarType(threshold?.valueType))) && !await operations.refreshReading())
     return invalid('trigger', 'IotSceneLinkage.operations.check')
   const origin = operations.target.value
   const read = targetReader(origin)
@@ -1116,7 +1125,7 @@ async function save(navigate: boolean | Event = true) {
       onlyMessage(t(validation.message), 'warning')
       return
     }
-    const scene = mergeQuickDraft(quickProjectionBase.value, buildRequest(form, conditionColumns))
+    const scene = mergeQuickDraft(quickProjectionBase.value, buildRequest(form, conditionColumns, operations.reading.value))
     canonicalDraft.value = scene
     await persistCanonicalDraft(scene)
     leaveGuard.markSaved()

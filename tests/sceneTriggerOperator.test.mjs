@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import { buildSync } from 'esbuild'
 import test from 'node:test'
 import ts from 'typescript'
 import { parse } from 'vue/compiler-sfc'
@@ -9,12 +11,14 @@ import { reactive, ref } from 'vue'
 const require = createRequire(import.meta.url)
 const editor = new URL('../views/SceneLinkage/editor/', import.meta.url)
 const messages = JSON.parse(readFileSync(new URL('../locales/lang/zh.json', import.meta.url), 'utf8'))
-const thingModel = ts.transpileModule(readFileSync(new URL('thingModel.ts', editor), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText
-const exports = {}
-new Function('require', 'exports', thingModel)(id => id === './summaryParts' ? {} : require(id), exports)
-const { getTermTypes } = exports
+// 加载物模型及其真实的公共类型依赖，避免手工模拟模块别名。
+const thingModel = buildSync({
+  entryPoints: [fileURLToPath(new URL('thingModel.ts', editor))],
+  bundle: true, platform: 'node', format: 'cjs', external: ['vue'], write: false,
+})
+const loaded = { exports: {} }
+new Function('require', 'module', thingModel.outputFiles[0].text)(require, loaded)
+const { getTermTypes } = loaded.exports
 
 // 直接运行两个 SFC 的切换入口；隔离页面初始化请求，保留实际字段重置行为。
 function loadSwitch(file, binding, state) {
