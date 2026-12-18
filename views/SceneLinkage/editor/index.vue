@@ -331,7 +331,7 @@ import { sceneTriggerOptions } from './triggerPickerOptions'
 import { hasUnsupportedLegacyAction, hasUnsupportedLegacyAlarmAction } from '../sceneRule'
 import ActionPickerModal from './components/ActionPickerModal.vue'
 import OperationList from './operations/OperationList.vue'
-import { checkConditions, eventOutputs, targetReader } from './operations/service'
+import { checkConditions, eventOutputs, targetReader, usesTriggerReading } from './operations/service'
 import ComparisonEditor from './operations/ComparisonEditor.vue'
 import { comparisonText, type Comparison } from './operations/conditions'
 import OperationEditor from './operations/OperationEditor.vue'
@@ -938,6 +938,11 @@ async function validate() {
     const latest = selected && await currentMetric(selected).catch(() => undefined)
     if (!latest || form.metric !== selected || form.triggerKind !== 'metric') return invalid('trigger', 'IotSceneLinkage.metric.unavailable')
     form.metric = latest
+  } else if (usesTriggerReading(form, operations.steps.value || [])) {
+    const product = form.productId
+    await reloadMetadata()
+    if (!product || product !== form.productId || metadataFailed.value || !operations.reading.value)
+      return invalid('trigger', 'IotSceneLinkage.operations.check')
   }
   const origin = operations.target.value
   const read = targetReader(origin)

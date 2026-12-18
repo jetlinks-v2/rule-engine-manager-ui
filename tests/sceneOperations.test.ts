@@ -7,7 +7,7 @@ import { actionNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeS
 import { metricScopeText, quickTriggerSummaryParts } from '../views/SceneLinkage/editor/quickTriggerSummary'
 import { getSceneCompatibility, toSceneTemplate } from '../views/SceneLinkage/sceneCompatibility'
 import { AUTOMATABLE, readSequence, sequenceAction, type Operation } from '../views/SceneLinkage/editor/operations/sequence'
-import { matchesOperation, operationFields, operationOptions } from '../views/SceneLinkage/editor/operations/catalog'
+import { acceptsReading, matchesOperation, operationFields, operationOptions } from '../views/SceneLinkage/editor/operations/catalog'
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, triggerReading } from '../views/SceneLinkage/editor/operations/service'
@@ -61,7 +61,7 @@ test('a storage layer may reorder argument keys without moving a label or a valu
 test('enabling checks both target declarations and the current reading again, leaving old actions alone', async t => {
   const scene = request()
   const calls: string[] = []
-  let enabled = true, installed = true, unit = 'celsius'
+  let enabled = true, installed = true, unit = 'celsius', inputType = 'double', sourceType = 'double'
   const field = (id: string, type: string, extra = {}) => ({ id, name: id, valueType: { type, ...extra } })
   const model = (providerId: string, id: string, inputs: unknown[]) => ({
     providerId, metadata: { functions: [{ id, name: id, inputs,
@@ -71,10 +71,10 @@ test('enabling checks both target declarations and the current reading again, le
     calls.push(String(url))
     switch (url) {
       case '/scene/action/supports': return { result: installed ? [{ provider: 'thing-process' }] : [] }
-      case '/device-product/product': return { result: { metadata: JSON.stringify({ properties: [field(reading.id, 'double', { unit })] }) } }
+      case '/device-product/product': return { result: { metadata: JSON.stringify({ properties: [field(reading.id, sourceType, { unit })] }) } }
       case '/relation/objects/machine/1/providers':
         return { status: 200, result: [model('source', 'set', [field('properties', 'object', {
-          properties: [field('key', 'double', { unit: 'celsius' })],
+          properties: [field('key', inputType, { unit: 'celsius' })],
         })])] }
       case '/relation/objects/pump/2/providers':
         return { status: 200, result: [model('pump', 'adjust', [field('error', 'boolean'), field('id', 'int')])] }
@@ -86,6 +86,10 @@ test('enabling checks both target declarations and the current reading again, le
   assert.deepEqual(calls, [])
   assert.equal(await checkSceneOperations(scene), true)
   assert.equal(calls.length, 4)
+  inputType = 'int'
+  assert.equal(await checkSceneOperations(scene), false)
+  sourceType = 'long'
+  assert.equal(await checkSceneOperations(scene), true)
   enabled = false
   assert.equal(await checkSceneOperations(scene), false)
   enabled = true
@@ -95,6 +99,33 @@ test('enabling checks both target declarations and the current reading again, le
   calls.length = 0
   assert.equal(await checkSceneOperations(scene), false)
   assert.deepEqual(calls, ['/scene/action/supports'])
+})
+
+test('comparison accepts numeric readings while integer actions require an integral source', () => {
+  const form = toForm(request())
+  const input = { id: 'speed', name: 'speed', valueType: { type: 'int', unit: 'celsius' } }
+  const source = (type: string) => triggerReading(form, [{ ...input, id: reading.id, valueType: { type, unit: 'celsius' } }], [])!
+  const decimal = source('double'), integer = source('long')
+  assert.ok(comparable(triggerField(decimal), triggerField(integer), 'gt'))
+  assert.equal(acceptsReading(input, decimal), false)
+  assert.equal(acceptsReading(input, integer), true)
+  assert.equal(acceptsReading(input, reading), false)
+  const step = { ...first, args: [{ ...first.args[0], reading: integer }] }
+  const encoded = sequenceAction([step])
+  assert.deepEqual(readSequence(encoded.config, encoded.options), [step])
+  const target = { provider: 'source', capability: 'set', name: 'set', reliable: false,
+    fields: [{ key: 'properties', nested: true, choices: [{ ...input, id: 'key' }] }] }
+  assert.equal(matchesOperation(step, [target], decimal), false)
+  assert.equal(matchesOperation(step, [target], integer), true)
+  for (const [type, ok] of [['int', true], ['float', false]] as const) {
+    form.triggerKind = 'event'
+    Object.assign(form, { eventId: 'hot', eventOutputId: 'speed', eventTermValue: 0 })
+    const event = triggerReading(form, [], [{ id: 'hot', outputs: [{ ...input, valueType: { type, unit: 'celsius' } }] }])
+    assert.equal(acceptsReading(input, event), ok)
+    form.triggerKind = 'metric'
+    form.metric = metricSelection({ id: 'c', state: 'enabled' }, { metricId: 'speed', publish: true, valueType: type, unit: 'celsius' })
+    assert.equal(acceptsReading(input, triggerReading(form, [], [])), ok)
+  }
 })
 
 function pumpModel(protocol: Record<string, unknown>, lookupKind = 'query') {

@@ -1,4 +1,4 @@
-import { sourceEnumCode, sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
+import { sourceEnumCode, sourceMatchesType, sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import type { ObjectFunctionMetadata, ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { ObjectProviderModel } from '@jetlinks-web-core/object-capability/types'
 import { AUTOMATABLE, scalar, validFieldKey, type Operation, type Reading } from './sequence'
@@ -82,8 +82,15 @@ export function operationFields(option: Option, operation: Operation) {
   return fields
 }
 
+// 比较使用标量类型。赋给整数参数时，来源还必须保证每个可能值都是整数。
+export function integerSource(type: Record<string, unknown>): boolean {
+  return type.type === 'enum' ? sourceMatchesType({ type: 'integer' }, type)
+    : ['byte', 'short', 'int', 'integer', 'long', 'bigint'].includes(String(type.type))
+}
+
 export function acceptsReading(field: ObjectPropertyMetadata, reading?: Reading) {
   if (!reading || field.valueType.type === 'enum' || sourceScalarType(field.valueType) !== reading.type) return false
+  if (integerSource(field.valueType) && !reading.integer) return false
   return (reading.unit || '') === (field.valueType.unit || '')
 }
 

@@ -136,7 +136,7 @@ export interface SceneLinkageForm {
   debounceMode: 'continuous' | 'interval'
   debounceTime: number
   triggerKind: SceneTriggerKind
-  metric?: { configId: string; outputId: string; name: string; label: string; type: 'number' | 'boolean' | 'string'; unit?: string }
+  metric?: { configId: string; outputId: string; name: string; label: string; type: 'number' | 'boolean' | 'string'; unit?: string; integer?: boolean }
     & Partial<Pick<MetricConfig, 'scope' | 'targetType' | 'targetId' | 'ownerType' | 'ownerId'>>
   productId?: string
   productName?: string
@@ -248,18 +248,22 @@ export const defaultForm = (): SceneLinkageForm => ({
 
 const cloneTriggerValue = <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value))
 
+type TriggerFields = Omit<SceneMultiTriggerForm, 'clientId'>
+
+function copyTriggerFields(target: TriggerFields, source: TriggerFields) {
+  triggerFormFields.forEach(<K extends keyof TriggerFields>(field: K) => {
+    target[field] = cloneTriggerValue(source[field])
+  })
+}
+
 export const toMultiTriggerForm = (form: SceneLinkageForm, clientId = randomNumber()): SceneMultiTriggerForm => {
   const result = { clientId } as SceneMultiTriggerForm
-  triggerFormFields.forEach(field => {
-    result[field] = cloneTriggerValue(form[field])
-  })
+  copyTriggerFields(result, form)
   return result
 }
 
 export const applyMultiTriggerForm = (form: SceneLinkageForm, triggerForm: SceneMultiTriggerForm) => {
-  triggerFormFields.forEach(field => {
-    form[field] = cloneTriggerValue(triggerForm[field])
-  })
+  copyTriggerFields(form, triggerForm)
 }
 
 export const defaultMultiTriggerForm = (): SceneMultiTriggerForm => toMultiTriggerForm(defaultForm())

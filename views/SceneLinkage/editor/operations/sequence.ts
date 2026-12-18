@@ -8,7 +8,7 @@ export const AUTOMATABLE = 'scene:automatable'
 type Scalar = number | boolean | string
 export const readingPath = (reading: Reading) => reading.configId ? ['value'] : [reading.eventId ? 'data' : 'properties', reading.id]
 export type ScalarType = SourceScalarType
-export interface Reading { eventId?: string; configId?: string; id: string; name: string; type: ScalarType; unit?: string }
+export interface Reading { eventId?: string; configId?: string; id: string; name: string; type: ScalarType; unit?: string; integer?: boolean }
 export interface Argument {
   path: string[]
   name: string
@@ -59,7 +59,7 @@ export function sequenceAction(operations: Operation[], reliable?: boolean, vali
     }
     labels[id] = {
       target: operation.target.name || '', fields: operation.args.map(arg => ({
-        parameter: arg.path[0], name: arg.name, ...(arg.reading ? { source: arg.reading.name, unit: arg.reading.unit || '', ...(arg.reading.eventId ? { eventId: arg.reading.eventId } : {}),
+        parameter: arg.path[0], name: arg.name, ...(arg.reading ? { source: arg.reading.name, unit: arg.reading.unit || '', ...(arg.reading.integer && { integer: true }), ...(arg.reading.eventId ? { eventId: arg.reading.eventId } : {}),
           ...(arg.reading.configId ? { configId: arg.reading.configId, outputId: arg.reading.id } : {}) } : {}),
       })),
     }
@@ -159,6 +159,7 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
         if (!nonBlank(id) || (!metric && !validFieldKey(id))) return
         const reading: Reading = { id, name: label.source, type: typeof value as ScalarType,
           unit: typeof label.unit === 'string' ? label.unit : '' }
+        if (label.integer === true && reading.type === 'number') reading.integer = true
         if (nonBlank(label.eventId)) reading.eventId = label.eventId
         if (nonBlank(label.configId)) reading.configId = label.configId
         if (!isEqual(param.root.path, readingPath(reading))) return

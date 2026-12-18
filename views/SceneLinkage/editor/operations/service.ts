@@ -5,7 +5,7 @@ import { parseProductMetadata } from '../useProductMetadata'
 import { comparable, triggerField, type Operand } from './conditions'
 import type { ObjectProviderModel } from '@jetlinks-web-core/object-capability/types'
 import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
-import { matchesOperation, operationOptions, type Option } from './catalog'
+import { integerSource, matchesOperation, operationOptions, type Option } from './catalog'
 import { getProduct, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo } from '../../../../api/scene-linkage'
 import { getSceneCompatibility } from '../../sceneCompatibility'
 import { PROCESS_EXECUTOR, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
@@ -37,14 +37,15 @@ export function triggerReading(form: SceneLinkageForm, properties: ObjectPropert
   if (form.multiTriggers?.length || form.additionalConditions.some(item => item.type !== 'timeRange')) return
   if (form.triggerKind === 'metric' && form.metric?.type && form.metric.configId && form.metric.outputId) {
     const { configId, outputId, label, type, unit } = form.metric
-    return { configId, id: outputId, name: label, type, unit }
+    return { configId, id: outputId, name: label, type, unit, ...(form.metric.integer && { integer: true }) }
   }
   const event = form.triggerKind === 'event' && form.eventId && form.eventOutputId
     && hasTriggerTerm(form.eventTermType, form.eventTermValue) ? events.find(item => item.id === form.eventId) : undefined
   const source = event ? eventOutputs(event).find(field => field.id === form.eventOutputId)
     : form.triggerKind === 'property' ? properties.find(field => field.id === form.propertyId) : undefined
   const type = sourceScalarType(source?.valueType)
-  if (source?.name && type) return { id: source.id, name: source.name, type, unit: source.valueType.unit, ...(event ? { eventId: event.id } : {}) }
+  if (source?.name && type) return { id: source.id, name: source.name, type, unit: source.valueType.unit,
+    ...(integerSource(source.valueType) && { integer: true }), ...(event ? { eventId: event.id } : {}) }
 }
 
 export function metricSelection(config: Partial<Pick<MetricConfig, 'scope' | 'targetType' | 'targetId' | 'ownerType' | 'ownerId' | 'id' | 'name'>> & { state: string }, output: {
@@ -55,7 +56,8 @@ export function metricSelection(config: Partial<Pick<MetricConfig, 'scope' | 'ta
     const { scope, targetType, targetId, ownerType, ownerId } = config
     return { configId: config.id, outputId: output.metricId, name: config.name || config.id,
       scope, targetType, targetId, ownerType, ownerId,
-      label: output.label || output.metricId, type, unit: output.unit }
+      label: output.label || output.metricId, type, unit: output.unit,
+      ...(integerSource({ type: output.valueType }) && { integer: true }) }
   }
 }
 
@@ -65,6 +67,10 @@ export async function currentMetric(selection: NonNullable<SceneLinkageForm['met
   const output = template.outputs.find(item => item.metricId === selection.outputId)
   if (config.id === selection.configId && output) return metricSelection(config, output)
 }
+
+export const usesTriggerReading = (form: SceneLinkageForm, steps: Operation[]) =>
+  steps.some(step => step.args.some(arg => arg.reading))
+    || form.comparisons.some(row => row.left.path || ('path' in row.right && row.right.path))
 
 export async function checkSceneOperations(scene: SavedRule) {
   if (scene.options?.editorMode !== 'quick') return true
@@ -86,8 +92,7 @@ export async function checkSceneOperations(scene: SavedRule) {
     const reliable = configuration?.reliable === true
     if (reliable && !provider.reliableExecution) return false
     let reading: Reading | undefined
-    if (steps.some(step => step.args.some(arg => arg.reading))
-      || form.comparisons.some(row => row.left.path || ('path' in row.right && row.right.path))) {
+    if (usesTriggerReading(form, steps)) {
       if (form.triggerKind === 'metric') {
         reading = triggerReading(form, [], [])
       } else {

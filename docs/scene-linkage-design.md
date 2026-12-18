@@ -2,6 +2,10 @@
 
 ## 对象条件与执行边界
 
+触发字段按来源提供的路径、标量类型和单位绑定。比较允许同单位的数值，绑定整数动作参数时还要核实来源只产生整数。设备属性、事件输出和指标使用相同的赋值规则。编辑器保存与启用时重新读取来源声明，显示标签不能证明类型兼容。规则端通过同一对象选择能力解析条件与过程目标，关联条件在实际终点实例上校验属性并取值。连续判断按窗口分组保持输入顺序，不同分组并发处理。
+
+相关代码见 `editor/operations/service.ts`、`catalog.ts`、规则端 `SceneCondition` 与 `SceneRule`，依赖 [公共前端 #263](https://github.com/jetlinks-v2/jetlinks-web-core/pull/263) `34a5d81d`。同名属性和事件输出、关联实例属性、顺序重置及整数参数回归通过，运行时生产构建通过。`vue-tsc -p tsconfig.scene.json --noEmit` 仍有已有诊断，本次未新增。真实项目与现场设备尚未联验。
+
 新建快捷场景在入口按触发事实、明确选择的对象属性或关联对象属性比较。属性或事件输出可选择“不为空”作为触发条件，无需先设一个固定阈值。条件只读取本次需要的值。沿关系取值以当前身份可见的唯一终点为准，空结果、多目标、截断、来源不可用或坏质量均不派发。触发值来自本次事件，关联值来自本轮读取，引用属性不隐式订阅关联对象变化。
 
 入口判断先于持续判断和频控。手动触发也在入口判断时间条件。过程引用同一起点和关系路径时，受理前复核终点。关系已指向其他对象时停止派发。命中后将原始触发数据交给一个内嵌过程节点。旧场景保留原查询动作、连线与执行时机，不能仅按画面相似度迁移。验证覆盖关联对象比较、失效数据、手动时间条件、原始值传递与旧配置回显。
@@ -16,7 +20,7 @@
 
 指标选择器和卡片同时显示配置、输出与目标范围。单对象显示类型和对象 ID，子对象范围显示所属对象，类型范围显示整个类型。展示字段只写入编辑信息。保存与启用均检查配置状态和发布声明，即使操作只有固定参数或使用旧动作也要检查。范围型结果按实际对象复核成员资格、覆盖关系和权限。
 
-相关实现见 [规则与过程 #288](https://github.com/jetlinks-v2/rule-engine-manager/pull/288) `607c4e8e7bab`、[过程组件 #1740](https://github.com/jetlinks-v2/jetlinks-components/pull/1740) `bed95a1d7042`、[设备 #482](https://github.com/jetlinks-v2/device-manager/pull/482) `cdce19fe82b7` 和 [编辑器 #158](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/158)。回归覆盖迟到告警、设备两步写入、已有事务快照中的满额与重放、派发中断接管及指标权限。联验使用模拟设备回复和本地指标目录，尚未验证现场设备与项目权限。运行端构建与检查结果见 [运行时前端 #88](https://github.com/jetlinks-v2/saas-runtime-ui/pull/88)。
+相关实现见 [规则与过程 #288](https://github.com/jetlinks-v2/rule-engine-manager/pull/288) `2678512bf875`、[过程组件 #1740](https://github.com/jetlinks-v2/jetlinks-components/pull/1740) `bed95a1d7042`、[设备 #482](https://github.com/jetlinks-v2/device-manager/pull/482) `cdce19fe82b7` 和 [编辑器 #158](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/158)。回归覆盖迟到告警、设备两步写入、已有事务快照中的满额与重放、派发中断接管及指标权限。联验使用模拟设备回复和本地指标目录，尚未验证现场设备与项目权限。运行端构建与检查结果见 [运行时前端 #88](https://github.com/jetlinks-v2/saas-runtime-ui/pull/88)。
 
 ## 操作目标与权限
 
