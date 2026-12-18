@@ -36,8 +36,8 @@ export function useSceneProcessProgress(id: string) {
       problem.value = status === 403 ? 'progressForbidden' : 'progressUnavailable'
       if (status === 404) {
         try {
-          const providers = normalizeResult<{ provider: string; executionManagement?: boolean }>(await querySceneSupportedActions()).data
-          if (providers.some(item => item.provider === PROCESS_EXECUTOR && item.executionManagement === false)) problem.value = 'managementDisabled'
+          const providers = normalizeResult<{ provider: string; reliableExecution?: boolean }>(await querySceneSupportedActions()).data
+          if (providers.some(item => item.provider === PROCESS_EXECUTOR && item.reliableExecution === false)) problem.value = 'executionDisabled'
         } catch { /* 保留原始查询错误 */ }
       }
       editing.value = false

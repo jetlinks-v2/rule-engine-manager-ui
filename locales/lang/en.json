@@ -1673,7 +1673,7 @@
   "IotSceneLinkage.operations.confirmedRejected": "Confirmed rejected",
   "IotSceneLinkage.operations.outputRequired": "Downstream steps require the original output. The source must report success.",
   "IotSceneLinkage.operations.progressForbidden": "Permission to view execution progress is required.",
-  "IotSceneLinkage.operations.managementDisabled": "Execution management is disabled.",
+  "IotSceneLinkage.operations.executionDisabled": "Reliable execution is disabled.",
   "IotSceneLinkage.trigger.metric": "Metric update",
   "IotSceneLinkage.triggerDesc.metric": "Trigger on each new result of a published metric output.",
   "IotSceneLinkage.metric.output": "Metric output",

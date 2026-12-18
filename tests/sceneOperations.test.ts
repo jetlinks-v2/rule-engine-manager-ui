@@ -389,18 +389,18 @@ test('metric selection reloads the authorized configuration and rejects a withdr
   assert.equal(await currentMetric(selection), undefined)
 })
 
-test('record distinguishes denied access, absent management and an expired record', async t => {
-  let status = 403, management = false
+test('record distinguishes denied access, disabled reliable execution and an expired record', async t => {
+  let status = 403, enabled = false
   setSceneTestRequestHandler(async (_, url) => url === '/scene/action/supports'
-    ? { result: [{ provider: 'thing-process', executionManagement: management }] } : { status })
+    ? { result: [{ provider: 'thing-process', reliableExecution: enabled }] } : { status })
   t.after(() => setSceneTestRequestHandler())
   const model = useSceneProcessProgress('run')
   await model.refresh()
   assert.equal(model.problem.value, 'progressForbidden')
   status = 404
   await model.refresh()
-  assert.equal(model.problem.value, 'managementDisabled')
-  management = true
+  assert.equal(model.problem.value, 'executionDisabled')
+  enabled = true
   await model.refresh()
   assert.equal(model.problem.value, 'progressUnavailable')
 })

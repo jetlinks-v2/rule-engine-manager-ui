@@ -78,7 +78,6 @@ export interface SceneProviderInfo {
   name?: string
   description?: string
   reliableExecution?: boolean
-  executionManagement?: boolean
 }
 
 export interface AiTaskTargetOption {

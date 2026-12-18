@@ -104,20 +104,7 @@ header { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: ce
 .alarm-widget-actions :deep(.ant-btn-link) { height: auto; padding: 0; font-size: 13px; }
 h3 { min-width: 0; margin: 0; font-size: 15px; font-weight: 600; line-height: 24px; color: #17243b; overflow-wrap: anywhere; }
 .alarm-widget-help { display: inline-flex; margin-inline-start: var(--space-1); vertical-align: middle; }
-.alarm-widget-switch.ant-segmented {
-  height: auto; max-width: 100%; overflow-x: auto; padding: 3px; border-radius: 9px;
-  background: #f3f4f6; color: #4e5969;
-}
-.alarm-widget-switch :deep(.ant-segmented-group) { gap: 2px; }
-.alarm-widget-switch :deep(.ant-segmented-item),
-.alarm-widget-switch :deep(.ant-segmented-thumb) { border-radius: 6px; }
-.alarm-widget-switch :deep(.ant-segmented-item-label) { min-height: 22px; padding: 4px 10px; line-height: 14px; font-size: 12px; }
-.alarm-widget-switch :deep(.ant-segmented-item-selected) {
-  background: #fff; color: #1677ff; box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
-}
-.alarm-widget-switch :deep(.ant-segmented-item:has(input:focus-visible)) {
-  outline: 2px solid #1677ff; outline-offset: -1px;
-}
+.alarm-widget-switch { max-width: 100%; overflow-x: auto; }
 .alarm-widget-content { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
 .alarm-widget:not(.alarm-widget-metric) .alarm-widget-content { padding: 16px; }
 .alarm-widget:not(.alarm-widget-metric) .alarm-widget-ranking { padding-top: 12px; }

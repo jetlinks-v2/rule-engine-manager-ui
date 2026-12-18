@@ -20,28 +20,6 @@
     "buttons": [],
     "children": [
       {
-        "code":"rule-engine/ProcessTemplate","id":"thing-process-template","name":"过程模板","url":"/rule-engine/process-templates","icon":"ApartmentOutlined","sortIndex":50,"showPage":["process-template"],
-        "i18nMessages":{"name":{"zh_CN":"过程模板","en_US":"Process templates","en":"Process templates","ja_JP":"プロセステンプレート"}},
-        "buttons":[
-          {"id":"view","name":"查看","permissions":[{"permission":"process-template","actions":["query"]}]},
-          {"id":"save","name":"配置","permissions":[{"permission":"process-template","actions":["query","save"]}]}
-        ]
-      },
-      {
-        "code":"rule-engine/Process","id":"thing-process","name":"过程管理","url":"/rule-engine/processes","icon":"DeploymentUnitOutlined","sortIndex":60,"showPage":["process-config"],
-        "i18nMessages":{"name":{"zh_CN":"过程管理","en_US":"Processes","en":"Processes","ja_JP":"プロセス管理"}},
-        "buttons":[
-          {"id":"view","name":"查看","permissions":[{"permission":"process-config","actions":["query"]},{"permission":"process-template","actions":["query"]},{"permission":"relation","actions":["query"]}]},
-          {"id":"configure","name":"配置","permissions":[{"permission":"process-config","actions":["query","save"]},{"permission":"process-template","actions":["query"]},{"permission":"relation","actions":["query"]}]},
-          {"id":"remove","name":"恢复继承","permissions":[{"permission":"process-config","actions":["delete"]}]},
-          {"id":"start","name":"发起","permissions":[{"permission":"process-config","actions":["save"]}]},
-          {"id":"stop","name":"停止","permissions":[{"permission":"process-config","actions":["save"]}]},
-          {"id":"reconcile","name":"核对","permissions":[{"permission":"process-config","actions":["save"]}]},
-          {"id":"resume","name":"恢复","permissions":[{"permission":"process-config","actions":["save"]}]},
-          {"id":"resolve","name":"人工核实","permissions":[{"permission":"process-config","actions":["save"]}]}
-        ]
-      },
-      {
         "code": "rule-engine/Instance",
         "name": "规则编排",
         "i18nMessages": {
@@ -440,6 +418,8 @@
           }
         ],
         "buttons": [
+          {"id":"executionView","name":"查看执行状态","i18nMessages":{"name":{"zh_CN":"查看执行状态","en_US":"View execution status","en":"View execution status","ja":"実行状態の表示","ja_JP":"実行状態の表示"}},"permissions":[{"permission":"process-execution","actions":["query"]}]},
+          {"id":"executionRecover","name":"恢复与核实执行","i18nMessages":{"name":{"zh_CN":"恢复与核实执行","en_US":"Recover and verify execution","en":"Recover and verify execution","ja":"実行の復旧と確認","ja_JP":"実行の復旧と確認"}},"permissions":[{"permission":"process-execution","actions":["query","recover"]}]},
           {
             "id": "delete",
             "name": "删除",

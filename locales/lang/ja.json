@@ -1670,7 +1670,7 @@
   "IotSceneLinkage.operations.confirmedRejected": "拒否を確認",
   "IotSceneLinkage.operations.outputRequired": "後続の処理には元の出力が必要です。成功の通知は提供元から受け取る必要があります。",
   "IotSceneLinkage.operations.progressForbidden": "進捗を表示する権限がありません。",
-  "IotSceneLinkage.operations.managementDisabled": "実行管理が無効です。",
+  "IotSceneLinkage.operations.executionDisabled": "信頼性の高い実行が無効です。",
   "IotSceneLinkage.trigger.metric": "指標の更新",
   "IotSceneLinkage.triggerDesc.metric": "公開済みの指標出力で新しい結果が出るたびに起動します。",
   "IotSceneLinkage.metric.output": "指標出力",
