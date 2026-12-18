@@ -7,9 +7,9 @@ import { useCollectorActionResources } from '../action/Collector/useCollectorAct
 import { handleTimerOptions } from '../components/Timer/util'
 
 /** 触发弹窗只管理会话草稿；复用资源查询，确认后才按原生采集器协议提交。 */
-export function useCollectorTriggerDraft(props: { value: TriggerCollector; options: Record<string, any> }, onSave: (value: TriggerCollector, options: Record<string, any>) => void) {
+export function useCollectorTriggerDraft(props: { value?: TriggerCollector; options: Record<string, any> }, onSave: (value: TriggerCollector, options: Record<string, any>) => void) {
   const { t } = useI18n()
-  const original = cloneDeep(props.value || {})
+  const original: Partial<TriggerCollector> = cloneDeep(props.value || {})
   const handlerType = ref(['read', 'write', 'sub'].includes(original.operator || '') ? original.operator! : 'read')
   const resources = useCollectorActionResources(original.pointSelectInfo?.collectorId || '', original.pointSelectInfo?.channelId || props.options.channelId || '', handlerType)
   const resourceView = reactive(resources)

@@ -88,11 +88,11 @@ import DetailedEditorSectionHeader from './DetailedEditorSectionHeader.vue'
 import SceneEditorFooter from '../components/SceneEditorFooter.vue'
 import { useSceneDraftChanges } from '../useSceneLeaveGuard'
 import type { PreviewColumns } from './detailedRuleSummaryParts'
-import { computed, nextTick, onMounted, provide, ref, watch, type PropType } from 'vue'
+import { computed, nextTick, provide, ref, watch, type PropType } from 'vue'
 import { cloneDeep } from 'lodash-es'
 import { onlyMessage } from '@jetlinks-web-core/utils/comm'
 import { useI18n } from 'vue-i18n'
-import { querySceneSupportedActions, type SceneProviderInfo } from '../../../../api/scene-linkage'
+import type { SceneProviderInfo } from '../../../../api/scene-linkage'
 import { useSceneTermColumns } from '../../../Scene/Save/components/Terms/useSceneTermColumns'
 import DetailedTriggerNode from './DetailedTriggerNode.vue'
 import Device from '../../../Scene/Save/Device/index.vue'
@@ -104,12 +104,12 @@ import DetailedSceneExecution from './DetailedSceneExecution.vue'
 import DetailedTimerTrigger from './DetailedTimerTrigger.vue'
 import SceneEditorWorkspace from '../components/SceneEditorWorkspace.vue'
 import TriggerPickerModal, { type TriggerPickerOption } from '../components/TriggerPickerModal.vue'
-import { MULTI_TRIGGER_PROVIDERS, normalizeResult } from '../../utils'
+import { MULTI_TRIGGER_PROVIDERS } from '../../utils'
 import { type SceneEditorMode, type SceneRuleRecord } from '../editorMode'
 import { findSceneCondition } from '../../sceneRule'
 import { useDetailedSceneDraft } from './useDetailedSceneDraft'
 import { assignmentKey, defaultBranches } from '@rule-engine-manager-ui/store/scene'
-import { SCENE_TRIGGER_CATEGORIES, SCENE_TRIGGER_CATEGORY_ORDER } from '../triggerPickerOptions'
+import { sceneTriggerOptions } from '../triggerPickerOptions'
 import { provideSceneNotifyLabels } from './useSceneNotifyLabels'
 const props = defineProps({
   rule: {
@@ -127,6 +127,10 @@ const props = defineProps({
   triggerProviders: {
     type: Array as PropType<SceneProviderInfo[]>,
     default: () => [],
+  },
+  actionProviders: {
+    type: Array as PropType<SceneProviderInfo[]>,
+    required: true,
   },
   lockedTriggerProviders: {
     type: Array as PropType<string[]>,
@@ -158,7 +162,24 @@ const timerTriggerRef = ref<{ openConfig: () => void }>()
 const collectorRef = ref<{ openConfig: () => void }>()
 const multiTriggerRef = ref<{ validate: () => string | undefined; openPicker: () => void }>()
 const saasTriggerRef = ref<{ validate: () => string | undefined; openConfig: () => void }>()
-const actionOptions = ref<SceneProviderInfo[]>([])
+const triggerOptions = computed(() => sceneTriggerOptions(props.triggerProviders, props.lockedTriggerProviders, t, 'detail'))
+// 触发类型锁只影响触发器编辑，不限制查询动作可以使用的告警来源。
+const alarmSources = computed(() => triggerOptions.value
+  .filter(item => item.provider === 'alarm')
+  .map(item => item.value === 'visual-alarm' ? 'visual-ai' as const : 'iot-device' as const))
+const actionOptions = computed(() => props.actionProviders
+  .filter(item => {
+    if (item.provider === 'alarm-record-query') return alarmSources.value.length > 0
+    if (item.provider === 'device-data') return props.supportedTriggers.includes('device')
+    // 旧通知、告警动作只用于历史场景回显。
+    return !['notify', 'alarm', 'trigger', 'relieve'].includes(item.provider)
+  })
+  .map(item => ({
+    ...item,
+    value: item.provider,
+    label: item.name || item.provider,
+    subLabel: item.description,
+  })))
 const termColumns = ref<PreviewColumns>({})
 const { queryTermColumns } = useSceneTermColumns()
 const readOnlyActionProviders = ref(['alarm', 'notify'])
@@ -170,57 +191,11 @@ provideSceneNotifyLabels(data)
 const nameRules = [{ required: true, message: t('IotSceneLinkage.message.nameRequired') }]
 const triggerRules = [{ required: true, message: t('IotSceneLinkage.message.triggerRequired') }]
 provide('action-options', actionOptions)
+provide('scene-alarm-sources', alarmSources)
 provide('readonly-action-providers', readOnlyActionProviders)
 // 详细模式复用原版动作树，但其资源选择入口需要采用新版范围选择流程。
 provide('scene-editor-mode', 'detail')
-const triggerIcons: Record<string, string> = {
-  device: 'ApiOutlined',
-  timer: 'ClockCircleOutlined',
-  collector: 'DatabaseOutlined',
-  alarm: 'AlertOutlined',
-  'ai-event': 'RadarChartOutlined',
-  manual: 'ThunderboltOutlined',
-  multi: 'ClusterOutlined',
-}
-const alarmPickerKinds = new Set(['iot-alarm', 'visual-alarm'])
 
-/** Provider 可能返回 i18n key 或已翻译文案，两种响应都统一为最终显示文本。 */
-function resolveProviderText(value: string | undefined, fallbackKey: string) {
-  return value?.startsWith('IotSceneLinkage.') ? t(value) : value || t(fallbackKey)
-}
-/**
- * 共有入口复用快速模式的名称和说明，详细模式独有 Provider 保留后端返回的文案。
- */
-function toTriggerPickerOption(item: SceneProviderInfo): TriggerPickerOption {
-  const category = SCENE_TRIGGER_CATEGORIES[item.provider as keyof typeof SCENE_TRIGGER_CATEGORIES]
-  return {
-    value: item.provider,
-    provider: item.provider,
-    icon: triggerIcons[item.provider] || 'ThunderboltOutlined',
-    label: category ? t(category.label) : resolveProviderText(item.name, `IotSceneLinkage.triggerType.${item.provider}`),
-    description: category ? t(category.description) : resolveProviderText(item.description, `IotSceneLinkage.triggerTypeDesc.${item.provider}`),
-  }
-}
-const triggerOptions = computed<TriggerPickerOption[]>(() => props.triggerProviders
-  // 多条件由“添加触发规则”自动升级，不作为独立的首次触发方式入口。
-  .filter(item => item.provider !== 'multi' && props.supportedTriggers.includes(item.provider))
-  .flatMap(item => {
-    const disabled = Boolean(props.lockedTriggerProviders.length && !props.lockedTriggerProviders.includes(item.provider))
-    const disabledReason = 'IotSceneLinkage.message.triggerProviderLocked'
-    if (item.provider === 'alarm') {
-      return [
-        { value: 'iot-alarm', provider: 'alarm', icon: 'AlertOutlined', label: t('IotSceneLinkage.triggerCategory.iotAlarm'), description: t('IotSceneLinkage.triggerCategoryDesc.iotAlarm'), disabled, disabledReason },
-        { value: 'visual-alarm', provider: 'alarm', icon: 'EyeOutlined', label: t('IotSceneLinkage.triggerCategory.visualAlarm'), description: t('IotSceneLinkage.triggerCategoryDesc.visualAlarm'), disabled, disabledReason },
-      ]
-    }
-    return [{ ...toTriggerPickerOption(item), disabled, disabledReason }]
-  }).sort((left, right) => {
-    const rank = (value: string) => {
-      const index = SCENE_TRIGGER_CATEGORY_ORDER.indexOf(value)
-      return index < 0 ? SCENE_TRIGGER_CATEGORY_ORDER.length : index
-    }
-    return rank(left.value) - rank(right.value)
-  }))
 // 首次与追加使用相同 Provider 入口，设备、定时的细分方式在后续配置弹窗选择。
 const multiTriggerOptions = computed<TriggerPickerOption[]>(() => triggerOptions.value.map(item => ({
   ...item,
@@ -264,9 +239,9 @@ function completeTriggerConfig() {
 
 async function selectTriggerFromPicker(pickerType: string) {
   triggerPickerVisible.value = false
-  const triggerType = alarmPickerKinds.has(pickerType) ? 'alarm' : pickerType
-  // 编辑场景删除后仍可重选，但不能通过选择器回调绕过已保存 Provider 的限制。
-  if (props.lockedTriggerProviders.length && !props.lockedTriggerProviders.includes(triggerType)) return
+  const option = triggerOptions.value.find(item => item.value === pickerType)
+  if (!option || option.disabled) return
+  const triggerType = option.provider
   // 重选当前触发方式不能清空已经填写的原版触发器配置。
   if (data.value.triggerType === triggerType) return
   triggerPending.value = triggerType !== 'manual'
@@ -333,19 +308,6 @@ async function convertTriggerToMulti() {
   // multi 容器在切换类型后才挂载，等待渲染完成再打开新增叶子的选择器。
   await nextTick()
   multiTriggerRef.value?.openPicker()
-}
-
-async function loadActionOptions() {
-  const response = await querySceneSupportedActions()
-  actionOptions.value = normalizeResult<SceneProviderInfo>(response).data
-    // 旧 notify 与场景告警动作仅用于历史数据只读兼容；告警记录查询仍是详细模式的普通动作。
-    .filter(item => !['notify', 'alarm', 'trigger', 'relieve'].includes(item.provider))
-    .map(item => ({
-      ...item,
-      value: item.provider,
-      label: item.name || item.provider,
-      subLabel: item.description,
-    }))
 }
 
 /** 保留后端字段名称、枚举与操作符元数据；同名列按事件源索引区分，不把内部路径直接展示给用户。 */
@@ -477,5 +439,4 @@ watch(() => props.rule, async rule => {
 }, { immediate: true, deep: true })
 // 字段名称只依赖触发器与条件树；不要监听完整草稿，以免名称、说明等编辑触发无关请求。
 watch(() => ({ trigger: data.value.trigger, branches: data.value.branches }), loadTermColumns, { deep: true, immediate: true })
-onMounted(() => void loadActionOptions())
 </script>

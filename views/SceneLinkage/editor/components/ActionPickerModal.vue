@@ -32,10 +32,6 @@
 </template>
 
 <script setup lang="ts">
-import { computed, type PropType } from 'vue'
-import { useI18n } from 'vue-i18n'
-
-type ActionType = string
 export type ActionPickerItem = {
   value: string
   provider?: string
@@ -45,53 +41,12 @@ export type ActionPickerItem = {
   disabled?: boolean
 }
 
-const props = defineProps({
-  open: { type: Boolean, default: false },
-  supportedActions: { type: Array as PropType<string[]>, default: () => [] },
-  // 详细模式可传入后端支持的完整动作集合；快速模式继续使用固定的三项快捷动作。
-  actions: { type: Array as PropType<ActionPickerItem[]>, default: () => [] },
-})
-const emit = defineEmits<{
-  cancel: []
-  selectDelay: []
-  selectDevice: []
-  selectNotify: []
-  select: [type: string]
-}>()
+const props = defineProps<{ open: boolean; actions: ActionPickerItem[] }>()
+const emit = defineEmits<{ cancel: []; select: [type: string] }>()
 
-const { t } = useI18n()
-const defaultActions = computed<ActionPickerItem[]>(() => [
-  {
-    value: 'delay' as const,
-    provider: 'delay',
-    icon: 'ClockCircleOutlined',
-    label: t('IotSceneLinkage.action.delay'),
-    description: t('IotSceneLinkage.actionDesc.delay'),
-  },
-  {
-    value: 'device' as const,
-    provider: 'device',
-    icon: 'ControlOutlined',
-    label: t('IotSceneLinkage.action.device'),
-    description: t('IotSceneLinkage.actionDesc.device'),
-  },
-  {
-    value: 'sceneNotify' as const,
-    provider: 'sceneNotify',
-    icon: 'NotificationOutlined',
-    label: t('IotSceneLinkage.action.sendNotify'),
-    description: t('IotSceneLinkage.actionDesc.notify'),
-  },
-].filter(item => props.supportedActions.includes(item.provider || item.value)))
-const actions = computed(() => props.actions.length ? props.actions : defaultActions.value)
-
-function select(type: ActionType) {
-  const item = actions.value.find(action => action.value === type)
-  if (item?.disabled) return
-  emit('select', type)
-  if (type === 'delay') emit('selectDelay')
-  else if (type === 'device') emit('selectDevice')
-  else emit('selectNotify')
+function select(type: string) {
+  const item = props.actions.find(action => action.value === type)
+  if (item && !item.disabled) emit('select', type)
 }
 </script>
 

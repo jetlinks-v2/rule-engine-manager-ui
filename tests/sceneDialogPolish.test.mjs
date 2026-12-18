@@ -86,6 +86,22 @@ test('action insertion accepts providers without optional columns metadata and r
   visible.value = true; h.onCancel(); assert.equal(visible.value, false)
 })
 
+test('告警查询只开放可用来源，切换时清除原来源的引用并保留已有规则回显', () => {
+  const sources = ref(['visual-ai']), draft = ref()
+  const { toAlarmDraft, selectSource } = bindings('Scene/Save/action/AlarmRecordQuery/index.vue', ['toAlarmDraft', 'selectSource'], { draft, sources })
+  draft.value = toAlarmDraft({}, {})
+  assert.equal(draft.value.targetType, 'aiTaskMediaTarget')
+  selectSource('iot-device')
+  assert.equal(draft.value.sourceKind, 'visual-ai')
+  draft.value = toAlarmDraft({ targetType: 'device', alarmConfigId: 'iot', productId: 'p' }, {})
+  assert.equal(draft.value.sourceKind, 'iot-device')
+  sources.value = ['iot-device', 'visual-ai']
+  selectSource('visual-ai')
+  assert.equal(draft.value.targetType, 'aiTaskMediaTarget')
+  assert.equal(draft.value.alarmConfigId, undefined)
+  assert.equal(draft.value.options.productId, undefined)
+})
+
 test('alarm query draft confirmation preserves provider-specific configuration and source metadata', () => {
   const events = [], draft = ref({ sourceKind: 'visual-ai', alarmConfigId: 'rule', options: { alarmConfigName: '入侵告警', sceneId: 'scene', taskTarget: 'target' } })
   const h = bindings('Scene/Save/action/AlarmRecordQuery/index.vue', ['save'], { draft, emit: (...args) => events.push(args) })
