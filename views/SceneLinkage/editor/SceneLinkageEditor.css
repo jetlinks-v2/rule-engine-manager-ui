@@ -744,3 +744,12 @@
 .scene-editor__custom-repeat > .ant-radio-group { display: inline-flex; flex: none; align-self: flex-start; white-space: nowrap; }
 .scene-editor__custom-repeat .ant-radio-button-wrapper { min-width: 80px; text-align: center; }
 .scene-editor__repeat-options { width: 100%; }
+
+.scene-editor__rule-card .scene-comparison {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}

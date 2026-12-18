@@ -28,6 +28,7 @@ import SceneSummaryParts from './SceneSummaryParts.vue'
 import { quickTriggerSummaryParts } from '../quickTriggerSummary'
 import { actionNodeSummaryParts } from '../actionNodeSummary'
 import { conditionNodeSummaryParts } from '../conditionNodeSummary'
+import { comparisonText } from '../operations/conditions'
 import { summaryField, summaryPartsText } from '../summaryParts'
 import { computed, ref, watch, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -51,6 +52,7 @@ const resolved = ref(false)
 const hasRuleConfiguration = computed(() => Boolean(
   props.form.triggerKind
   || props.form.multiTriggers?.length
+  || props.form.comparisons.length
   || props.form.additionalConditions.length
   || props.form.actions.length,
 ))
@@ -95,7 +97,10 @@ const triggerSummaries = computed(() => triggerForms.value.map(form => {
   return { text: summaryPartsText(parts), title: summaryPartsText(parts), parts }
 }).filter(item => item.text))
 // 仅触发设置中的生效时段受开关影响，单独添加的时间条件仍参与规则。
-const conditionSummaries = computed(() => props.form.additionalConditions
+const conditionSummaries = computed(() => props.form.comparisons.map(row => {
+  const value = comparisonText(row, t)
+  return { value, title: value, parts: [summaryField(value)] }
+}).concat(props.form.additionalConditions
   .filter(condition => condition.type !== 'timeRange' || condition.source !== 'effective-period' || props.form.debounceEnabled)
   .map(condition => {
     const parts = conditionNodeSummaryParts(condition, t, condition.type === 'deviceProperty'
@@ -103,7 +108,7 @@ const conditionSummaries = computed(() => props.form.additionalConditions
       : condition.type === 'alarmState' ? { target: productName(condition.alarm.options?.productId), alarm: alarmName(condition.alarm) } : {})
     const value = summaryPartsText(parts)
     return { value, title: value, parts }
-  }))
+  })))
 
 const actionSummaries = computed(() => props.form.actions.map(action => {
   const config = action.config || {}

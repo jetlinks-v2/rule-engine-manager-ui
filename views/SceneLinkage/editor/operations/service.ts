@@ -1,7 +1,11 @@
+import { loadObjectSourceCapabilities, loadTypeSourceCapabilities } from '../../../../api/objectSources'
+import { isEqual } from 'lodash-es'
+import { comparable, triggerField, type Operand } from './conditions'
 import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
 import { matchesOperation, operationOptions, scalarType, type Option } from './catalog'
 import { getProduct, querySceneSupportedActions, type SceneProviderInfo } from '../../../../api/scene-linkage'
-import { PROCESS_EXECUTOR, normalizeResult, toForm, type SceneLinkageForm } from '../../utils'
+import { getSceneCompatibility } from '../../sceneCompatibility'
+import { PROCESS_EXECUTOR, hasTriggerTerm, normalizeResult, toForm, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { MetricConfig } from '../../../../components/Metric/types'
 import { readSequence, SUBJECT, targetSpec, type Reading, type Operation, type OperationTarget } from './sequence'
@@ -10,7 +14,7 @@ interface SavedAction { executor?: string; configuration?: Record<string, unknow
 interface SavedRule {
   options?: { editorMode?: string }
   actions?: SavedAction[]
-  branches?: { then?: { actions?: SavedAction[] }[] }[]
+  branches?: { condition?: unknown; then?: { actions?: SavedAction[] }[] }[]
 }
 
 export interface TriggerEventMetadata {
@@ -33,7 +37,7 @@ export function triggerReading(form: SceneLinkageForm, properties: ObjectPropert
     return { configId, id: outputId, name: label, type, unit }
   }
   const event = form.triggerKind === 'event' && form.eventId && form.eventOutputId
-    && form.eventTermValue !== undefined && form.eventTermValue !== '' ? events.find(item => item.id === form.eventId) : undefined
+    && hasTriggerTerm(form.eventTermType, form.eventTermValue) ? events.find(item => item.id === form.eventId) : undefined
   const source = event ? eventOutputs(event).find(field => field.id === form.eventOutputId)
     : form.triggerKind === 'property' ? properties.find(field => field.id === form.propertyId) : undefined
   const type = scalarType(source?.valueType)
@@ -62,6 +66,7 @@ export async function currentMetric(selection: NonNullable<SceneLinkageForm['met
 export async function checkSceneOperations(scene: SavedRule) {
   if (scene.options?.editorMode !== 'quick') return true
   try {
+    if (scene.branches?.some(branch => branch.condition != null) && !getSceneCompatibility(scene).supported) return false
     const form = toForm(scene)
     if (form.triggerKind === 'metric') {
       if (!form.metric?.configId || !form.metric.outputId) return false
@@ -78,7 +83,8 @@ export async function checkSceneOperations(scene: SavedRule) {
     const reliable = configuration?.reliable === true
     if (reliable && !provider.reliableExecution) return false
     let reading: Reading | undefined
-    if (steps.some(step => step.args.some(arg => arg.reading))) {
+    if (steps.some(step => step.args.some(arg => arg.reading))
+      || form.comparisons.some(row => row.left.path || ('path' in row.right && row.right.path))) {
       if (form.triggerKind === 'metric') {
         reading = triggerReading(form, [], [])
       } else {
@@ -90,6 +96,7 @@ export async function checkSceneOperations(scene: SavedRule) {
       }
       if (!reading) return false
     }
+    if (!await checkConditions(form, reading)) return false
     return matchesGroup(steps, await loadCatalogs(steps, undefined, triggerObject(form)), reading, reliable)
   } catch { return false }
 }
@@ -123,10 +130,10 @@ export function triggerObject(form: SceneLinkageForm): TriggerObject | undefined
 const targetKey = ({ target }: Operation) => JSON.stringify([targetSpec(target), target.subjectKey])
 
 /** 预览只读当前可见的唯一终点，执行配置始终保留原起点和关系路径。 */
-export async function targetOptions(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal) {
+export async function resolveTarget(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal) {
   const api = objectCapabilitiesApi({})
   const dynamic = target.id === SUBJECT
-  if (dynamic && (target.type !== subject?.type || target.subjectKey !== subject?.subjectKey)) return []
+  if (dynamic && (target.type !== subject?.type || target.subjectKey !== subject?.subjectKey)) return
   let type = target.type, id = dynamic ? subject?.id : target.id
   if (target.related) {
     let depth = 0
@@ -141,7 +148,60 @@ export async function targetOptions(target: OperationTarget, subject?: TriggerOb
       id = result.objects[0].id
     }
   }
-  return operationOptions(await api.models(type, id, signal))
+  return { type, id }
+}
+
+export function operandTarget(field?: Operand): OperationTarget | undefined {
+  const root = field?.object
+  return root?.objectId ? { type: root.objectType, id: root.objectId, name: field?.rootName,
+    related: root.related, subjectKey: field?.subjectKey } : undefined
+}
+
+export async function propertyOptions(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal): Promise<Operand[]> {
+  const selected = await resolveTarget(target, subject, signal)
+  if (!selected) return []
+  const items = selected.id ? await loadObjectSourceCapabilities(selected.type, selected.id, signal)
+    : await loadTypeSourceCapabilities(selected.type, signal)
+  return items.flatMap(item => {
+    const ref = item.reference
+    if (ref.provider !== 'objects' || ref.sourceType !== 'property' || !item.capabilities?.includes('current')) return []
+    const { providerId, property } = ref.configuration
+    const metadata = item.metadata.valueType
+    const valueType = scalarType(metadata as Parameters<typeof scalarType>[0])
+    if (!valueType || typeof providerId !== 'string' || !providerId || typeof property !== 'string' || !property) return []
+    return [{ object: targetSpec(target), memberProvider: providerId, property, valueType, label: item.name,
+      unit: typeof metadata?.unit === 'string' ? metadata.unit : undefined,
+      rootName: target.name, ...(target.subjectKey ? { subjectKey: target.subjectKey } : {}) }]
+  })
+}
+
+export async function checkConditions(form: SceneLinkageForm, reading?: Reading) {
+  const fields = new Map<string, Operand[]>()
+  const subject = triggerObject(form)
+  try {
+    for (const { left, right, operator } of form.comparisons) {
+      if (!comparable(left, right, operator)) return false
+      for (const field of 'value' in right ? [left] : [left, right]) {
+        if (field.path) {
+          if (!reading || !isEqual(field.path, triggerField(reading).path)
+            || field.valueType !== reading.type || field.unit !== reading.unit) return false
+          continue
+        }
+        const target = operandTarget(field)
+        if (!target) return false
+        const key = JSON.stringify([field.object, field.subjectKey])
+        if (!fields.has(key)) fields.set(key, await propertyOptions(target, subject))
+        if (!fields.get(key)?.some(item => item.memberProvider === field.memberProvider
+          && item.property === field.property && item.valueType === field.valueType && item.unit === field.unit)) return false
+      }
+    }
+    return true
+  } catch { return false }
+}
+
+export async function targetOptions(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal) {
+  const selected = await resolveTarget(target, subject, signal)
+  return selected ? operationOptions(await objectCapabilitiesApi({}).models(selected.type, selected.id, signal)) : []
 }
 
 /** 操作排序和参数不影响目标的能力目录。 */

@@ -1,3 +1,5 @@
+import { PROCESS_EXECUTOR } from './editor/operations/sequence'
+import { encodeConditions, decodeConditions, type Comparison } from './editor/operations/conditions'
 import { randomNumber } from '@jetlinks-web/utils'
 import type { SceneEditorMode } from './editor/editorMode'
 import type { MetricConfig } from '../../components/Metric/types'
@@ -17,7 +19,7 @@ export const formatSceneDuration = (t: SceneTranslator, seconds: number) => seco
 
 /** 与后端 MultiTrigger 约定保持一致，手动、采集及嵌套组合不参与任一触发。 */
 export const MULTI_TRIGGER_PROVIDERS = ['device', 'timer', 'alarm', 'ai-event'] as const
-export const PROCESS_EXECUTOR = 'thing-process'
+export { PROCESS_EXECUTOR } from './editor/operations/sequence'
 
 export const AI_EVENT_RESULT_COLUMNS = ['hitResults', 'maxTargetScore', 'targetCount', 'results', 'numberResults'] as const
 
@@ -162,6 +164,8 @@ export interface SceneLinkageForm {
   intervalUnit: 'seconds' | 'minutes' | 'hours'
   alarm: SceneAlarmTriggerConfig
   aiEvent: SceneAiEventTriggerConfig
+  comparisons: Comparison[]
+  legacyActions?: boolean
   additionalConditions: SceneConditionForm[]
   actions: SceneActionForm[]
   multiTriggers?: SceneMultiTriggerForm[]
@@ -227,6 +231,8 @@ export const defaultForm = (): SceneLinkageForm => ({
   intervalUnit: 'minutes',
   alarm: { modes: [] },
   aiEvent: { mediaTargets: [] },
+  comparisons: [],
+  legacyActions: false,
   additionalConditions: [],
   actions: [],
 })
@@ -504,6 +510,8 @@ export const toForm = (detail: any): SceneLinkageForm => {
     id: scene.id,
     editorMode: scene.options?.editorMode === 'detail' ? 'detail' : 'quick',
     branchId: scene.branches?.[0]?.branchId,
+    legacyActions: rawSourceActions.some((action: any) => action.executor !== PROCESS_EXECUTOR),
+    comparisons: decodeConditions(scene.branches?.[0]?.condition, scene.branches?.[0]?.options?.conditionLabels) || [],
     name: scene.name,
     description: scene.description,
     summary: scene.options?.summary || '',
@@ -528,12 +536,12 @@ export const toForm = (detail: any): SceneLinkageForm => {
     eventName: scene.options?.trigger?.action,
     eventOutputId: eventTriggerTerm?.column?.replace(/^event\.data\./, ''),
     eventTermType: eventTriggerTerm?.termType || 'eq',
-    eventTermValue: eventTriggerTerm?.value,
+    eventTermValue: eventTriggerTerm?.termType === 'notnull' ? undefined : eventTriggerTerm?.value,
     deviceState: String(deviceStateTriggerTerm?.value) === '1' ? 'online' : deviceStateTriggerTerm ? 'offline' : 'any',
     deviceStateTriggerMode: branchShakeLimit.enabled && branchShakeLimit.continuous ? 'sustained' : 'immediate',
     deviceStateSustainedTime: Number(branchShakeLimit.time || 30),
     termType: propertyTriggerTerm?.termType || 'eq',
-    termValue: propertyTriggerTerm?.value,
+    termValue: propertyTriggerTerm?.termType === 'notnull' ? undefined : propertyTriggerTerm?.value,
     alarm: {
       alarmConfigId: trigger.configuration?.alarmConfigId,
       targetType: trigger.configuration?.targetType,
@@ -605,6 +613,14 @@ const timerCron = (form: SceneLinkageForm) => {
         : '*'
   return `0 ${minute} ${hour} ? * ${days}`
 }
+
+export const hasTriggerTerm = (type?: string, value?: unknown) =>
+  type === 'notnull' || (value !== undefined && value !== null && value !== '')
+
+// 规则引擎会忽略未提供 value 的叶子。沿用详细编辑器的一元判断格式，不把占位值回填为阈值。
+const triggerTerm = (column: string, termType = 'eq', value?: string | number | boolean) => ({
+  column, termType, value: termType === 'notnull' ? { source: 'manual', value: 1 } : value,
+})
 
 export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneConditionColumns = {}) => {
   const createId = () => randomNumber()
@@ -721,11 +737,11 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
           rolling: true,
         }
     : undefined
-  const triggerTerms = form.triggerKind === 'property' && form.propertyId && form.termValue !== undefined && form.termValue !== ''
-    ? [{ column: `properties.${form.propertyId}.current`, termType: form.termType, value: form.termValue }]
+  const triggerTerms = form.triggerKind === 'property' && form.propertyId && hasTriggerTerm(form.termType, form.termValue)
+    ? [triggerTerm(`properties.${form.propertyId}.current`, form.termType, form.termValue)]
     : []
-  const eventTriggerTerms = form.triggerKind === 'event' && form.eventOutputId && form.eventTermValue !== undefined && form.eventTermValue !== ''
-    ? [{ column: `event.data.${form.eventOutputId}`, termType: form.eventTermType || 'eq', value: form.eventTermValue }]
+  const eventTriggerTerms = form.triggerKind === 'event' && form.eventOutputId && hasTriggerTerm(form.eventTermType, form.eventTermValue)
+    ? [triggerTerm(`event.data.${form.eventOutputId}`, form.eventTermType, form.eventTermValue)]
     : []
   const stateTriggerTerms = form.triggerKind === 'state' && form.deviceState !== 'any'
     ? [{ column: 'deviceState', termType: 'eq', value: form.deviceState === 'online' ? '1' : '-1' }]
@@ -766,6 +782,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
             debounceEnabled: false,
             branchId: undefined,
             actions: [],
+            comparisons: [],
             additionalConditions: [],
             multiTriggers: undefined,
           })
@@ -782,10 +799,8 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   }
   let deviceConditionIndex = 0
   let alarmStateConditionIndex = 0
-  let conditionActionIndex = 0
   const conditionActions = form.additionalConditions.flatMap(condition => {
     if (condition.type === 'timeRange') return []
-    const actionIndex = ++conditionActionIndex
     if (condition.type === 'deviceProperty') {
       const column = conditionColumns.devicePropertyColumns?.[deviceConditionIndex++]
       return [{
@@ -846,7 +861,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     .filter(condition => condition.source !== 'effective-period' || form.debounceEnabled)
   const createTimeTerm = (start: string, end: string) => ({
     column: '_now',
-    value: { source: 'manual', value: [`${start}:00`, `${end}:00`] },
+    value: { source: 'manual', value: [start, end].map(time => time.length === 5 ? `${time}:00` : time) },
     type: 'and',
     termType: 'btw',
     options: [],
@@ -863,8 +878,8 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
           termType: 'eq',
           options: [],
           terms: [
-            createTimeTerm('20:00', '23:59:59'),
-            { ...createTimeTerm('00:00', '08:00'), type: 'or' },
+            createTimeTerm(range.start, '23:59:59'),
+            { ...createTimeTerm('00:00', range.end), type: 'or' },
           ],
         }
       : {
@@ -872,8 +887,11 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
           type: index ? 'or' : 'and',
         }),
   }))
-  // 手动触发不会为首个动作建立分支条件连线，使用零时长节点将时间条件转移到后续动作连线。
-  const manualTimeRangeGate = form.triggerKind === 'manual' && timeConditionTerms.length
+  // 已有串行动作保留原判断位置。新过程场景的所有条件都在进入动作前求值。
+  const legacy = form.legacyActions || conditionActions.length || form.actions.some(action => action.type !== PROCESS_EXECUTOR)
+  const { condition, labels } = encodeConditions(form.comparisons || [])
+  if (condition && (legacy || form.actions.length > 1)) throw new Error('Object conditions require one process action')
+  const manualTimeRangeGate = legacy && form.triggerKind === 'manual' && timeConditionTerms.length
     ? [{
         executor: 'delay',
         delay: { time: 0, unit: 'seconds' },
@@ -894,17 +912,18 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     return { actionId, executor: action.type, [action.type]: action.config, options }
   })]
   // 分支模式会禁用触发 SQL 的 where，属性触发条件必须放在首分支中才能拦截动作。
-  const branchWhen = multiTriggers ? [] : [
+  const branchWhen = multiTriggers ? timeConditionTerms : [
     ...triggerTerms,
     ...eventTriggerTerms,
     ...stateTriggerTerms,
     ...aiEventTriggerTerms,
     ...visualAiAlarmTriggerTerms,
-    ...(form.triggerKind !== 'manual' ? timeConditionTerms : []),
+    ...(!legacy || form.triggerKind !== 'manual' ? timeConditionTerms : []),
   ]
   const branchId = form.branchId || (form.branchId = createId())
   const branches = [{
     when: branchWhen,
+    ...(!legacy && { condition, options: { conditionLabels: labels } }),
     then: [{ parallel: false, actions }],
     branchId,
     branchName: '条件 1',

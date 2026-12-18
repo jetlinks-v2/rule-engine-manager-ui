@@ -1,0 +1,86 @@
+import { isEqual } from 'lodash-es'
+import type { ObjectSpec } from '@jetlinks-web-core/components'
+import { readingPath, scalar, type Reading, type ScalarType } from './sequence'
+
+export type Field = {
+  valueType: ScalarType
+  unit?: string
+  path?: string[]
+  object?: ObjectSpec
+  subjectKey?: 'id'
+  memberProvider?: string
+  property?: string
+}
+export type Operand = Field & { label: string; rootName?: string }
+export type Constant = { value: string | boolean | number }
+export type Comparison = { left: Operand; operator: string; right: Operand | Constant }
+export const triggerField = (reading: Reading): Operand => ({
+  label: reading.name, unit: reading.unit, valueType: reading.type, path: readingPath(reading),
+})
+export const operators: Record<string, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' }
+export const comparable = (left: Operand, right: Comparison['right'], operator: string) => {
+  if (!Object.hasOwn(operators, operator) || (left.valueType !== 'number' && !['eq', 'ne'].includes(operator))) return false
+  if ('value' in right) return scalar(right.value) && typeof right.value === left.valueType
+  return left.valueType === right.valueType && (left.unit || '') === (right.unit || '')
+}
+
+type Label = Pick<Operand, 'label' | 'rootName'>
+type Node = Record<string, unknown>
+const record = (value: unknown): value is Node => !!value && typeof value === 'object' && !Array.isArray(value)
+const json = <T>(value: T): T => JSON.parse(JSON.stringify(value))
+
+/** 编辑标签只写 options。运行时按引用绑定变量，不从显示名称猜测成员或取值路径。 */
+export function encodeConditions(rows: Comparison[]) {
+  const inputs: Record<string, Field> = {}, labels: Record<string, Label> = {}
+  const reference = ({ label, rootName, ...field }: Operand) => {
+    const id = Object.keys(inputs).find(key => isEqual(inputs[key], field)) || 'v' + Object.keys(inputs).length
+    inputs[id] = field
+    labels[id] = { label, rootName }
+    return { type: 'reference', id, path: [] }
+  }
+  const operands = rows.map(({ left, operator, right }) => {
+    if (!comparable(left, right, operator)) throw new Error('Invalid scene comparison')
+    return { type: 'binary', operator, left: reference(left), right: 'value' in right
+      ? { type: 'literal', valueType: typeof right.value === 'number' ? 'double' : typeof right.value, value: right.value }
+      : reference(right) }
+  })
+  const root = operands.length === 1 ? operands[0] : { type: 'logical', operator: 'and', operands }
+  return { condition: rows.length ? { inputs, expression: { version: 1, root } } : null, labels }
+}
+
+/** 只接受快捷编辑器能够无损回写的表达式，其他表达式不允许在此静默降级。 */
+export function decodeConditions(condition: unknown, labels: Record<string, Label> = {}): Comparison[] | undefined {
+  if (condition == null) return []
+  if (!record(condition) || !record(condition.inputs) || !record(condition.expression)) return
+  const inputs = condition.inputs, root = condition.expression.root
+  if (!record(root)) return
+  const nodes = root.type === 'logical' ? root.operands : [root]
+  if (!Array.isArray(nodes)) return
+  const read = (ref: unknown): Operand | undefined => {
+    if (!record(ref) || typeof ref.id !== 'string') return
+    const field = inputs[ref.id]
+    if (!record(field) || !['number', 'boolean', 'string'].includes(String(field.valueType))) return
+    if (field.path ? !Array.isArray(field.path) : !record(field.object) || !field.memberProvider || !field.property) return
+    const display = labels?.[ref.id]
+    return { ...field as Field, label: display?.label || String(field.property || ref.id),
+      rootName: display?.rootName }
+  }
+  const rows: Comparison[] = []
+  for (const node of nodes) {
+    if (!record(node) || !record(node.right) || typeof node.operator !== 'string') return
+    const left = read(node.left), right = node.right.type === 'literal' && scalar(node.right.value)
+      ? { value: node.right.value } : read(node.right)
+    if (!left || !right || !comparable(left, right, node.operator)) return
+    rows.push({ left, operator: node.operator, right })
+  }
+  if (isEqual(json(encodeConditions(rows).condition), json(condition))) return rows
+}
+
+export function comparisonText(row: Comparison, t: (key: string, params?: Record<string, unknown>) => string) {
+  const display = (field: Operand) => {
+    const root = field.rootName || (field.object ? field.object.objectId : t('IotSceneLinkage.compare.trigger'))
+    const path = field.object?.related ? t('IotSceneLinkage.operations.relatedTarget', { name: root }) : root
+    return [path, field.label, field.unit].filter(Boolean).join(' · ')
+  }
+  return [display(row.left), operators[row.operator], 'value' in row.right ? String(row.right.value) : display(row.right)].join(' ')
+}

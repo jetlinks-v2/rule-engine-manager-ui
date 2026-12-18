@@ -32,28 +32,33 @@ import type { SceneConditionForm } from '../../utils'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
+  legacy: Boolean,
   showTimeRange: { type: Boolean, default: true },
 })
 const emit = defineEmits<{
   (event: 'cancel'): void
+  (event: 'compare'): void
   (event: 'select', value: Exclude<SceneConditionForm['type'], 'alarmState'>): void
   (event: 'select-alarm-source', source: 'iot-device' | 'visual-ai'): void
 }>()
 
 const { t } = useI18n()
-type ConditionPickerType = SceneConditionForm['type']
+type ConditionPickerType = SceneConditionForm['type'] | 'compare'
 const conditionTypes = computed(() => {
   const types: Array<{ key: string; value: ConditionPickerType; source?: 'iot-device' | 'visual-ai'; icon: string; label: string; description: string }> = [
     { key: 'timeRange', value: 'timeRange', icon: 'ClockCircleOutlined', label: t('IotSceneLinkage.condition.timeRange'), description: t('IotSceneLinkage.condition.timeRangeHint') },
+    { key: 'compare', value: 'compare', icon: 'ApartmentOutlined', label: t('IotSceneLinkage.compare.title'), description: t('IotSceneLinkage.compare.hint') },
     { key: 'deviceProperty', value: 'deviceProperty', icon: 'BarChartOutlined', label: t('IotSceneLinkage.condition.deviceProperty'), description: t('IotSceneLinkage.condition.devicePropertyHint') },
     { key: 'iotAlarmState', value: 'alarmState', source: 'iot-device', icon: 'SafetyCertificateOutlined', label: t('IotSceneLinkage.condition.iotAlarmState'), description: t('IotSceneLinkage.condition.iotAlarmStateHint') },
     { key: 'visualAlarmState', value: 'alarmState', source: 'visual-ai', icon: 'EyeOutlined', label: t('IotSceneLinkage.condition.visualAlarmState'), description: t('IotSceneLinkage.condition.visualAlarmStateHint') },
   ]
-  return types.filter(item => props.showTimeRange || item.value !== 'timeRange')
+  return types.filter(item => item.value === 'timeRange' ? props.showTimeRange
+    : props.legacy ? item.value !== 'compare' : item.value === 'compare')
 })
 
 function selectType(type: { value: ConditionPickerType; source?: 'iot-device' | 'visual-ai' }) {
-  if (type.value === 'alarmState') emit('select-alarm-source', type.source || 'iot-device')
+  if (type.value === 'compare') emit('compare')
+  else if (type.value === 'alarmState') emit('select-alarm-source', type.source || 'iot-device')
   else emit('select', type.value)
 }
 </script>

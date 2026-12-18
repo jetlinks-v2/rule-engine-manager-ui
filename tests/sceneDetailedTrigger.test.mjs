@@ -1,3 +1,4 @@
+import utils from './sceneFormUtils.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -16,8 +17,6 @@ function load(file, mocks = {}) {
   new Function('require', 'exports', code)(id => mocks[id] ?? require(id), exports)
   return exports
 }
-let id = 0
-const utils = load('utils.ts', { '@jetlinks-web/utils': { randomNumber: () => ++id } })
 const conditions = load('sceneRule.ts')
 function bindings(file, names, context) {
   const { descriptor } = parse(readFileSync(new URL(file, base), 'utf8'))

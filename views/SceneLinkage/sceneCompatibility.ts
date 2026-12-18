@@ -1,3 +1,4 @@
+import { decodeConditions } from './editor/operations/conditions'
 import { PROCESS_EXECUTOR, AI_EVENT_RESULT_COLUMNS, isManualTimeRangeGate } from './utils'
 import { cloneDeep } from 'lodash-es'
 import { resolveInitialEditorMode } from './editor/editorMode'
@@ -88,6 +89,7 @@ function validateActions(branch: SceneRecord): SceneCompatibilityResult {
 
   const actions = asArray(groups[0].actions)
   const process = actions.find(action => action.executor === PROCESS_EXECUTOR)
+  if (branch.condition && (!process || actions.length !== 1)) return unsupported('IotSceneLinkage.message.unsupportedCondition')
   if (process && (actions.at(-1) !== process || !readSequence(process.configuration, process.options)
     || asArray(process.terms).length || actions.slice(0, -1).some(item =>
       !isManualTimeRangeGate(item) && !['device-data', 'alarm-record-query'].includes(item.executor)))) {
@@ -124,7 +126,7 @@ export function getSceneCompatibility(scene: unknown): SceneCompatibilityResult 
   const branches = asArray(scene.branches)
   if (asArray(scene.actions).length) return unsupported('IotSceneLinkage.message.unsupportedBranch')
   if (branches.length !== 1) return unsupported('IotSceneLinkage.message.unsupportedBranch')
-  if (asArray(branches[0].when).some(term => !isSupportedTerm(term))) {
+  if (!decodeConditions(branches[0].condition, branches[0].options?.conditionLabels) || asArray(branches[0].when).some(term => !isSupportedTerm(term))) {
     return unsupported('IotSceneLinkage.message.unsupportedCondition')
   }
   return validateActions(branches[0])
@@ -150,7 +152,9 @@ function stripTemplateInstanceFields(scene: unknown): unknown {
   if (Array.isArray(scene)) return scene.map(stripTemplateInstanceFields)
   if (!isRecord(scene)) return scene
   return Object.entries(scene).reduce<SceneRecord>((result, [key, value]) => {
-    if (key === 'configuration' && scene.executor === PROCESS_EXECUTOR) result[key] = cloneDeep(value)
+    // 条件变量 id 和过程中的对象 id 是执行语义，不属于场景实例字段。
+    if ((key === 'condition' && Array.isArray(scene.then)) ||
+      (key === 'configuration' && scene.executor === PROCESS_EXECUTOR)) result[key] = cloneDeep(value)
     else if (!TEMPLATE_OMIT_KEYS.has(key)) result[key] = Array.isArray(value)
       ? value.map(item => isRecord(item) || Array.isArray(item) ? stripTemplateInstanceFields(item) : item)
       : isRecord(value) ? stripTemplateInstanceFields(value) : value

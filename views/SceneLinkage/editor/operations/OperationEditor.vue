@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ObjectInputValue, ObjectReferenceSelect, RelationSelector } from '@jetlinks-web-core/components'
+import ObjectTargetPicker from './ObjectTargetPicker.vue'
+import { ObjectInputValue } from '@jetlinks-web-core/components'
 import { useI18n } from 'vue-i18n'
 import ThingModelSelect from '../components/ThingModelSelect.vue'
 import { toThingModelOptions } from '../thingModel'
@@ -11,8 +12,8 @@ import { useOperationEditor } from './useOperationEditor'
 const props = defineProps<{ initial?: Operation; target?: TriggerObject; reading?: Reading }>()
 const emit = defineEmits<{ cancel: []; apply: [operation: Operation] }>()
 const { t } = useI18n()
-const { types, type, picking, pending, failed, loadTypes, target, pickTarget, options, draft, choose, active, valid, fields,
-  origins, selection, subject, pickPath, loading, unavailable, refresh, changeField, setValue, useReading } = useOperationEditor(props)
+const { target, options, draft, choose, active, valid, fields,
+  loading, unavailable, refresh, changeField, setValue, useReading } = useOperationEditor(props)
 </script>
 
 <template>
@@ -21,22 +22,9 @@ const { types, type, picking, pending, failed, loadTypes, target, pickTarget, op
     <div class="operation-editor">
       <section>
         <h4>{{ t('IotSceneLinkage.operations.target') }}</h4>
-        <div v-if="!picking && target" class="operation-target">
-          <RelationSelector :value="selection" :options="origins" @change="pickPath" />
-          <a-button type="link" @click="picking = true">{{ t('IotSceneLinkage.operations.changeRoot') }}</a-button>
-        </div>
-        <a-spin v-else-if="pending" />
-        <a-button v-else-if="failed" type="link" @click="loadTypes">{{ t('IotSceneLinkage.action.retry') }}</a-button>
-        <div v-else-if="types.length" class="operation-types">
-          <a-button v-if="subject" type="link" @click="pickTarget(subject)">{{ subject.name }}</a-button>
-          <a-select v-model:value="type" show-search option-filter-prop="label" :options="types"
-            :placeholder="t('IotSceneLinkage.operations.category')" />
-          <ObjectReferenceSelect v-if="type" :key="type" :reference="{ targetType: type }" required
-            :label="t('IotSceneLinkage.operations.target')" @select="pickTarget" @cancel="target ? picking = false : emit('cancel')" />
-        </div>
-        <a-empty v-else :description="t('IotSceneLinkage.operations.emptyTargets')" />
+        <ObjectTargetPicker :initial="initial?.target" :target="props.target" @change="target = $event" @cancel="emit('cancel')" />
       </section>
-      <section v-if="target && !picking">
+      <section v-if="target">
         <p v-if="target.related" class="operation-hint">{{ t('IotSceneLinkage.operations.uniqueTarget') }}</p>
         <a-spin v-if="loading" />
         <p v-else-if="unavailable" role="alert">{{ t(target.related ? 'IotSceneLinkage.operations.relationFailed' : 'IotSceneLinkage.message.metadataLoadFailed') }}
@@ -77,10 +65,10 @@ const { types, type, picking, pending, failed, loadTypes, target, pickTarget, op
 </template>
 
 <style scoped>
-.operation-editor, .operation-inputs, .operation-types { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.operation-editor, .operation-inputs { display: grid; gap: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .operation-editor { padding-block: 12px; max-height: 62vh; overflow-y: auto; }
 .operation-editor h4 { margin-bottom: 8px; font-weight: 500; }
-.operation-target { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
 .operation-hint { color: var(--ant-color-text-secondary); font-size: 13px; }
 .operation-inputs { margin-top: 16px; }
 .operation-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }

@@ -1,10 +1,10 @@
 import { isEqual } from 'lodash-es'
 import type { ObjectReference, ObjectSpec, RelationSpec } from '@jetlinks-web-core/components'
-import { PROCESS_EXECUTOR } from '../../utils'
+export const PROCESS_EXECUTOR = 'thing-process'
 
 export const AUTOMATABLE = 'scene:automatable'
 type Scalar = number | boolean | string
-const readingPath = (reading: Reading) => reading.configId ? ['value'] : [reading.eventId ? 'data' : 'properties', reading.id]
+export const readingPath = (reading: Reading) => reading.configId ? ['value'] : [reading.eventId ? 'data' : 'properties', reading.id]
 export type ScalarType = 'number' | 'string' | 'boolean'
 export interface Reading { eventId?: string; configId?: string; id: string; name: string; type: ScalarType; unit?: string }
 export interface Argument {

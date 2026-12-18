@@ -11,7 +11,8 @@ import { matchesOperation, operationFields, operationOptions } from '../views/Sc
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, triggerReading } from '../views/SceneLinkage/editor/operations/service'
-import { checkSceneOperations, loadCatalogs, targetOptions } from '../views/SceneLinkage/editor/operations/service'
+import { comparable, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
+import { checkConditions, checkSceneOperations, loadCatalogs, targetOptions } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
 
@@ -459,4 +460,80 @@ test('preview resolves once per directed path, rejects incomplete targets and re
   result.objects.push({ type: 'pump', id: 'one' }, { type: 'pump', id: 'two' })
   await assert.rejects(targetOptions(target, subject))
   assert.deepEqual(await targetOptions(target, { type: 'space', id: 'one' }), [])
+})
+
+const relatedValue: Operand = {
+  object: { objectType: 'device', objectId: '$subject', related: { relation: 'feeds', objectType: 'pump' } },
+  memberProvider: 'pump', property: 'setpoint', label: '设定温度', valueType: 'number', unit: 'celsius',
+}
+
+test('comparisons survive edit, export and removal without adding lookup or gate actions', () => {
+  const form = toForm(request())
+  form.termType = 'notnull'
+  form.termValue = undefined
+  form.comparisons = [
+    { left: triggerField(reading), operator: 'gt', right: relatedValue },
+    { left: relatedValue, operator: 'ge', right: { value: 0 } },
+  ]
+  const scene = JSON.parse(JSON.stringify(buildRequest(form)))
+  const branch = scene.branches[0]
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  assert.deepEqual(branch.then[0].actions.map((action: any) => action.executor), ['thing-process'])
+  assert.deepEqual(branch.when, [{ column: 'properties.temperature.current', termType: 'notnull', value: { source: 'manual', value: 1 } }])
+  assert.equal(toForm(scene).propertyId, 'temperature')
+  assert.equal(toForm(scene).termValue, undefined)
+  assert.equal(branch.condition.inputs.v1.unit, 'celsius')
+  assert.deepEqual(branch.condition.inputs.v0.path, ['properties', 'temperature'])
+  assert.equal(branch.condition.expression.root.operator, 'and')
+  assert.equal(Object.keys(branch.condition.inputs).length, 2)
+  assert.deepEqual(branch.condition.inputs.v1.object, relatedValue.object)
+  assert.equal(branch.condition.inputs.v1.label, undefined)
+  assert.deepEqual(JSON.parse(JSON.stringify(toForm(scene).comparisons)), form.comparisons)
+  assert.deepEqual((toSceneTemplate(scene) as any).branches[0].condition, branch.condition)
+  const edited = toForm(scene)
+  edited.comparisons = []
+  assert.equal(mergeQuickDraft(scene, buildRequest(edited)).branches[0].condition, null)
+  branch.condition.expression.root.operator = 'or'
+  assert.equal(getSceneCompatibility(scene).supported, false)
+  return checkSceneOperations(scene).then(available => assert.equal(available, false))
+})
+
+test('manual scenes keep overnight periods and typed false on the branch before the process', () => {
+  const form = defaultForm()
+  form.triggerKind = 'manual'
+  form.actions = [sequenceAction([second])]
+  form.additionalConditions = [{ type: 'timeRange', ranges: [{ start: '22:15', end: '06:30' }] }]
+  const field: Operand = { object: { objectType: 'pump', objectId: '2' }, memberProvider: 'pump',
+    property: 'paused', label: '暂停', valueType: 'boolean' }
+  form.comparisons = [{ left: field, operator: 'eq', right: { value: false } }]
+  const scene = JSON.parse(JSON.stringify(buildRequest(form)))
+  const branch = scene.branches[0]
+  assert.deepEqual(branch.then[0].actions.map((action: any) => action.executor), ['thing-process'])
+  assert.deepEqual(branch.when[0].terms[0].terms.map((term: any) => term.value.value),
+    [['22:15:00', '23:59:59'], ['00:00:00', '06:30:00']])
+  assert.deepEqual(toForm(scene).comparisons[0].right, { value: false })
+  assert.equal(comparable(field, { value: 0 }, 'eq'), false)
+  assert.equal(comparable(field, { value: false }, 'gt'), false)
+  assert.equal(comparable(relatedValue, { ...relatedValue, unit: 'bar' }, 'gt'), false)
+})
+
+test('recheck compares only declared current properties on the unique authorized endpoint', async t => {
+  const form = toForm(request())
+  form.comparisons = [{ left: triggerField(reading), operator: 'gt', right: relatedValue },
+    { left: relatedValue, operator: 'ge', right: { value: 0 } }]
+  let unit = 'celsius', hits = 0
+  setSceneTestRequestHandler(async (_method, path) => {
+    if (path === '/relation/objects/_resolve') return { status: 200, result: { objects: [{ type: 'pump', id: '2' }] } }
+    assert.equal(path, '/metric/configs/sources/objects/pump/2/capabilities')
+    hits++
+    return { status: 200, result: [{ name: '设定温度', reference: { provider: 'objects', sourceType: 'property',
+      configuration: { providerId: 'pump', property: 'setpoint' } }, capabilities: ['current'],
+      metadata: { valueType: { type: 'double', unit } } }] }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  assert.equal(await checkConditions(form, reading), true)
+  assert.equal(hits, 1)
+  unit = 'bar'
+  assert.equal(await checkConditions(form, reading), false)
+  assert.equal(await checkConditions(form, { ...reading, id: 'other' }), false)
 })
