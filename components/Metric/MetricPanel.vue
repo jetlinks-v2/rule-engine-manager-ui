@@ -204,7 +204,7 @@ const secondaryReadings = computed(() => new Map(cardGroups.value.map(card => {
   const samples = outputs.value[id]
   const facts = metricResultFacts(template, samples)
   return [id, new Map(card.secondary.map(({ reference, output }) => [reference.outputId,
-    metricCardReading(output, samples?.[reference.outputId], facts, template, samples, String(locale.value)),
+    metricCardReading(output, samples?.[reference.outputId], facts, template, samples, String(locale.value), t),
   ] as const))] as const
 })))
 const resultActions = computed(() => {

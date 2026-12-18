@@ -79,7 +79,7 @@ const props = defineProps<{ reference: MetricReference; latest?: MetricLatest; o
 const emit = defineEmits<{ (event: 'selectOutput', id: string): void; (event:'editSource',inputId:string):void }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const labels = computed(() => props.output ? metricRuleStateLabels(props.template, props.output.metricId) : [])
-const reading = computed(() => metricCardReading(props.output, processValue.value, metricResultFacts(props.template, props.latest?.outputs), props.template, props.latest?.outputs, String(locale.value)))
+const reading = computed(() => metricCardReading(props.output, processValue.value, metricResultFacts(props.template, props.latest?.outputs), props.template, props.latest?.outputs, String(locale.value), t))
 const presentation = computed(() => metricOutputPresentation(props.output,{template:props.template}))
 const intervals = computed(() => presentation.value.history === 'interval')
 const { current, runtime, configuration, inaccessible, values, loading, error, range, customRange, refresh:refreshRaw, bounds, limited } = useMetricResult(toRef(props, 'reference'), undefined, toRef(props, 'latest'), inject(metricHistoryKey, undefined), intervals, toRef(props,'output'))

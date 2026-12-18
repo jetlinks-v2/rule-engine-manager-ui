@@ -31,6 +31,27 @@ test('forecast countdown ticks toward the recorded target and stops on stale or 
   assert.equal(read(0,{...target,inputTimeEnd:stamp-2000}),undefined)
 })
 
+test('same-round forecast countdowns use observation deadlines without consulting configuration', () => {
+  const output = {metricId:'risk', options:{cardReading:{showEstimated:true, countdown:{output:'crossing', validUntilFromFacts:true,
+    validityParameter:'h', defaultValidity:60_000, label:{zh:'预计 {duration}后到达井口'}, elapsedLabel:{zh:'预计时刻已到，待实测确认'}}}}}
+  const observation = {inputTimeEnd:stamp-1_000, dataVersion:'v6', thingId:'device-1'}
+  const estimated = {...observation, status:'fallback', reason:'estimatedInput', quality:{valid:true,estimated:true}}
+  const state = value(8,{...estimated, tags:{parameters:{h:1_000}}})
+  const crossing = value(stamp+200_000,estimated)
+  const expiry = value(stamp+599_000,{...observation, quality:{valid:true}})
+  const read = (now, facts) => metricCardCountdown(output,state,{crossing},{h:1_000},stamp+now,'zh-CN',translate,facts)
+  assert.match(read(61_000,expiry),/预计/)
+  assert.equal(read(200_000,expiry),'预计时刻已到，待实测确认')
+  assert.equal(read(598_999,expiry),'预计时刻已到，待实测确认')
+  assert.equal(read(599_000,expiry),undefined)
+  assert.equal(read(0,undefined),undefined)
+  assert.equal(read(1_000,{...expiry,value:stamp+1_000}),undefined)
+  for (const mismatch of [{evaluationTime:stamp-1},{inputTimeEnd:stamp-2_000},{dataVersion:'v5'},{thingId:'device-2'},
+    {quality:{valid:true,stale:true}},{status:'invalid'},{value:null}]) {
+    assert.equal(read(0,{...expiry,...mismatch}),undefined)
+  }
+})
+
 test('opt-in forecast cards show the declared dot and a same-observation countdown beside the state', () => {
   const risk = { metricId:'risk', valueType:'enum', persist:false, options:{ cardTrendOutput:'margin',
     cardReading:{ showEstimated:true, detailOutput:'eta', detailLabel:{ zh:'预计剩余' } } } }
@@ -166,6 +187,36 @@ test('the observation caption only uses a valid matching calculation and source 
   assert.equal(read(current,{...facts,quality:{stale:true}}),undefined)
   assert.equal(read({...current,quality:{estimated:true}},facts),undefined)
   assert.equal(read({...current,reason:'inputExpired'},facts),undefined)
+})
+
+test('card detail combines same-evaluation output values and a declared timestamp range', () => {
+  const status = { metricId: 'status', options: { cardReading: {
+    detailWithValues: { zh: '{actual} 条 / {period}', en: '{actual} samples / {period}', ja: '{actual} 件 / {period}' },
+    detailOutputs: { actual: 'count' }, detailDurations: { period: { start: 'from', end: 'to' } },
+  } } }
+  const template = { outputs: [status, { metricId: 'count', valueType: 'long' },
+    { metricId: 'from', valueType: 'date' }, { metricId: 'to', valueType: 'date' }],
+    parameterDefinitions: [{ id: 'p', valueType: { type: 'long' }, expands: { editor: 'durationMillis', defaultValue: 300_000 } }] }
+  const state = value(1, { dataVersion: 'current' })
+  const count = value(60, { dataVersion: 'current' })
+  const from = value(stamp - 600_000, { dataVersion: 'current' })
+  const to = value(stamp, { dataVersion: 'current' })
+  const read = (changes = {}, locale = 'zh', t = translate) =>
+    metricCardReading(status, state, undefined, template, { count, from, to, ...changes }, locale, t).detail
+  // Normal result payloads omit execution parameters. Only the observed same-round range is used.
+  assert.equal(read(), '60 条 / 10 分钟')
+  assert.equal(read({ count: { ...count, value: 0 } }), '0 条 / 10 分钟')
+  assert.equal(read({ from: { ...from, value: stamp - 3_600_000 } }), '60 条 / 1 小时')
+  assert.equal(read({}, 'en', key => metricMessages.en[key]), '60 samples / 10 minutes')
+  assert.equal(read({}, 'ja', key => metricMessages.ja[key]), '60 件 / 10 分')
+  assert.equal(read({ from: undefined }), undefined)
+  assert.equal(read({ from: { ...from, value: stamp + 1 } }), undefined)
+  assert.equal(read({ to: { ...to, evaluationTime: stamp - 1 } }), undefined)
+  assert.equal(read({ count: { ...count, evaluationTime: stamp - 1 } }), undefined)
+  assert.equal(read({ count: { ...count, dataVersion: 'old' } }), undefined)
+  assert.equal(read({ count: { ...count, value: null } }), undefined)
+  assert.equal(read({ count: { ...count, quality: { valid: true, stale: true } } }), undefined)
+  assert.equal(read({ from: { ...from, quality: { valid: true, estimated: true } } }), undefined)
 })
 
 test('periodic reporting hints use counts from the same evaluation and put the scale on the grade', () => {

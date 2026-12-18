@@ -69,6 +69,7 @@ import { useMetricPresentation } from './useMetricPresentation'
 import { metricMessages } from '../messages'
 import { metricChartPoints, metricOutputName, metricState, metricSampleInterval, resultTime } from '../presentation'
 import { metricInputDiagnostics } from '../sourceDiagnostics'
+import { metricDataTarget } from '../resultService'
 import { metricHistoryKey, type MetricHistoryState } from '../useMetricTrends'
 import type { MetricConfig, MetricContext, MetricRuntime, MetricTemplate, MetricTemplateOutput, MetricValue } from '../types'
 // 与现有 SFC 一样内联宏结构，兼容 setup-name-support 的匿名预编译；领域类型仍复用共享契约。
@@ -93,20 +94,19 @@ const trendValue = computed(() => trendOutput.value === props.output ? props.val
 const historyValues = computed(() => history.value?.values.filter(value => value.metricId === trendOutput.value.metricId) || [])
 const reading = computed(() => metricCardReading(props.output, props.value, props.resultFacts, props.template, props.relatedResults, String(locale.value), t))
 const inputTrend = computed(() => cardTrendInput(props.template, props.output))
-const inputMapping = computed(() => inputTrend.value && props.configuration.inputMappings?.[inputTrend.value.metricId])
+const inputTarget = computed(() => metricDataTarget(props.configuration, props.context))
 // An explicitly selected property trend should explain an empty window instead of disappearing.
 const showInputTrend = computed(() => !props.overview && !!props.context.readCardInputHistory && !props.hideTrend
-  && props.configuration.state !== 'disabled' && !!inputMapping.value && !!history.value?.bounds)
+  && props.configuration.state !== 'disabled' && !!inputTrend.value && !!inputTarget.value && !!history.value?.bounds)
 const inputHistory = useCardInputHistory(computed(() => showInputTrend.value ? props.context.readCardInputHistory : undefined),
-  inputMapping,
-  computed(() => props.configuration.targetId || props.context.ownerId), computed(() => history.value?.bounds),
+  toRef(props, 'configuration'), computed(() => inputTrend.value?.metricId), inputTarget, computed(() => history.value?.bounds),
   computed(() => !!shared?.customRange?.value || !!props.history))
 const countdownEnabled = computed(() => !!(props.output.options?.cardReading as { countdown?: unknown } | undefined)?.countdown)
 const clockTime = ref(Date.now())
 const clock = useIntervalFn(() => { clockTime.value = Date.now() }, 1000, { immediate: false })
-watch(() => props.value?.evaluationTime, () => { clockTime.value = Date.now() })
+watch([() => props.value?.evaluationTime, () => props.resultFacts, () => props.relatedResults], () => { clockTime.value = Date.now() })
 const countdown = computed(() => countdownEnabled.value && props.configuration.state !== 'disabled'
-  ? metricCardCountdown(props.output, props.value, props.relatedResults, props.configuration.parameters, clockTime.value, String(locale.value), t) : undefined)
+  ? metricCardCountdown(props.output, props.value, props.relatedResults, props.configuration.parameters, clockTime.value, String(locale.value), t, props.resultFacts) : undefined)
 watch(() => !props.overview && !props.trendOnly && !!countdown.value, active => { if (active) clock.resume(); else clock.pause() }, { immediate: true })
 // 区间输出有明确的状态语义时，以状态为主读数、时长为补充；旧声明也可从规则的枚举识别。
 const stateFirst = computed(() => intervals.value && isStateOutput(props.output, labels.value))
