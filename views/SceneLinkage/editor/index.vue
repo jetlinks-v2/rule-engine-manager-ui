@@ -308,7 +308,7 @@ import SceneConfigPreview from './components/SceneConfigPreview.vue'
 import SceneEditorFooter from './components/SceneEditorFooter.vue'
 import DelayDurationField from './components/DelayDurationField.vue'
 import SceneTriggerSummary from './components/SceneTriggerSummary.vue'
-import { useProductMetadata } from './useProductMetadata'
+import { parseProductMetadata, useProductMetadata } from './useProductMetadata'
 import { quickTimerValidation } from './quickTimerValidation'
 import { useSceneDraftChanges, useSceneLeaveGuard } from './useSceneLeaveGuard'
 import SceneActionSummary from './components/SceneActionSummary.vue'
@@ -874,7 +874,7 @@ async function getMissingFunctionInputs(action: any) {
   if (message.messageType !== 'INVOKE_FUNCTION' || !action.config?.productId || !message.functionId) return []
   const response: any = await getProduct(action.config.productId)
   const product = response?.result ?? response
-  const metadata = typeof product?.metadata === 'string' ? JSON.parse(product.metadata) : product?.metadata || {}
+  const metadata = parseProductMetadata(product?.metadata)
   const inputs = metadata.functions?.find((item: any) => item.id === message.functionId)?.inputs || []
   const values = new Map((message.inputs || []).map((input: any) => [input.name, input.value]))
   return inputs.filter((input: any) => input.expands?.required && isEmptyValue(values.get(input.id))).map((input: any) => input.name || input.id)

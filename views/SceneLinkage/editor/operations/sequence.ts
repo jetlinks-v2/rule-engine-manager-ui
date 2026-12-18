@@ -1,5 +1,5 @@
 import { selectionTargetType } from '@jetlinks-web-core/components/RelationSelector/path'
-import type { SourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
+import { isSourceNumber, type SourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import { isEqual } from 'lodash-es'
 import type { ObjectReference, ObjectSpec, RelationSpec } from '@jetlinks-web-core/components'
 export const PROCESS_EXECUTOR = 'thing-process'
@@ -31,8 +31,8 @@ export interface Operation {
 type Dictionary = Record<string, unknown>
 const record = (value: unknown): value is Dictionary => !!value && typeof value === 'object' && !Array.isArray(value)
 // 与 SpelExpressionCompiler 的字面量上限一致，编码和编辑使用同一约束。
-export const scalar = (value: unknown): value is Scalar =>
-  (typeof value === 'number' && Number.isFinite(value)) || typeof value === 'boolean' || (typeof value === 'string' && value.length <= 512)
+export const scalar = (value: unknown, type?: unknown): value is Scalar =>
+  (typeof value === 'number' && isSourceNumber(value, type)) || typeof value === 'boolean' || (typeof value === 'string' && value.length <= 512)
 const nonBlank = (value: unknown): value is string => typeof value === 'string' && !!value.trim()
 export const validFieldKey = (key: unknown): key is string =>
   nonBlank(key) && !['__proto__', 'constructor', 'prototype'].includes(key)

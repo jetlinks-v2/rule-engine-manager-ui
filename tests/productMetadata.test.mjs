@@ -16,7 +16,10 @@ function load(file, mocks = {}) {
   new Function('require', 'exports', code)(id => id in mocks ? mocks[id] : require(id), exports)
   return exports
 }
-const { useProductMetadata } = load('useProductMetadata.ts', { '../../../api/scene-linkage': { getProduct() {} } })
+const { useProductMetadata } = load('useProductMetadata.ts', {
+  '../../../api/scene-linkage': { getProduct() {} },
+  '@jetlinks-web-core/utils/json': { parseJsonWithPrecision: JSON.parse },
+})
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b }); return {promise, resolve, reject} }
 
 test('product changes clear capabilities immediately and late responses cannot replace the current model', async () => {

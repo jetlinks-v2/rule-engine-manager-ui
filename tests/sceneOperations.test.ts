@@ -11,6 +11,7 @@ import { matchesOperation, operationFields, operationOptions } from '../views/Sc
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, triggerReading } from '../views/SceneLinkage/editor/operations/service'
+import { parseProductMetadata } from '../views/SceneLinkage/editor/useProductMetadata'
 import { comparable, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
 import { checkConditions, checkSceneOperations, loadCatalogs, targetReader, triggerObject } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
@@ -596,6 +597,30 @@ test('trigger, comparison and action share declared scalar encodings without edi
   assert.equal(fields[0].valueType.elements?.[0].value, '0')
   args[4].value = 2.5
   assert.equal(matchesOperation({ ...second, args }, actions), false)
+})
+
+test('ambiguous enum codes never become selectable trigger, condition or action values', async t => {
+  const metadata = parseProductMetadata(`{"properties":[{"id":"level","name":"等级","expands":{"objectSampleAccess":true},
+    "valueType":{"type":"enum","valueType":{"type":"long"},"elements":[{"value":9007199254740992},{"value":9007199254740993}]}}]}`)
+  const field = metadata.properties[0]
+  assert.deepEqual(field.valueType.elements.map((item: { value: string }) => item.value), ['9007199254740992', '9007199254740993'])
+  const form = toForm(request())
+  form.propertyId = 'level'
+  const model = { providerId: 'pump', name: '泵', identity: false, metadata: {
+    properties: [field], functions: [{ id: 'adjust', name: '设置', inputs: [field],
+      expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }],
+  } }
+  setSceneTestRequestHandler(async () => ({ status: 200, result: [model] }))
+  t.after(() => setSceneTestRequestHandler())
+  for (const [type, values] of [['long', field.valueType.elements], ['int', [{ value: '1.5' }]],
+    ['decimal', [{ value: '0.123456789123456789' }]]]) {
+    field.valueType = { type: 'enum', valueType: { type }, elements: values }
+    assert.equal(triggerReading(form, [field], []), undefined)
+    assert.deepEqual(await targetReader().properties(second.target), [])
+    assert.deepEqual(operationOptions([model]), [])
+  }
+  assert.equal(comparable(triggerField(reading), { value: 2 ** 53 }, 'eq'), false)
+  assert.throws(() => sequenceAction([{ ...second, args: [{ path: ['level'], name: '等级', value: 2 ** 53 }] }]))
 })
 
 test('comparison and action share a single authorized path lookup only for this validation', async t => {

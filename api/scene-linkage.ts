@@ -1,6 +1,7 @@
 import { notificationRecipientCapabilities, queryNotificationRecipientNotifier } from '@jetlinks-web-core/api/notificationRecipients'
 import type { NotificationRecipient, NotificationRecipientType } from '@jetlinks-web-core/api/notificationRecipients'
 import { request } from '@jetlinks-web/core'
+import { parseJsonResponseWithPrecision } from '@jetlinks-web-core/utils/json'
 import { IOT_DEVICE_LIST_EXCLUDED_ACCESS_PROVIDERS } from './deviceListDefaultTerms'
 import { toSceneNotifyMethods } from '../utils/sceneNotify'
 
@@ -225,7 +226,7 @@ export const getProduct = (id: string) => {
   if (pending) return pending
 
   // 场景编辑需要使用产品的最新物模型；这里只合并并发请求，不缓存已完成结果。
-  const requestPromise = request.get(`/device-product/${id}`)
+  const requestPromise = request.get(`/device-product/${id}`, undefined, { transformResponse: parseJsonResponseWithPrecision })
   pendingProductRequests.set(id, requestPromise)
   requestPromise.then(
     () => pendingProductRequests.delete(id),

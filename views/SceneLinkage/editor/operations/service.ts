@@ -1,6 +1,7 @@
 import { selectionTargetType } from '@jetlinks-web-core/components/RelationSelector/path'
 import { sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import { isEqual } from 'lodash-es'
+import { parseProductMetadata } from '../useProductMetadata'
 import { comparable, triggerField, type Operand } from './conditions'
 import type { ObjectProviderModel } from '@jetlinks-web-core/object-capability/types'
 import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
@@ -92,9 +93,8 @@ export async function checkSceneOperations(scene: SavedRule) {
       } else {
         if (!form.productId) return false
         const response = await getProduct(form.productId)
-        const raw = (response.result || response).metadata
-        const metadata = typeof raw === 'string' ? JSON.parse(raw) : raw
-        reading = triggerReading(form, metadata.properties || [], metadata.events || [])
+        const { properties, events } = parseProductMetadata((response.result || response).metadata)
+        reading = triggerReading(form, properties, events)
       }
       if (!reading) return false
     }

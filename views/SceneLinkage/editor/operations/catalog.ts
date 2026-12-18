@@ -97,10 +97,10 @@ export function matchesOperation(operation: Operation, options: Option[], readin
     if (arg.reading) return !!reading && arg.reading.configId === reading.configId && arg.reading.eventId === reading.eventId && arg.reading.id === reading.id && arg.reading.type === reading.type
       && (arg.reading.unit || '') === (reading.unit || '') && acceptsReading(field, reading)
     const value = arg.value, spec = field.valueType
-    if (!scalar(value) || typeof value !== sourceScalarType(spec) || value === '') return false
+    if (!scalar(value, spec.type) || typeof value !== sourceScalarType(spec) || value === '') return false
     if (spec.type === 'enum') return spec.elements?.some(item => item.value === value)
-    if (typeof value === 'number') return (!['byte', 'short', 'int', 'long', 'integer', 'bigint'].includes(spec.type) || Number.isSafeInteger(value))
-      && (spec.min == null || value >= Number(spec.min)) && (spec.max == null || value <= Number(spec.max))
+    if (typeof value === 'number') return (spec.min == null || value >= Number(spec.min))
+      && (spec.max == null || value <= Number(spec.max))
     return true
   })
 }
