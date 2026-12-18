@@ -1,3 +1,4 @@
+import { isEqual } from 'lodash-es'
 import { sourceEnumCode, sourceMatchesType, sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import type { ObjectFunctionMetadata, ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { ObjectProviderModel } from '@jetlinks-web-core/object-capability/types'
@@ -101,7 +102,7 @@ export function matchesOperation(operation: Operation, options: Option[], readin
   return !!fields && operation.args.every((arg, index) => {
     const field = fields[index].input
     if (!field) return false
-    if (arg.reading) return !!reading && arg.reading.configId === reading.configId && arg.reading.eventId === reading.eventId && arg.reading.id === reading.id && arg.reading.type === reading.type
+    if (arg.reading) return !!reading && arg.reading.configId === reading.configId && arg.reading.eventId === reading.eventId && arg.reading.id === reading.id && isEqual(arg.reading.path, reading.path) && arg.reading.type === reading.type
       && (arg.reading.unit || '') === (reading.unit || '') && acceptsReading(field, reading)
     const value = arg.value, spec = field.valueType
     if (!scalar(value, spec.type) || typeof value !== sourceScalarType(spec) || value === '') return false

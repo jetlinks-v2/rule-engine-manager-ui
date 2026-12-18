@@ -511,7 +511,7 @@ const availableTriggerOptions = computed(() => {
   return options
 })
 const reliableExecution = computed(() => actionProviders.value.some(item => item.provider === PROCESS_EXECUTOR && item.reliableExecution === true))
-const operations = useSceneOperations(form, properties, supportedActions, reliableExecution, events, triggerProviders)
+const operations = useSceneOperations(form, supportedActions, reliableExecution, triggerProviders)
 const operationIndex = operations.editing
 const comparisonIndex = ref<number>()
 function applyComparison(row: Comparison) {
@@ -938,12 +938,9 @@ async function validate() {
     const latest = selected && await currentMetric(selected).catch(() => undefined)
     if (!latest || form.metric !== selected || form.triggerKind !== 'metric') return invalid('trigger', 'IotSceneLinkage.metric.unavailable')
     form.metric = latest
-  } else if (usesTriggerReading(form, operations.steps.value || [])) {
-    const product = form.productId
-    await reloadMetadata()
-    if (!product || product !== form.productId || metadataFailed.value || !operations.reading.value)
-      return invalid('trigger', 'IotSceneLinkage.operations.check')
   }
+  if (usesTriggerReading(form, operations.steps.value || []) && !await operations.refreshReading())
+    return invalid('trigger', 'IotSceneLinkage.operations.check')
   const origin = operations.target.value
   const read = targetReader(origin)
   if (!await checkConditions(form, operations.reading.value, read)) return invalid('condition', 'IotSceneLinkage.compare.invalid')

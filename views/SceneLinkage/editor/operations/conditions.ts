@@ -1,6 +1,6 @@
 import { isEqual } from 'lodash-es'
 import type { ObjectSpec } from '@jetlinks-web-core/components'
-import { readingPath, scalar, type Reading, type ScalarType } from './sequence'
+import { scalar, type Reading, type ScalarType } from './sequence'
 
 export type Field = {
   valueType: ScalarType
@@ -15,7 +15,7 @@ export type Operand = Field & { label: string; rootName?: string }
 export type Constant = { value: string | boolean | number }
 export type Comparison = { left: Operand; operator: string; right: Operand | Constant }
 export const triggerField = (reading: Reading): Operand => ({
-  label: reading.name, unit: reading.unit, valueType: reading.type, path: readingPath(reading),
+  label: reading.name, unit: reading.unit, valueType: reading.type, path: reading.path,
 })
 export const operators: Record<string, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' }
 export const comparable = (left: Operand, right: Comparison['right'], operator: string) => {

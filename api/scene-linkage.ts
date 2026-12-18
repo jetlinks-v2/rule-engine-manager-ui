@@ -375,6 +375,17 @@ export const parseSceneVariables = (data: Record<string, any>, params?: Record<s
 export const querySceneTermColumns = (data: Record<string, any>) =>
   request.post('/scene/parse-term-column', data)
 
+export interface SceneTriggerField {
+  id: string
+  name?: string
+  path: string[]
+  valueType: Record<string, unknown>
+  unit?: string
+}
+
+export const querySceneTriggerFields = (trigger: Record<string, unknown>, signal?: AbortSignal) =>
+  request.post('/scene/trigger/fields', trigger, { signal })
+
 export const querySceneSupportedTriggers = () =>
   request.get<SceneProviderInfo[]>('/scene/trigger/supports')
 

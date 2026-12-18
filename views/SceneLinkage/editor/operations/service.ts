@@ -1,14 +1,13 @@
 import { selectionTargetType } from '@jetlinks-web-core/components/RelationSelector/path'
 import { sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import { isEqual } from 'lodash-es'
-import { parseProductMetadata } from '../useProductMetadata'
 import { comparable, triggerField, type Operand } from './conditions'
 import type { ObjectProviderModel } from '@jetlinks-web-core/object-capability/types'
 import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
 import { integerSource, matchesOperation, operationOptions, type Option } from './catalog'
-import { getProduct, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo } from '../../../../api/scene-linkage'
+import { querySceneTriggerFields, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo, type SceneTriggerField } from '../../../../api/scene-linkage'
 import { getSceneCompatibility } from '../../sceneCompatibility'
-import { PROCESS_EXECUTOR, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
+import { PROCESS_EXECUTOR, buildTrigger, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { MetricConfig } from '../../../../components/Metric/types'
 import { readSequence, SUBJECT, targetSpec, type Reading, type Operation, type OperationTarget } from './sequence'
@@ -32,20 +31,32 @@ export function eventOutputs(event?: TriggerEventMetadata): ObjectPropertyMetada
   return event?.outputs || (Array.isArray(output) ? output : output?.properties) || event?.valueType?.properties || []
 }
 
-// 保存与启用共用来源校验。事件输出和设备属性可能重名，不能仅按字段名重新绑定。
-export function triggerReading(form: SceneLinkageForm, properties: ObjectPropertyMetadata[], events: TriggerEventMetadata[]): Reading | undefined {
+// 编辑器只选择字段，路径、类型和单位均来自实际触发配置。
+export function readingSource(form: SceneLinkageForm) {
   if (form.multiTriggers?.length || form.additionalConditions.some(item => item.type !== 'timeRange')) return
-  if (form.triggerKind === 'metric' && form.metric?.type && form.metric.configId && form.metric.outputId) {
-    const { configId, outputId, label, type, unit } = form.metric
-    return { configId, id: outputId, name: label, type, unit, ...(form.metric.integer && { integer: true }) }
-  }
-  const event = form.triggerKind === 'event' && form.eventId && form.eventOutputId
-    && hasTriggerTerm(form.eventTermType, form.eventTermValue) ? events.find(item => item.id === form.eventId) : undefined
-  const source = event ? eventOutputs(event).find(field => field.id === form.eventOutputId)
-    : form.triggerKind === 'property' ? properties.find(field => field.id === form.propertyId) : undefined
-  const type = sourceScalarType(source?.valueType)
-  if (source?.name && type) return { id: source.id, name: source.name, type, unit: source.valueType.unit,
-    ...(integerSource(source.valueType) && { integer: true }), ...(event ? { eventId: event.id } : {}) }
+  if (form.triggerKind === 'metric' && form.metric?.configId && form.metric.outputId)
+    return { id: form.metric.outputId, configId: form.metric.configId, trigger: buildTrigger(form) }
+  if (!form.productId) return
+  if (form.triggerKind === 'property' && form.propertyId)
+    return { id: form.propertyId, trigger: buildTrigger(form) }
+  if (form.triggerKind === 'event' && form.eventId && form.eventOutputId && hasTriggerTerm(form.eventTermType, form.eventTermValue))
+    return { id: form.eventOutputId, eventId: form.eventId, trigger: buildTrigger(form) }
+}
+
+export function triggerReading(source: ReturnType<typeof readingSource>, fields: SceneTriggerField[]): Reading | undefined {
+  if (!source) return
+  const field = fields.find(item => item.id === source.id)
+  const type = sourceScalarType(field?.valueType)
+  if (!field?.path?.length || !type) return
+  return { id: field.id, name: field.name || field.id, path: field.path, type, unit: field.unit || '',
+    ...(integerSource(field.valueType) && { integer: true }), ...(source.eventId && { eventId: source.eventId }),
+    ...(source.configId && { configId: source.configId }) }
+}
+
+export async function loadReading(source: ReturnType<typeof readingSource>, signal?: AbortSignal) {
+  if (!source) return
+  const fields = normalizeResult<SceneTriggerField>(await querySceneTriggerFields(source.trigger, signal)).data
+  return triggerReading(source, fields)
 }
 
 export function metricSelection(config: Partial<Pick<MetricConfig, 'scope' | 'targetType' | 'targetId' | 'ownerType' | 'ownerId' | 'id' | 'name'>> & { state: string }, output: {
@@ -93,14 +104,7 @@ export async function checkSceneOperations(scene: SavedRule) {
     if (reliable && !provider.reliableExecution) return false
     let reading: Reading | undefined
     if (usesTriggerReading(form, steps)) {
-      if (form.triggerKind === 'metric') {
-        reading = triggerReading(form, [], [])
-      } else {
-        if (!form.productId) return false
-        const response = await getProduct(form.productId)
-        const { properties, events } = parseProductMetadata((response.result || response).metadata)
-        reading = triggerReading(form, properties, events)
-      }
+      reading = await loadReading(readingSource(form))
       if (!reading) return false
     }
     const dynamic = steps.some(step => step.target.id === SUBJECT)

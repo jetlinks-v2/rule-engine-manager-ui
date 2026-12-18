@@ -11,8 +11,7 @@ const props = defineProps<{ initial?: OperationTarget; target?: TriggerObject }>
 const emit = defineEmits<{ cancel: []; change: [target?: OperationTarget] }>()
 const { t } = useI18n()
 const subject = computed(() => props.target && ({ ...props.target, id: SUBJECT, name: t('IotSceneLinkage.operations.subject') }))
-const initial = props.target?.id ? { type: props.target.type, name: props.target.name, id: props.target.id } : subject.value
-const target = shallowRef<OperationTarget | undefined>(props.initial || initial)
+const target = shallowRef<OperationTarget | undefined>(props.initial || subject.value)
 const fixed = shallowRef<ObjectReference | undefined>(target.value?.id === SUBJECT ? undefined : target.value)
 const selection = computed(() => target.value && targetSpec(target.value))
 const origins = computed(() => {

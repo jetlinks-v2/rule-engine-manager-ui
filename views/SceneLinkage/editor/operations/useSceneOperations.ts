@@ -1,18 +1,36 @@
-import { computed, ref, shallowRef, watch, type Ref } from 'vue'
+import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import type { SceneProviderInfo } from '../../../../api/scene-linkage'
-import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import { PROCESS_EXECUTOR, type SceneLinkageForm } from '../../utils'
-import { loadCatalogs, matchesGroup, reliabilityIssue, targetReader, targetSetKey, triggerObject, triggerReading, type TriggerEventMetadata } from './service'
+import { loadCatalogs, matchesGroup, reliabilityIssue, targetReader, targetSetKey, triggerObject, loadReading, readingSource } from './service'
 import { readSequence, sequenceAction, type Operation, type Reading } from './sequence'
 
-export function useSceneOperations(form: SceneLinkageForm, properties: Ref<ObjectPropertyMetadata[]>,
-  providers: Ref<string[]>, hostReliable: Ref<boolean>, events?: Ref<TriggerEventMetadata[]>, triggers?: Ref<SceneProviderInfo[]>) {
+export function useSceneOperations(form: SceneLinkageForm, providers: Ref<string[]>, hostReliable: Ref<boolean>,
+  triggers?: Ref<SceneProviderInfo[]>) {
   const editing = ref<number>()
   const current = computed(() => form.actions.find(action => action.type === PROCESS_EXECUTOR))
   const steps = computed(() => readSequence(current.value?.config, current.value?.options))
   const supported = computed(() => providers.value.includes(PROCESS_EXECUTOR))
   const target = computed(() => triggerObject(form, triggers?.value || []))
-  const reading = computed<Reading | undefined>(() => triggerReading(form, properties.value, events?.value || []))
+  const source = computed(() => readingSource(form))
+  const reading = shallowRef<Reading>()
+  let request: { source: ReturnType<typeof readingSource>; controller: AbortController } | undefined
+  async function refreshReading() {
+    request?.controller.abort()
+    const current = source.value
+    const controller = new AbortController()
+    request = { source: current, controller }
+    const value = await loadReading(current, controller.signal).catch(() => undefined)
+    if (controller.signal.aborted || source.value !== current) return
+    reading.value = value
+    return value
+  }
+  watch(source, current => {
+    // 保存时可能刚刷新了指标声明，等待中的预览不能打断同一配置的保存校验。
+    if (request?.source === current) return
+    reading.value = undefined
+    void refreshReading()
+  }, { immediate: true })
+  onScopeDispose(() => request?.controller.abort())
   const reliable = computed(() => current.value?.config?.reliable === true)
   // 能力预览只在目标集合改变时刷新。保存和启用必须独立读取最新声明。
   const preview = shallowRef<Awaited<ReturnType<typeof loadCatalogs>>>()
@@ -88,7 +106,7 @@ export function useSceneOperations(form: SceneLinkageForm, properties: Ref<Objec
       return false
     }
   }
-  return { editing, current, steps, supported, target, reading, apply, move, validate,
+  return { editing, current, steps, supported, target, reading, refreshReading, apply, move, validate,
     reliable, canSubmitReliably, issue, checking, setReliable, setValidity,
     remove: (index: number) => update((steps.value || []).filter((_, i) => i !== index)) }
 }

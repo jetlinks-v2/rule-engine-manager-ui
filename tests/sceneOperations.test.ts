@@ -10,14 +10,14 @@ import { AUTOMATABLE, readSequence, sequenceAction, type Operation } from '../vi
 import { acceptsReading, matchesOperation, operationFields, operationOptions } from '../views/SceneLinkage/editor/operations/catalog'
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
-import { currentMetric, metricSelection, triggerReading } from '../views/SceneLinkage/editor/operations/service'
+import { currentMetric, metricSelection, readingSource, triggerReading } from '../views/SceneLinkage/editor/operations/service'
 import { parseProductMetadata } from '../views/SceneLinkage/editor/useProductMetadata'
 import { comparable, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
 import { checkConditions, checkSceneOperations, loadCatalogs, targetReader, triggerObject } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
 
-const reading = { id: 'temperature', name: '实测温度', type: 'number' as const, unit: 'celsius' }
+const reading = { path: ['properties', 'temperature'], id: 'temperature', name: '实测温度', type: 'number' as const, unit: 'celsius' }
 const first: Operation = { target: { type: 'machine', id: '1', name: '一号机' }, provider: 'source', capability: 'set',
   name: '调节', args: [{ path: ['properties', 'key'], name: '设定值', reading }] }
 const second: Operation = { target: { type: 'pump', id: '2', name: '二号泵' }, provider: 'pump', capability: 'adjust',
@@ -71,7 +71,7 @@ test('enabling checks both target declarations and the current reading again, le
     calls.push(String(url))
     switch (url) {
       case '/scene/action/supports': return { result: installed ? [{ provider: 'thing-process' }] : [] }
-      case '/device-product/product': return { result: { metadata: JSON.stringify({ properties: [field(reading.id, sourceType, { unit })] }) } }
+      case '/scene/trigger/fields': return { result: [{ id: reading.id, path: reading.path, valueType: { type: sourceType }, unit }] }
       case '/relation/objects/machine/1/providers':
         return { status: 200, result: [model('source', 'set', [field('properties', 'object', {
           properties: [field('key', inputType, { unit: 'celsius' })],
@@ -101,10 +101,57 @@ test('enabling checks both target declarations and the current reading again, le
   assert.deepEqual(calls, ['/scene/action/supports'])
 })
 
+test('the source owns the binding path, including dotted field names and custom roots', () => {
+  const form = toForm(request())
+  form.propertyId = 'temperature.current'
+  const path = ['reported', 'sensors', form.propertyId]
+  const field = { id: form.propertyId, path, valueType: { type: 'double' }, unit: 'celsius' }
+  const source = readingSource(form)
+  assert.deepEqual(source?.trigger, request().trigger)
+  const value = triggerReading(source, [field])!
+  const step = { ...first, args: [{ ...first.args[0], reading: value }] }
+  const group = sequenceAction([step])
+  assert.deepEqual(group.config.parameters.step1_arg0.root.path, path)
+  assert.deepEqual(triggerField(value).path, path)
+  assert.deepEqual(readSequence(group.config, group.options), [step])
+  const legacy = request().branches[0].then[0].actions[0]
+  delete legacy.options.labels.step1.fields[0].field
+  assert.deepEqual(readSequence(legacy.configuration, legacy.options), [first, second])
+})
+
+test('an older trigger preview cannot replace the declaration reloaded at save', async t => {
+  const scope = effectScope()
+  t.after(() => { scope.stop(); setSceneTestRequestHandler() })
+  const form = reactive(toForm(request()))
+  form.actions = []
+  const calls: ((value: unknown) => void)[] = []
+  setSceneTestRequestHandler(async (_, url) => {
+    assert.equal(url, '/scene/trigger/fields')
+    return new Promise(resolve => calls.push(resolve))
+  })
+  const editor = scope.run(() => useSceneOperations(form, ref(['thing-process']), ref(false)))!
+  const latest = editor.refreshReading()
+  const response = (type: string) => ({ result: [{ ...reading, valueType: { type } }] })
+  calls[1](response('int'))
+  assert.equal((await latest)?.integer, true)
+  calls[0](response('double'))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(editor.reading.value?.integer, true)
+  form.deviceIds = ['2']
+  const saving = editor.refreshReading()
+  await nextTick()
+  assert.equal(calls.length, 3)
+  calls[2](response('double'))
+  assert.deepEqual((await saving)?.path, reading.path)
+  form.propertyId = ''
+  await nextTick()
+  assert.equal(editor.reading.value, undefined)
+})
+
 test('comparison accepts numeric readings while integer actions require an integral source', () => {
   const form = toForm(request())
   const input = { id: 'speed', name: 'speed', valueType: { type: 'int', unit: 'celsius' } }
-  const source = (type: string) => triggerReading(form, [{ ...input, id: reading.id, valueType: { type, unit: 'celsius' } }], [])!
+  const source = (type: string) => triggerReading(readingSource(form), [{ ...input, id: reading.id, path: reading.path, valueType: { type }, unit: 'celsius' }])!
   const decimal = source('double'), integer = source('long')
   assert.ok(comparable(triggerField(decimal), triggerField(integer), 'gt'))
   assert.equal(acceptsReading(input, decimal), false)
@@ -120,11 +167,11 @@ test('comparison accepts numeric readings while integer actions require an integ
   for (const [type, ok] of [['int', true], ['float', false]] as const) {
     form.triggerKind = 'event'
     Object.assign(form, { eventId: 'hot', eventOutputId: 'speed', eventTermValue: 0 })
-    const event = triggerReading(form, [], [{ id: 'hot', outputs: [{ ...input, valueType: { type, unit: 'celsius' } }] }])
+    const event = triggerReading(readingSource(form), [{ ...input, path: ['data', input.id], valueType: { type }, unit: 'celsius' }])
     assert.equal(acceptsReading(input, event), ok)
     form.triggerKind = 'metric'
     form.metric = metricSelection({ id: 'c', state: 'enabled' }, { metricId: 'speed', publish: true, valueType: type, unit: 'celsius' })
-    assert.equal(acceptsReading(input, triggerReading(form, [], [])), ok)
+    assert.equal(acceptsReading(input, triggerReading(readingSource(form), [{ ...input, path: ['value'], valueType: { type }, unit: 'celsius' }])), ok)
   }
 })
 
@@ -195,7 +242,7 @@ test('reordering preserves reliable intent and receipt semantics even when the h
     return { status: 200, result: [pumpModel({ durableIdempotency, completion: 'accepted' })] }
   })
   t.after(() => { scope.stop(); setSceneTestRequestHandler() })
-  const editor = scope.run(() => useSceneOperations(form, ref([]), ref(['thing-process']), host))!
+  const editor = scope.run(() => useSceneOperations(form, ref(['thing-process']), host))!
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(editor.canSubmitReliably.value, true)
   editor.setReliable(true)
@@ -267,7 +314,7 @@ test('event readings bind to the selected output, reject changed sources and pre
   const form = defaultForm()
   Object.assign(form, { triggerKind: 'event', productId: 'p', eventId: 'hot', eventOutputId: 'temperature', eventTermValue: 0 })
   const field = { id: 'temperature', name: '最高温度', valueType: { type: 'double', unit: 'celsius' } }
-  const event = triggerReading(form, [], [{ id: 'hot', output: { properties: [field] } }])
+  const event = triggerReading(readingSource(form), [{ ...field, path: ['data', field.id], unit: 'celsius' }])
   assert.equal(event?.eventId, 'hot')
   const step = { ...first, args: [{ ...first.args[0], reading: event }] }
   const group = sequenceAction([step], true, 45000)
@@ -283,7 +330,7 @@ test('event readings bind to the selected output, reject changed sources and pre
   altered.config.parameters.step1_arg0.root.path[0] = 'properties'
   assert.equal(readSequence(altered.config, altered.options), undefined)
   form.eventId = 'other'
-  assert.equal(triggerReading(form, [], [{ id: 'hot', outputs: [field] }]), undefined)
+  assert.equal(matchesOperation(step, options, triggerReading(readingSource(form), [{ ...field, path: ['data', field.id], unit: 'celsius' }])), false)
 })
 
 test('recovery reloads the execution, prevents double submission and reuses an uncertain request', async t => {
@@ -328,14 +375,15 @@ test('single metric binds the published value and retains configuration and outp
   assert.equal(metricSelection(config, { ...output, valueType: 'object' }), undefined)
   form.triggerKind = 'metric'
   form.metric = metricSelection(config, output)
-  const value = triggerReading(form, [], [])!
+  const fields = [{ id: output.metricId, path: ['value'], name: output.label, valueType: { type: 'double' }, unit: 'kPa' }]
+  const value = triggerReading(readingSource(form), fields)!
   const action = sequenceAction([{ ...first, args: [{ ...first.args[0], reading: value }] }])
   form.actions = [action]
   const scene = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(reactive(form)))))
   assert.deepEqual(scene.trigger.configuration, { configId: 'pressure', outputId: 'avg' })
   assert.equal(scene.trigger.type, 'metric')
   assert.equal(getSceneCompatibility(scene).supported, true)
-  assert.deepEqual(triggerReading(toForm(scene), [], []), value)
+  assert.deepEqual(triggerReading(readingSource(toForm(scene)), fields), value)
   assert.deepEqual(Object.values<any>(action.config.parameters)[0].root.path, ['value'])
   assert.deepEqual(readSequence(action.config, action.options)?.[0].args[0].reading, value)
   Object.values<any>(action.config.parameters)[0].root.path = ['properties', 'avg']
@@ -616,7 +664,7 @@ test('trigger, comparison and action share declared scalar encodings without edi
   } }
   const form = toForm(request())
   form.propertyId = 'level'
-  assert.equal(triggerReading(form, fields, [])?.type, 'number')
+  assert.equal(triggerReading(readingSource(form), fields.map(item => ({ ...item, path: ['properties', item.id] })))?.type, 'number')
   setSceneTestRequestHandler(async () => ({ status: 200, result: [model] }))
   t.after(() => setSceneTestRequestHandler())
   const options = await targetReader().properties(second.target)
@@ -646,7 +694,7 @@ test('ambiguous enum codes never become selectable trigger, condition or action 
   for (const [type, values] of [['long', field.valueType.elements], ['int', [{ value: '1.5' }]],
     ['decimal', [{ value: '0.123456789123456789' }]]]) {
     field.valueType = { type: 'enum', valueType: { type }, elements: values }
-    assert.equal(triggerReading(form, [field], []), undefined)
+    assert.equal(triggerReading(readingSource(form), [{ ...field, path: ['properties', field.id] }]), undefined)
     assert.deepEqual(await targetReader().properties(second.target), [])
     assert.deepEqual(operationOptions([model]), [])
   }

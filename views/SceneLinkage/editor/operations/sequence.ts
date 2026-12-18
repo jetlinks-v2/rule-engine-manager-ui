@@ -6,9 +6,8 @@ export const PROCESS_EXECUTOR = 'thing-process'
 
 export const AUTOMATABLE = 'scene:automatable'
 type Scalar = number | boolean | string
-export const readingPath = (reading: Reading) => reading.configId ? ['value'] : [reading.eventId ? 'data' : 'properties', reading.id]
 export type ScalarType = SourceScalarType
-export interface Reading { eventId?: string; configId?: string; id: string; name: string; type: ScalarType; unit?: string; integer?: boolean }
+export interface Reading { path: string[]; eventId?: string; configId?: string; id: string; name: string; type: ScalarType; unit?: string; integer?: boolean }
 export interface Argument {
   path: string[]
   name: string
@@ -59,7 +58,7 @@ export function sequenceAction(operations: Operation[], reliable?: boolean, vali
     }
     labels[id] = {
       target: operation.target.name || '', fields: operation.args.map(arg => ({
-        parameter: arg.path[0], name: arg.name, ...(arg.reading ? { source: arg.reading.name, unit: arg.reading.unit || '', ...(arg.reading.integer && { integer: true }), ...(arg.reading.eventId ? { eventId: arg.reading.eventId } : {}),
+        parameter: arg.path[0], name: arg.name, ...(arg.reading ? { source: arg.reading.name, field: { id: arg.reading.id, path: [...arg.reading.path] }, unit: arg.reading.unit || '', ...(arg.reading.integer && { integer: true }), ...(arg.reading.eventId ? { eventId: arg.reading.eventId } : {}),
           ...(arg.reading.configId ? { configId: arg.reading.configId, outputId: arg.reading.id } : {}) } : {}),
       })),
     }
@@ -70,7 +69,7 @@ export function sequenceAction(operations: Operation[], reliable?: boolean, vali
       if (arg.reading) {
         const param = id + '_arg' + position
         defaults[param] = type === 'number' ? 0 : type === 'boolean' ? false : ''
-        parameters[param] = expression({ type: 'reference', id: 'data', path: readingPath(arg.reading) })
+        parameters[param] = expression({ type: 'reference', id: 'data', path: [...arg.reading.path] })
         node = { type: 'reference', id: param, path: [] }
       } else {
         if (!scalar(arg.value)) throw new Error('Invalid operation argument')
@@ -155,14 +154,20 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
         if (!record(param) || !record(param.root) || !Array.isArray(param.root.path)
           || !scalar(value) || !nonBlank(label.source) || (label.eventId !== undefined && !nonBlank(label.eventId))) return
         const metric = nonBlank(label.configId) && nonBlank(label.outputId)
-        const id = metric ? label.outputId : param.root.path[1]
-        if (!nonBlank(id) || (!metric && !validFieldKey(id))) return
-        const reading: Reading = { id, name: label.source, type: typeof value as ScalarType,
+        // 早期快捷配置未单独记录字段声明，按旧格式严格回读，不重写未知路径。
+        const field = label.field
+        const id = record(field) ? field.id : metric ? label.outputId : param.root.path[1]
+        if (!nonBlank(id) || (!metric && !validFieldKey(id)) || (metric && id !== label.outputId)) return
+        const sourcePath = field === undefined
+          ? (metric ? ['value'] : [label.eventId ? 'data' : 'properties', id])
+          : record(field) && field.path
+        if (!Array.isArray(sourcePath) || !sourcePath.length || !sourcePath.every(validFieldKey)
+          || !isEqual(sourcePath, param.root.path)) return
+        const reading: Reading = { id, path: sourcePath, name: label.source, type: typeof value as ScalarType,
           unit: typeof label.unit === 'string' ? label.unit : '' }
         if (label.integer === true && reading.type === 'number') reading.integer = true
         if (nonBlank(label.eventId)) reading.eventId = label.eventId
         if (nonBlank(label.configId)) reading.configId = label.configId
-        if (!isEqual(param.root.path, readingPath(reading))) return
         args.push({ name: label.name, path, reading })
       } else return
     }

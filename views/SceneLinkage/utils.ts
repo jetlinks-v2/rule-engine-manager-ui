@@ -642,6 +642,52 @@ const triggerTerm = (column: string, termType = 'eq', value?: string | number | 
   column, termType, value: termType === 'notnull' ? { source: 'manual', value: 1 } : value,
 })
 
+export const buildTrigger = (form: SceneLinkageForm): Record<string, any> => {
+  const isDeviceTrigger = triggerProvider(form.triggerKind) === 'device'
+  const selectorValues = form.dynamicScope
+    ? form.groupIds.map(value => ({ value }))
+    : form.deviceIds.map((value, index) => ({ value, name: form.scopeOptions.names?.[index] }))
+  return form.triggerKind === 'manual'
+    ? { type: 'manual', configuration: {} }
+    : isDeviceTrigger
+      ? {
+          type: 'device',
+          device: {
+            productId: form.productId,
+            selector: form.allDevices ? 'all' : form.dynamicScope ? form.dynamicScopeType : 'fixed',
+            selectorValues,
+            options: form.scopeOptions,
+            operation: {
+              operator: form.triggerKind === 'event' ? 'reportEvent' : form.triggerKind === 'online' ? 'online' : form.triggerKind === 'offline' ? 'offline' : form.triggerKind === 'state' ? 'state' : 'reportProperty',
+              ...(form.triggerKind === 'event' ? { eventId: form.eventId } : {}),
+            },
+          },
+        }
+      : form.triggerKind === 'metric'
+        ? { type: 'metric', configuration: { configId: form.metric?.configId, outputId: form.metric?.outputId } }
+      : form.triggerKind === 'alarm'
+        ? {
+            type: 'alarm',
+            // sourceKind 是编辑器状态；运行时仍只读取通用告警 Trigger 的标准配置。
+            configuration: (({ sourceKind: _sourceKind, ...configuration }) => configuration)(form.alarm),
+          }
+        : form.triggerKind === 'ai-event'
+          ? {
+              type: 'ai-event',
+              configuration: {
+                sceneId: form.aiEvent.sceneId,
+                taskTarget: form.aiEvent.taskTarget,
+                mediaTargets: (form.aiEvent.mediaTargets || []).map(target => ({
+                  deviceId: target.deviceId,
+                  channelId: target.channelId,
+                })),
+              },
+            }
+        : form.triggerKind === 'collector'
+          ? { type: 'collector', collector: form.collector }
+          : { type: 'timer', timer: { trigger: 'cron', cron: timerCron(form) } }
+}
+
 export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneConditionColumns = {}) => {
   const createId = () => randomNumber()
   const ensureActionId = (item: { actionId?: number }) => item.actionId || (item.actionId = createId())
@@ -683,49 +729,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     }
     return action.options && Object.keys(action.options).length ? action.options : { type: action.type, name: action.type }
   }
-  const isDeviceTrigger = triggerProvider(form.triggerKind) === 'device'
-  const selectorValues = form.dynamicScope
-    ? form.groupIds.map(value => ({ value }))
-    : form.deviceIds.map((value, index) => ({ value, name: form.scopeOptions.names?.[index] }))
-  let trigger: Record<string, any> = form.triggerKind === 'manual'
-    ? { type: 'manual', configuration: {} }
-    : isDeviceTrigger
-      ? {
-          type: 'device',
-          device: {
-            productId: form.productId,
-            selector: form.allDevices ? 'all' : form.dynamicScope ? form.dynamicScopeType : 'fixed',
-            selectorValues,
-            options: form.scopeOptions,
-            operation: {
-              operator: form.triggerKind === 'event' ? 'reportEvent' : form.triggerKind === 'online' ? 'online' : form.triggerKind === 'offline' ? 'offline' : form.triggerKind === 'state' ? 'state' : 'reportProperty',
-              ...(form.triggerKind === 'event' ? { eventId: form.eventId } : {}),
-            },
-          },
-        }
-      : form.triggerKind === 'metric'
-        ? { type: 'metric', configuration: { configId: form.metric?.configId, outputId: form.metric?.outputId } }
-      : form.triggerKind === 'alarm'
-        ? {
-            type: 'alarm',
-            // sourceKind 是编辑器状态；运行时仍只读取通用告警 Trigger 的标准配置。
-            configuration: (({ sourceKind: _sourceKind, ...configuration }) => configuration)(form.alarm),
-          }
-        : form.triggerKind === 'ai-event'
-          ? {
-              type: 'ai-event',
-              configuration: {
-                sceneId: form.aiEvent.sceneId,
-                taskTarget: form.aiEvent.taskTarget,
-                mediaTargets: (form.aiEvent.mediaTargets || []).map(target => ({
-                  deviceId: target.deviceId,
-                  channelId: target.channelId,
-                })),
-              },
-            }
-        : form.triggerKind === 'collector'
-          ? { type: 'collector', collector: form.collector }
-          : { type: 'timer', timer: { trigger: 'cron', cron: timerCron(form) } }
+  let trigger = buildTrigger(form)
   // 场景运行时在分支层执行防抖；触发器上的 shakeLimit 仅用于兼容旧规则。
   const debounceShakeLimit = form.debounceEnabled && form.debounceLimitEnabled && form.triggerKind !== 'state'
     ? {
