@@ -23,7 +23,8 @@ export function deviceMetricPreviewChart(configuration: MetricConfig, context: M
   if (configuration.state !== 'enabled' || !scope || scope.targetId !== context.ownerId || scope.targetType !== context.ownerType) return
   const input = cardTrendInput(template, output)
   if (input) {
-    if (context.readCardInputHistory && configuration.inputMappings?.[input.metricId]) return { input: true, scope, output: input.metricId }
+    // The result projection may hide mappings; the card resolves the authorized binding on demand.
+    if (context.readCardInputHistory) return { input: true, scope, output: input.metricId }
     return
   }
   const trend = cardTrendOutput(template, output)

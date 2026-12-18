@@ -3,7 +3,7 @@ import { metricBatchMessages } from './batch/messages'
 import { overviewMessages } from './overview/messages'
 
 export const metricMessages = {
-  ja: {...metricJapaneseMessages,...metricBatchMessages.ja},
+  ja: {...metricJapaneseMessages,...metricBatchMessages.ja,week:'直近7日間',month:'直近30日間',year:'直近365日間',weekCompact:'7日',monthCompact:'30日',yearCompact:'365日',aggregateRangeLimit:'集計期間は最大366日間です。'},
   zh: {
     historyAllResultsHint:'记录每次计算产生的结果。',
     historyOnChangeHint:'与上次记录相比，数值变化超过阈值时记录；非数值结果发生变化时记录。',
@@ -233,6 +233,7 @@ export const metricMessages = {
     source: '数据来源', chooseSource: '选择来源', changeSource: '更换来源', notBound: '未绑定',
     parameters: '计算参数', noParameters: '此模板没有可修改的参数', output: '输出',
     selectOutput: '选择输出', trend: '趋势', samplePeak: '样本峰值', hour: '近 1 小时', day: '近 24 小时', hourCompact:'1小时', dayCompact:'24小时',
+    week:'近7天',month:'近30天',year:'近365天',weekCompact:'7天',monthCompact:'30天',yearCompact:'365天',aggregateRangeLimit:'统计时段最长为366天，结束时间必须晚于开始时间。',
     custom: '自定义', noMetrics: '当前对象尚未添加指标', noHistory: '尚无此时段的指标结果',
     noTemplate: '暂无可用模板，请联系管理员发布', fixedTemplate: '使用的模板版本',
     unavailable: '此版本不能再用于添加指标，已有指标仍可编辑。', missingTemplate: '无法读取引用的模板版本',
@@ -507,6 +508,7 @@ export const metricMessages = {
     chooseSource: 'Choose source', changeSource: 'Change source', notBound: 'Not bound', parameters: 'Parameters',
     noParameters: 'This template has no editable parameters', output: 'Output', selectOutput: 'Choose output',
     trend: 'Trend', samplePeak: 'Sample peak', hour: 'Last hour', day: 'Last 24 hours', hourCompact:'1h', dayCompact:'24h', custom: 'Custom',
+    week:'Last 7 days',month:'Last 30 days',year:'Last 365 days',weekCompact:'7d',monthCompact:'30d',yearCompact:'365d',aggregateRangeLimit:'Select a positive range of at most 366 days.',
     noMetrics: 'No metrics have been added', noHistory: 'No metric results for this period',
     noTemplate: 'No templates available. Ask an administrator to publish one', fixedTemplate: 'Template version in use',
     unavailable: 'This version is unavailable for new metrics. Existing metrics can still be edited.',
