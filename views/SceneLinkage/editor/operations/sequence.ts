@@ -4,7 +4,6 @@ import { isEqual } from 'lodash-es'
 import type { ObjectReference, ObjectSpec, RelationSpec } from '@jetlinks-web-core/components'
 export const PROCESS_EXECUTOR = 'thing-process'
 
-export const AUTOMATABLE = 'scene:automatable'
 type Scalar = number | boolean | string
 export type ScalarType = SourceScalarType
 export interface Reading { path: string[]; eventId?: string; configId?: string; id: string; name: string; type: ScalarType; unit?: string; integer?: boolean }
@@ -78,7 +77,7 @@ export function sequenceAction(operations: Operation[], reliable?: boolean, vali
       types[key] = child ? 'object' : type
       args[key] = expression(child ? { type: 'object', entries: { [child]: node } } : node)
     }
-    actions[id] = { name: operation.name, parameters: types, completion: operation.completion || 'completed', semanticTypes: [AUTOMATABLE] }
+    actions[id] = { name: operation.name, parameters: types, completion: operation.completion || 'completed', requireAutomation: true }
     return { type: 'action', id, action: id, arguments: args, timeoutMillis: 30000 }
   })
   const template = {
@@ -104,6 +103,7 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
   if (!record(targets)) return
   if (!record(template.root) || !Array.isArray(template.root.body) || !record(template.actions) || !record(template.parameters)) return
   if (!record(options) || !record(options.labels)) return
+  const declarations = { ...template.actions }
   const operations: Operation[] = []
   for (const step of template.root.body.slice(0, -1)) {
     if (!record(step) || !nonBlank(step.id) || !record(step.arguments)) return
@@ -111,6 +111,12 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
     if (!record(binding) || !record(binding.parameters) || !record(declaration)
       || !record(labels) || !Array.isArray(labels.fields) || !nonBlank(declaration.name)
       || !nonBlank(binding.parameters.memberProvider) || !nonBlank(binding.capability)) return
+    // 只迁移旧编辑器生成的精确约束，保留其他字段参与完整回编校验。
+    if (!('requireAutomation' in declaration) && isEqual(declaration.semanticTypes, ['scene:automatable'])) {
+      const current: Dictionary = { ...declaration, requireAutomation: true }
+      delete current.semanticTypes
+      declarations[step.id] = current
+    }
     const spec = targets[step.id]
     const root = spec === undefined ? binding.object : record(spec) && !binding.object && record(spec.related)
       ? { type: spec.objectType, id: spec.objectId } : undefined
@@ -177,7 +183,8 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
       ...(declaration.completion === 'accepted' ? { completion: 'accepted' as const } : {}),
     })
   }
-  if (operations.length && isEqual(sequenceAction(operations, config.reliable, validity).config, config)) return operations
+  const normalized = { ...config, template: { ...template, actions: declarations } }
+  if (operations.length && isEqual(sequenceAction(operations, config.reliable, validity).config, normalized)) return operations
 }
 
 export function operationText(operation: Operation, t: (key: string, values?: Record<string, unknown>) => string) {

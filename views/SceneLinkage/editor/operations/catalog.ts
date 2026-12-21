@@ -2,7 +2,7 @@ import { isEqual } from 'lodash-es'
 import { sourceEnumCode, sourceMatchesType, sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import type { ObjectFunctionMetadata, ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { ObjectProviderModel } from '@jetlinks-web-core/object-capability/types'
-import { AUTOMATABLE, scalar, validFieldKey, type Operation, type Reading } from './sequence'
+import { scalar, validFieldKey, type Operation, type Reading } from './sequence'
 
 export interface Option {
   provider: string
@@ -45,8 +45,7 @@ function protocolFor(member: ObjectFunctionMetadata, members: ObjectFunctionMeta
 }
 
 function option(provider: string, member: ObjectFunctionMetadata, members: ObjectFunctionMetadata[]): Option[] {
-  const terms = member.expands?.semanticTypes
-  if (!provider || !member.id || !member.name || member.expands?.functionKind !== 'action' || !Array.isArray(terms) || !terms.includes(AUTOMATABLE)) return []
+  if (!provider || !member.id || !member.name || member.expands?.functionKind !== 'action' || member.expands.automatable !== true) return []
   const fields: Option['fields'] = []
   const protocol = protocolFor(member, members)
   if (!protocol) return []

@@ -7,7 +7,7 @@ import { mergeQuickDraft } from '../views/SceneLinkage/editor/editorMode'
 import { actionNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
 import { metricScopeText, quickTriggerSummaryParts } from '../views/SceneLinkage/editor/quickTriggerSummary'
 import { getSceneCompatibility, toSceneTemplate } from '../views/SceneLinkage/sceneCompatibility'
-import { AUTOMATABLE, readSequence, sequenceAction, type Operation } from '../views/SceneLinkage/editor/operations/sequence'
+import { readSequence, sequenceAction, type Operation } from '../views/SceneLinkage/editor/operations/sequence'
 import { acceptsReading, matchesOperation, operationFields, operationOptions } from '../views/SceneLinkage/editor/operations/catalog'
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
@@ -59,6 +59,23 @@ test('a storage layer may reorder argument keys without moving a label or a valu
   assert.equal(readSequence(configuration, options), undefined)
 })
 
+test('old automation requirements reopen without mutating input or dropping other constraints', () => {
+  const { config, options } = sequenceAction([first])
+  const declaration = config.template.actions.step1 as Record<string, unknown>
+  assert.equal(declaration.requireAutomation, true)
+  assert.ok(!('semanticTypes' in declaration))
+  delete declaration.requireAutomation
+  assert.equal(readSequence(config, options), undefined)
+  declaration.semanticTypes = ['scene:automatable']
+  assert.deepEqual(readSequence(config, options), [first])
+  assert.ok(!('requireAutomation' in declaration))
+  declaration.requireAutomation = false
+  assert.equal(readSequence(config, options), undefined)
+  delete declaration.requireAutomation
+  declaration.semanticTypes = ['scene:automatable', 'urn:test:restricted']
+  assert.equal(readSequence(config, options), undefined)
+})
+
 test('enabling checks both target declarations and the current reading again, leaving old actions alone', async t => {
   const scene = request()
   const calls: string[] = []
@@ -66,7 +83,7 @@ test('enabling checks both target declarations and the current reading again, le
   const field = (id: string, type: string, extra = {}) => ({ id, name: id, valueType: { type, ...extra } })
   const model = (providerId: string, id: string, inputs: unknown[]) => ({
     providerId, metadata: { functions: [{ id, name: id, inputs,
-      expands: { functionKind: 'action', semanticTypes: enabled ? [AUTOMATABLE] : [] } }] },
+      expands: { functionKind: 'action', automatable: enabled } }] },
   })
   setSceneTestRequestHandler(async (_method, url) => {
     calls.push(String(url))
@@ -238,7 +255,7 @@ function pumpModel(protocol: Record<string, unknown>, lookupKind = 'query') {
   const identity = field('operationId', 'string')
   return { providerId: 'pump', name: '泵', identity: false, metadata: { functions: [
     { id: 'adjust', name: '设置', inputs: [identity, field('error', 'boolean'), field('id', 'int')],
-      expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE], operationProtocol: { operationIdParameter: 'operationId', ...protocol } } },
+      expands: { functionKind: 'action', automatable: true, operationProtocol: { operationIdParameter: 'operationId', ...protocol } } },
     { id: 'status', name: '进度', inputs: [identity], expands: { functionKind: lookupKind } },
   ] } }
 }
@@ -346,7 +363,7 @@ test('automatic actions require an explicit instance declaration and valid input
   const input = { id: 'properties', valueType: { type: 'object', properties: [
     { id: 'key', name: '设定值', valueType: { type: 'double', unit: 'celsius', min: 0, max: 100 } },
   ] } }
-  const metadata = { id: 'set', name: '调节', inputs: [input], expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }
+  const metadata = { id: 'set', name: '调节', inputs: [input], expands: { functionKind: 'action', automatable: true } }
   const model = { providerId: 'source', identity: false, name: '来源', metadata: { functions: [metadata] } }
   const options = operationOptions([model])
   assert.ok(matchesOperation(first, options, reading))
@@ -364,7 +381,12 @@ test('automatic actions require an explicit instance declaration and valid input
   metadata.expands.functionKind = 'query'
   assert.deepEqual(operationOptions([model]), [])
   metadata.expands.functionKind = 'action'
-  metadata.expands.semanticTypes = []
+  metadata.expands.automatable = false
+  Object.assign(metadata.expands, { semanticTypes: ['scene:automatable'] })
+  assert.deepEqual(operationOptions([model]), [])
+  Object.assign(metadata.expands, { automatable: 'true' })
+  assert.deepEqual(operationOptions([model]), [])
+  Reflect.deleteProperty(metadata.expands, 'automatable')
   assert.deepEqual(operationOptions([model]), [])
 })
 
@@ -590,7 +612,7 @@ test('preview resolves once per directed path, rejects incomplete targets and re
     }
     assert.equal(path, '/relation/objects/pump/two/providers')
     return { status: 200, result: [{ providerId: 'pump', metadata: { functions: [{ id: 'adjust', name: '设置',
-      expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }] } }] }
+      expands: { functionKind: 'action', automatable: true } }] } }] }
   })
   t.after(() => setSceneTestRequestHandler())
   const subject = { type: 'device', id: 'one' }
@@ -725,7 +747,7 @@ test('trigger, comparison and action share declared scalar encodings without edi
   ]
   const model = { providerId: 'pump', identity: false, name: '泵', metadata: {
     properties: fields.map(field => ({ ...field, expands: { objectSampleAccess: true } })),
-    functions: [{ id: 'adjust', name: '设置', inputs: fields, expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }],
+    functions: [{ id: 'adjust', name: '设置', inputs: fields, expands: { functionKind: 'action', automatable: true } }],
   } }
   const form = toForm(request())
   form.propertyId = 'level'
@@ -754,7 +776,7 @@ test('ambiguous enum codes never become selectable trigger, condition or action 
   form.propertyId = 'level'
   const model = { providerId: 'pump', name: '泵', identity: false, metadata: {
     properties: [field], functions: [{ id: 'adjust', name: '设置', inputs: [field],
-      expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }],
+      expands: { functionKind: 'action', automatable: true } }],
   } }
   setSceneTestRequestHandler(async () => ({ status: 200, result: [model] }))
   t.after(() => setSceneTestRequestHandler())
@@ -780,7 +802,7 @@ test('comparison and action share a single authorized path lookup only for this 
     models++
     return { status: 200, result: [{ providerId: 'pump', metadata: {
       properties: [{ id: 'setpoint', name: '设定温度', valueType: { type: 'double', unit: 'celsius' }, expands: { objectSampleAccess: true } }],
-      functions: [{ id: 'adjust', name: '设置', expands: { functionKind: 'action', semanticTypes: [AUTOMATABLE] } }],
+      functions: [{ id: 'adjust', name: '设置', expands: { functionKind: 'action', automatable: true } }],
     } }] }
   })
   t.after(() => setSceneTestRequestHandler())
