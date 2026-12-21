@@ -89,6 +89,7 @@ export function resolveMetricResultType(template:MetricTemplate,id:string,calcul
       const combined=numericType(left) && numericType(right) ? mergeResultTypes(scalar(left),scalar(right)) : undefined
       return combined && type(String(combined.type))
     }
+    if (!('function' in node)) return undefined
     const returns=functions.find(item=>item.id === node.function)?.returnType
     return returns && returns !== 'any' ? type(returns) : undefined
   }

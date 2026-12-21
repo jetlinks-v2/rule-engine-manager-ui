@@ -377,6 +377,7 @@ export interface MetricInputHint {
 }
 export interface MetricTemplateReference { id:string; version:string }
 export interface MetricSourceDescription {
+  semantics?: MetricInputSemantics
   label?: string
   detail?: string
   unit?: string
