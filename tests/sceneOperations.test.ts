@@ -161,6 +161,36 @@ test('a single fixed trigger uses the same device for the form, field preview an
   assert.deepEqual(calls, ['/device-instance/1/detail', '/device-product/product'])
 })
 
+test('text matches use segmented fields for property and event triggers and round-trip both operators', () => {
+  for (const kind of ['property', 'event'] as const) for (const term of ['like', 'nlike']) {
+    const form = toForm(request())
+    const id = 'status.code'
+    const field = { id, name: id, type: 'string' as const, path: [kind === 'property' ? 'properties' : 'data', id] }
+    Object.assign(form, { triggerKind: kind, propertyId: id, termType: term, termValue: '%ok%',
+      eventId: 'alert', eventOutputId: id, eventTermType: term, eventTermValue: '%ok%' })
+    const scene = JSON.parse(JSON.stringify(buildRequest(form, {}, field)))
+    const branch = scene.branches[0]
+    assert.deepEqual(branch.when, [])
+    assert.deepEqual(branch.condition.inputs.v0.path, field.path)
+    assert.equal(getSceneCompatibility(scene).supported, true)
+    const decoded = toForm(scene)
+    assert.equal(kind === 'property' ? decoded.termType : decoded.eventTermType, term)
+    assert.deepEqual(JSON.parse(JSON.stringify(buildRequest(decoded))).branches[0].condition, branch.condition)
+  }
+})
+
+test('only an explicitly typed null literal may omit its value in the server response', () => {
+  const form = toForm(request())
+  form.termType = 'notnull'
+  const scene = JSON.parse(JSON.stringify(buildRequest(form, {}, reading)))
+  const right = scene.branches[0].condition.expression.root.right
+  delete right.value
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  assert.equal(toForm(scene).termType, 'notnull')
+  right.valueType = 'double'
+  assert.equal(getSceneCompatibility(scene).supported, false)
+})
+
 test('scalar property and event thresholds share the declared path and round-trip independently of comparison rows', () => {
   for (const kind of ['property', 'event'] as const) {
     const form = toForm(request())

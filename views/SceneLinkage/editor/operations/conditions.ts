@@ -19,6 +19,8 @@ export const triggerField = (reading: Reading): Operand => ({
 })
 export const operators: Record<string, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' }
 export const comparable = (left: Operand, right: Comparison['right'], operator: string) => {
+  if (operator === 'like' || operator === 'nlike')
+    return left.valueType === 'string' && 'value' in right && typeof right.value === 'string'
   if (!Object.hasOwn(operators, operator) || (left.valueType !== 'number' && !['eq', 'ne'].includes(operator))) return false
   if ('value' in right) return right.value === null ? !!left.path && operator === 'ne'
     : scalar(right.value) && typeof right.value === left.valueType
@@ -28,7 +30,8 @@ export const comparable = (left: Operand, right: Comparison['right'], operator: 
 type Label = Pick<Operand, 'label' | 'rootName'>
 type Node = Record<string, unknown>
 const record = (value: unknown): value is Node => !!value && typeof value === 'object' && !Array.isArray(value)
-const json = <T>(value: T): T => JSON.parse(JSON.stringify(value))
+const json = (value: unknown) => JSON.parse(JSON.stringify(value, (_, node) =>
+  node?.type === 'literal' && node.valueType === 'null' && node.value === undefined ? { ...node, value: null } : node))
 
 /** 编辑标签只写 options。运行时按引用绑定变量，不从显示名称猜测成员或取值路径。 */
 export function encodeConditions(rows: Comparison[]) {
@@ -41,9 +44,15 @@ export function encodeConditions(rows: Comparison[]) {
   }
   const operands = rows.map(({ left, operator, right }) => {
     if (!comparable(left, right, operator)) throw new Error('Invalid scene comparison')
-    return { type: 'binary', operator, left: reference(left), right: 'value' in right
+    const field = reference(left)
+    const operand = 'value' in right
       ? { type: 'literal', valueType: right.value === null ? 'null' : typeof right.value === 'number' ? 'double' : typeof right.value, value: right.value }
-      : reference(right) }
+      : reference(right)
+    if (operator === 'like' || operator === 'nlike') {
+      const match = { type: 'call', function: 'text.like', arguments: [field, operand] }
+      return operator === 'nlike' ? { type: 'unary', operator: 'not', operand: match } : match
+    }
+    return { type: 'binary', operator, left: field, right: operand }
   })
   const root = operands.length === 1 ? operands[0] : { type: 'logical', operator: 'and', operands }
   return { condition: rows.length ? { inputs, expression: { version: 1, root } } : null, labels }
@@ -53,7 +62,9 @@ export function encodeConditions(rows: Comparison[]) {
 export function decodeConditions(condition: unknown, labels: Record<string, Label> = {}): Comparison[] | undefined {
   if (condition == null) return []
   if (!record(condition) || !record(condition.inputs) || !record(condition.expression)) return
-  const inputs = condition.inputs, root = condition.expression.root
+  // JSON 传输可能省略空常量的 value。其他缺失字段仍须通过完整回编校验。
+  const normalized = json(condition)
+  const inputs = condition.inputs, root = normalized.expression.root
   if (!record(root)) return
   const nodes = root.type === 'logical' ? root.operands : [root]
   if (!Array.isArray(nodes)) return
@@ -68,17 +79,24 @@ export function decodeConditions(condition: unknown, labels: Record<string, Labe
   }
   const rows: Comparison[] = []
   for (const node of nodes) {
-    if (!record(node) || !record(node.right) || typeof node.operator !== 'string') return
-    const left = read(node.left), right = node.right.type === 'literal' && (node.right.value === null || scalar(node.right.value))
-      ? { value: node.right.value } : read(node.right)
-    if (!left || !right || !comparable(left, right, node.operator)) return
-    rows.push({ left, operator: node.operator, right })
+    if (!record(node)) return
+    const negated = node.type === 'unary' && node.operator === 'not'
+    const call = negated ? node.operand : node
+    const args = record(call) && call.type === 'call' && call.function === 'text.like' && Array.isArray(call.arguments)
+      ? call.arguments : undefined
+    const operator = args ? (negated ? 'nlike' : 'like') : node.operator
+    const rhs = args ? args[1] : node.right
+    if (!record(rhs) || typeof operator !== 'string') return
+    const left = read(args ? args[0] : node.left)
+    const right = rhs.type === 'literal' && (rhs.value === null || scalar(rhs.value)) ? { value: rhs.value } : read(rhs)
+    if (!left || !right || !comparable(left, right, operator)) return
+    rows.push({ left, operator, right })
   }
-  if (isEqual(json(encodeConditions(rows).condition), json(condition))) return rows
+  if (isEqual(json(encodeConditions(rows).condition), normalized)) return rows
 }
 
 // 单字段触发阈值也是一次比较。编辑器只标记第一行的用途，不重复保存路径和阈值。
-const termOperators: Record<string, string> = { eq: 'eq', neq: 'ne', gt: 'gt', gte: 'ge', lt: 'lt', lte: 'le', notnull: 'ne' }
+const termOperators: Record<string, string> = { eq: 'eq', neq: 'ne', gt: 'gt', gte: 'ge', lt: 'lt', lte: 'le', like: 'like', nlike: 'nlike', notnull: 'ne' }
 export function triggerComparison(reading: Reading, term: string, value?: string | boolean | number): Comparison | undefined {
   if (!Object.hasOwn(termOperators, term)) return
   const threshold = term === 'notnull' ? null : value
