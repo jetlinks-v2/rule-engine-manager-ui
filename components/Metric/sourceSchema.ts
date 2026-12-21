@@ -1,4 +1,5 @@
 import { copy } from './service'
+import { sourceMatchesSemantics } from '@jetlinks-web-core/data-capability/sourceSchema'
 import type { MetricInputSemantics, MetricTemplateInput } from './types'
 
 const numericTypes = new Set(['byte','short','int','long','bigint','float','double','number','integer','decimal'])
@@ -10,14 +11,15 @@ function enumCode(schema:Record<string,unknown>, value:unknown):unknown {
   return value
 }
 /** 仅按声明类型筛选；数值类型可参与同一算式，未知类型不按名称推断兼容性。 */
-export function metricSourceMatchesType(required:Record<string,unknown> | undefined, actual:Record<string,unknown> | undefined):boolean {
+export function metricSourceMatchesType(required:Record<string,unknown> | undefined, actual:Record<string,unknown> | undefined, matches?:UnitMatcher):boolean {
+  if (!matchingUnit(required?.unit, actual?.unit, matches)) return false
   if (!required?.type) return true
   if (!actual?.type) return false
   if (required.type === 'object' && actual.type === 'object') {
     const fields = new Map((Array.isArray(actual.properties) ? actual.properties : []).map(field=>[field.id,field.valueType]))
-    return (Array.isArray(required.properties) ? required.properties : []).every(field=>fields.has(field.id) && metricSourceMatchesType(field.valueType,fields.get(field.id)))
+    return (Array.isArray(required.properties) ? required.properties : []).every(field=>fields.has(field.id) && metricSourceMatchesType(field.valueType,fields.get(field.id),matches))
   }
-  if (required.type === 'array' && actual.type === 'array') return metricSourceMatchesType(required.elementType as Record<string,unknown> | undefined,actual.elementType as Record<string,unknown> | undefined)
+  if (required.type === 'array' && actual.type === 'array') return metricSourceMatchesType(required.elementType as Record<string,unknown> | undefined,actual.elementType as Record<string,unknown> | undefined,matches)
   if (required.type === 'enum' && actual.type === 'enum' && Array.isArray(required.elements) && required.elements.length) {
     return Array.isArray(actual.elements) && actual.elements.length > 0 && actual.elements.every(item=>(required.elements as {value:unknown}[]).some(option=>enumCode(required,option.value) === enumCode(actual,item.value)))
   }
@@ -30,17 +32,36 @@ export function metricSourceMatchesType(required:Record<string,unknown> | undefi
 export function metricSourceSemantics(metadata:Record<string,unknown> = {}):MetricInputSemantics | undefined {
   const semantics:MetricInputSemantics = {
     ...(typeof metadata.semanticId === 'string' && metadata.semanticId ? {semanticId:metadata.semanticId} : {}),
+    ...(typeof metadata.valueKind === 'string' && metadata.valueKind ? {valueKind:metadata.valueKind} : {}),
     ...(typeof metadata.semanticRole === 'string' && metadata.semanticRole ? {semanticRole:metadata.semanticRole} : {}),
     ...(Array.isArray(metadata.semanticTypes) && metadata.semanticTypes.length ? {semanticTypes:metadata.semanticTypes.filter((item):item is string=>typeof item === 'string')} : {}),
   }
-  return semantics.semanticId || semantics.semanticRole || semantics.semanticTypes?.length ? semantics : undefined
+  return semantics.valueKind || semantics.semanticId || semantics.semanticRole || semantics.semanticTypes?.length ? semantics : undefined
 }
 export function metricSourceHasInputConstraint(input:MetricTemplateInput):boolean {
-  return !!(input.valueType?.type || input.semantics?.semanticId || input.semantics?.semanticRole || input.semantics?.semanticTypes?.length)
+  return !!(input.unit || input.valueType?.unit || input.semantics?.valueKind || input.valueType?.type || input.semantics?.semanticId || input.semantics?.semanticRole || input.semantics?.semanticTypes?.length)
 }
-/** 来源绑定仅判断声明的类型与结构；单位和语义保留为元数据。 */
-export function metricSourceMatchesInput(input:MetricTemplateInput, source:{valueType?:Record<string,unknown>;unit?:string;expands?:Record<string,unknown>}):boolean {
-  return metricSourceMatchesType(input.valueType,source.valueType)
+export type UnitMatcher = (actual:string, expected:string)=>boolean | undefined
+
+/** 只合并同一字段的元数据，不把父记录的身份、角色或值性质推给子字段。 */
+export function sourceFieldSchema(field:{valueType?:Record<string,unknown>;expands?:Record<string,unknown>;unit?:string}):Record<string,unknown>|undefined {
+  const schema=field.valueType
+  if(!schema || (!field.expands && !field.unit))return schema
+  return { ...schema, ...(field.expands ? {expands:{...schema.expands as Record<string,unknown>,...field.expands}} : {}),
+    ...(field.unit && !schema.unit ? {unit:field.unit} : {}) }
+}
+
+export function metricSourceMatchesInput(input:MetricTemplateInput, source:{valueType?:Record<string,unknown>;unit?:string;expands?:Record<string,unknown>}, matches?:UnitMatcher):boolean {
+  const actual=sourceFieldSchema(source)
+  if(!sourceMatchesSemantics(input.semantics, {...actual?.expands as Record<string,unknown>,...source.expands}))return false
+  return metricSourceMatchesType(input.valueType, actual, matches) &&
+    matchingUnit(input.unit,source.unit || actual?.unit,matches)
+}
+
+function matchingUnit(required:unknown, actual:unknown, matches?:UnitMatcher) {
+  if(!required)return true
+  if(typeof required !== 'string' || typeof actual !== 'string' || !actual)return false
+  return required.normalize('NFKC') === actual.normalize('NFKC') || matches?.(actual,required) === true
 }
 
 /** 来源目录使用 JSON Schema，编辑器使用平台 valueType；只按声明转换，不猜业务字段含义。 */
@@ -60,7 +81,10 @@ export function metricSourceSchema(schema:Record<string,unknown>):Record<string,
 export function metricSourceField(schema:Record<string,unknown>,path:string):Record<string,unknown> | undefined {
   if (path === '$') return schema
   let field:Record<string,unknown> | undefined = schema
-  for (const id of path.split('.')) field = Array.isArray(field?.properties) ? field.properties.find(item=>item.id === id)?.valueType : undefined
+  for (const id of path.split('.')) {
+    const child: Parameters<typeof sourceFieldSchema>[0] | undefined = Array.isArray(field?.properties) ? field.properties.find(item=>item.id === id) : undefined
+    field = child && sourceFieldSchema(child)
+  }
   return field
 }
 
@@ -69,7 +93,7 @@ export function metricSourceFields(schema:Record<string,unknown> | undefined, pa
   if (!schema) return []
   const result:ReturnType<typeof metricSourceFields> = [{path,label:names.join(' / '),valueType:schema,unit:typeof schema.unit === 'string' ? schema.unit : undefined}]
   if (schema.type === 'object' && Array.isArray(schema.properties)) for (const field of schema.properties) {
-    if (typeof field.id === 'string' && field.id) result.push(...metricSourceFields(field.valueType,[...path,field.id],[...names,String(field.name || field.id)]))
+    if (typeof field.id === 'string' && field.id) result.push(...metricSourceFields(sourceFieldSchema(field),[...path,field.id],[...names,String(field.name || field.id)]))
   }
   return result
 }

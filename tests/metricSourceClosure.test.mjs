@@ -221,7 +221,7 @@ test('数值来源树过滤不兼容字段，祖先仅导航，确认也不能�
     const leaves=[]
     function visit(nodes){for(const node of nodes){if(node.item?.methods.some(method=>method.id===property.id)){if(node.selectable)leaves.push(node.fieldPath);else assert.ok(node.children?.length)}if(node.children)visit(node.children)}}
     visit(tree)
-    assert.deepEqual(leaves.filter(path=>path.length),[['location','longitude'],['rain']])
+    assert.deepEqual(leaves.filter(path=>path.length),[['rain']])
     const method=state.items.value.flatMap(item=>item.methods).find(item=>item.id===property.id)
     state.chooseMethod(method)
     assert.equal(state.canConfirm.value,false,'an object ancestor is not a numeric value')
@@ -229,6 +229,8 @@ test('数值来源树过滤不兼容字段，祖先仅导航，确认也不能�
       state.chooseMethod(method,[id]);state.confirm()
       assert.equal(state.canConfirm.value,false);assert.equal(state.open.value,true)
     }
+    state.chooseMethod(method,['location','longitude']);state.confirm()
+    assert.equal(state.open.value,true,'missing required unit')
     state.chooseMethod(method,['rain'])
     assert.deepEqual((await pending).mapping.valuePath,['rain'])
   }finally{state.cancel();scope.stop()}
@@ -355,7 +357,7 @@ test('声明目录排除动作；查询输出保留类型语义，参数只开�
     assert.ok(queryRoot)
     assert.equal(queryRoot.item.methods[0].valuePath,'$')
     assert.equal(queryRoot.selectable,false,'structured metadata does not become a selectable numeric value')
-    assert.deepEqual(queryRoot.children.map(node=>node.fieldPath),[['temperature'],['count']])
+    assert.deepEqual(queryRoot.children.map(node=>node.fieldPath),[['temperature']])
     assert.ok(queryRoot.children.every(node=>node.selectable))
     assert.equal(state.items.value.flatMap(item=>item.methods).some(item=>item.capability?.kind==='action'),false)
     state.chooseMethod(method(state,'summary','temperature'));state.business.parameters.value={limit:0};state.confirm()
@@ -476,12 +478,12 @@ test('未声明类型不额外过滤目录，导入声明保留原语义',async(
   }finally{scope.stop()}
 })
 
-test('语义不限制来源选择，查看全部来源仍保留类型约束',async()=>{
+test('显式语义和类型约束在查看全部来源时仍然生效',async()=>{
   const {scope,state}=fixture()
   try{
     const pending=state.pickSource({context,input:{id:'value',semantics:{semanticId:'urn:temperature'}}});await flush()
-    assert.ok(method(state,'temperature'));assert.ok(method(state,'summary','temperature'));assert.ok(method(state,'summary','count'))
-    state.showAllSources.value=true;await flush();assert.ok(method(state,'summary','count'))
+    assert.ok(method(state,'temperature'));assert.ok(method(state,'summary','temperature'));assert.equal(method(state,'summary','count'),undefined)
+    state.showAllSources.value=true;await flush();assert.equal(method(state,'summary','count'),undefined)
     state.chooseMethod(method(state,'summary','temperature'));state.confirm()
     assert.deepEqual((await pending).declaration.semantics,{semanticId:'urn:temperature'})
     const invalid=state.pickSource({context,input:{id:'value',valueType:{type:'boolean'}},mapping:{kind:'property',thingType:'device',thingId:'D1',id:'temperature'}});await flush()

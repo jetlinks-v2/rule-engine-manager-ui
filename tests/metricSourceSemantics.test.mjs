@@ -19,16 +19,18 @@ test('通用JSON Schema映射器的x扩展保留到原字段和单位',()=>{
   assert.equal(converted.properties[0].valueType.unit,'Pa')
 })
 
-test('来源仅按类型匹配，单位标识、符号及缺失不阻断绑定',()=>{
+test('约束单位时使用宿主字典，未知单位不代替要求的单位',()=>{
+  const units={celsiusDegrees:'°C',percent:'%'}
+  const matches=(left,right)=>(units[left]||left).normalize('NFKC')===(units[right]||right).normalize('NFKC')
   const input={id:'v',valueType:{type:'double'},unit:'°C'}
   assert.equal(selectable(input,{valueType:{type:'double',unit:'celsiusDegrees'},unit:'℃'}),true)
-  assert.equal(selectable(input,{valueType:{type:'double',unit:'Pa'}}),true)
-  assert.equal(selectable(input,{valueType:{type:'double'}}),true)
-  assert.equal(selectable({...input,unit:'celsiusDegrees'},{valueType:{type:'double',unit:'celsiusDegrees'},unit:'℃'}),true)
+  assert.equal(selectable(input,{valueType:{type:'double',unit:'Pa'}}),false)
+  assert.equal(selectable(input,{valueType:{type:'double'}}),false)
+  assert.equal(selectable({...input,unit:'celsiusDegrees'},{valueType:{type:'double',unit:'celsiusDegrees'},unit:'℃'},matches),true)
   assert.equal(selectable({...input,unit:undefined},{valueType:{type:'double',unit:'Pa'}}),true)
-  assert.equal(selectable({id:'cpu',valueType:{type:'double',unit:'%'},unit:'%'},{valueType:{type:'double',unit:'percent'},unit:'percent'}),true)
+  assert.equal(selectable({id:'cpu',valueType:{type:'double',unit:'%'},unit:'%'},{valueType:{type:'double',unit:'percent'},unit:'percent'},matches),true)
   assert.equal(typeMatches({type:'object',properties:[{id:'v',valueType:{type:'double',unit:'%'}}]},
-    {type:'object',properties:[{id:'v',valueType:{type:'long',unit:'percent'}}]}),true)
+    {type:'object',properties:[{id:'v',valueType:{type:'long',unit:'percent'}}]},matches),true)
 })
 
 test('JSON Schema投影保留根及嵌套扩展、枚举编码、单位和数组结构',()=>{
@@ -47,15 +49,25 @@ test('JSON Schema投影保留根及嵌套扩展、枚举编码、单位和数组
   assert.equal(samples.elementType.type,'date')
 })
 
-test('来源按类型与结构兼容，语义声明不限制选择',()=>{
+test('按最终字段校验类型与显式语义',()=>{
   assert.equal(selectable({id:'v'},{valueType:{type:'double'}}),true)
   assert.equal(selectable({id:'v',valueType:{},semantics:{}},{valueType:{type:'double'}}),true)
   for (const type of ['byte','short','integer','long','float','double','decimal']) assert.equal(selectable({id:'v',valueType:{type:'double'}},{valueType:{type}}),true)
   assert.equal(selectable({id:'v',valueType:{type:'double'}},{valueType:{type:'string'}}),false)
   assert.equal(selectable({id:'v',valueType:{type:'boolean'}},{valueType:{type:'long'}}),false)
   assert.equal(selectable({id:'v',semantics:{semanticId:'temperature'}},{expands:{semanticId:'temperature'}}),true)
-  assert.equal(selectable({id:'v',valueType:{type:'double'},semantics:{semanticId:'temperature'}},{valueType:{type:'double'},expands:{semanticId:'pressure'}}),true)
+  assert.equal(selectable({id:'v',valueType:{type:'double'},semantics:{semanticId:'temperature'}},{valueType:{type:'double'},expands:{semanticId:'pressure'}}),false)
   assert.equal(selectable({id:'v',valueType:{type:'double'},semantics:{semanticId:'temperature'}},{valueType:{type:'string'},expands:{semanticId:'temperature'}}),false)
+})
+
+test('投影保留字段自己的值性质，父记录不填补缺失约束',()=>{
+  const {metricSourceFields}=createMetricLoader()('components/Metric/sourceSchema.ts')
+  const root={type:'object',expands:{valueKind:'observed'},properties:[
+    {id:'now',valueType:{type:'double'},expands:{valueKind:'observed',semanticTypes:['custom','result']}},
+    {id:'later',valueType:{type:'double'},expands:{valueKind:'forecast',semanticTypes:['result']}},
+    {id:'unknown',valueType:{type:'double'}}]}
+  const input={id:'temperature',semantics:{valueKind:'observed',semanticTypes:['result']}}
+  assert.deepEqual(metricSourceFields(root).map(field=>selectable(input,field)),[false,true,false,false])
 })
 
 test('对象匹配必要字段，数组匹配元素，枚举保留值与类型',()=>{
