@@ -5,7 +5,8 @@ import { copy } from '../service'
 import { metricOutputName } from '../presentation'
 import { metricOutputHasCompleteHistory } from '../outputStorage'
 import { resolveMetricResultType } from '../template/resultTypes'
-import { metricSourceFields, metricSourceMatchesInput, metricSourceSemantics } from '../sourceSchema'
+import { useValueUnits } from '@jetlinks-web-core/hooks/useValueUnit'
+import { metricSourceFields, metricSourceMatchesInput, metricSourceSemantics, sourceFieldSchema } from '../sourceSchema'
 import { loadMetricObjectSources, loadMetricTypeSources, loadMetricBuiltins, type MetricOutputSource } from '../../../api/metricSources'
 import { loadMetricObjectTypes, queryMetricNavigationObjects, type SourceObjectType } from '../../../api/metricBusinessSources'
 import type { MetricInputMapping, MetricSourcePicker, MetricSourceSelection } from '../types'
@@ -20,6 +21,10 @@ import type { VariableObjectSpec } from '@jetlinks-web-core/types/relation'
 /** 一个宿主只有一个选择生命周期；对象、目录、参数与迟到响应在同一代内归属。 */
 export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const request = shallowRef<Parameters<MetricSourcePicker>[0]>()
+  const units = useValueUnits()
+  watch(request, value => { if(value)void units.load() })
+  const matchesInput = (input: Parameters<typeof metricSourceMatchesInput>[0], source: Parameters<typeof metricSourceMatchesInput>[1]) =>
+    metricSourceMatchesInput(input, source, units.matches)
   const objectType = ref('device'), objectId = ref(''), objectName = ref('')
   const object = computed(()=>{
     const messages = metricHostMessages[locale.value as keyof typeof metricHostMessages] || metricHostMessages.en
@@ -91,7 +96,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     }),
     ...business.methods.value,
   ] as SourceMethod[]).filter(item=>!!request.value && (request.value.purpose === 'reference' ? item.kind === 'metric'
-    : request.value.purpose === 'declaration' || (metricSourceMatchesInput(request.value.input,item) || metricSourceFields(item.valueType).some(field=>metricSourceMatchesInput(request.value!.input,field))) && !issue(item))))
+    : request.value.purpose === 'declaration' || (matchesInput(request.value.input,item) || metricSourceFields(sourceFieldSchema(item)).some(field=>matchesInput(request.value!.input,field))) && !issue(item))))
   function isRecommended(item:SourceItem) {
     const current = request.value
     if (!current || current.purpose === 'declaration' || current.purpose === 'reference') return false
@@ -102,7 +107,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const groups = computed(()=>sourceGroups(items.value,'',suggestedSources.value,!!relation.value || showAllSources.value,selectedKey.value))
   const selected = computed(()=>items.value.find(item=>item.key === selectedKey.value))
   const method = computed(()=>selected.value?.methods.find(item=>item.key === methodKey.value))
-  const fieldOptions = computed(()=>metricSourceFields(method.value?.valueType).filter(field=>request.value?.purpose === 'declaration' || !!request.value && metricSourceMatchesInput(request.value.input,field)))
+  const fieldOptions = computed(()=>metricSourceFields(method.value && sourceFieldSchema(method.value)).filter(field=>request.value?.purpose === 'declaration' || !!request.value && matchesInput(request.value.input,field)))
   const selectedField = computed(()=>fieldOptions.value.find(field=>JSON.stringify(field.path) === JSON.stringify(valuePath.value)))
   const selectedProperty = computed(()=>properties.value.find(item=>item.id === propertyId.value && (category.value === 'property' ? !item.platform : category.value === 'builtin' && item.platform)))
   const propertyAllowed = computed(()=>!!objectId.value || currentMember.value)
@@ -274,8 +279,8 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     restore = false
     const sameMethod=methodKey.value===item.key
     const nextKey=items.value.find(value=>value.methods.some(value=>value.key === item.key))?.key || item.key
-    const compatiblePath=nextKey===selectedKey.value && metricSourceFields(item.valueType).some(field=>
-      JSON.stringify(field.path)===JSON.stringify(valuePath.value) && (request.value?.purpose==='declaration' || !!request.value && metricSourceMatchesInput(request.value.input,field)))
+    const compatiblePath=nextKey===selectedKey.value && metricSourceFields(sourceFieldSchema(item)).some(field=>
+      JSON.stringify(field.path)===JSON.stringify(valuePath.value) && (request.value?.purpose==='declaration' || !!request.value && matchesInput(request.value.input,field)))
     const previousPath=compatiblePath ? [...valuePath.value] : []
     selectedKey.value = nextKey
     methodKey.value = item.key; category.value = item.kind; propertyId.value = item.id
@@ -339,7 +344,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     finish({mapping:{kind:'builtin',thingType:objectType.value,thingId:objectId.value,id:builtin.id,includeChildren:!!builtin.supportsChildren && includeChildren.value},label:`${object.value.name} / ${builtin.name}`,declaration:{id:builtin.id,name:builtin.name,unit:builtin.unit,valueType:{type:builtin.valueType || 'long'}}})
   }
   onScopeDispose(cancel)
-  return {request,open,inherited,currentMember,object,objectType,objectTypes,objectId,objectName,objectSource,properties,events,builtins,builtinScope,includeChildren,
+  return {request,matchesInput,open,inherited,currentMember,object,objectType,objectTypes,objectId,objectName,objectSource,properties,events,builtins,builtinScope,includeChildren,
     deviceId,propertyId,category,scoped,propertyLoading,builtinLoading,builtinError,propertyError,
     choosingObject,canChangeObject,showAllSources,suggestedSources,historyInput,hasOwnerBuiltins,ownerBuiltin,canConfirm,requiresConfirmation,statistics,metricSources,business,
     items,groups,isRecommended,selected,method,selectedKey,methodKey,valuePath,fieldOptions,selectedField,issue,selectMethod,chooseMethod,pickSource,selectObject,selectDevice:selectObject,changeObjectType,changeObject,useOwner,objectTypesError,loadObjectTypes,

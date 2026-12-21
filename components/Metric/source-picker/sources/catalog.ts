@@ -1,3 +1,4 @@
+import { sourceFieldSchema } from '../../sourceSchema'
 import type { BusinessCommand, BusinessEvent, ObjectSourceCapability } from '../../../../api/metricBusinessSources'
 import type { MetricPropertyOption } from '../metricSources'
 import type { MetricInputMapping, MetricTemplate, MetricTemplateOutput, MetricValue, MetricSourceReference } from '../../types'
@@ -119,7 +120,7 @@ export function sourceTree(groups:{name:string;items:SourceItem[]}[], accepts:(s
   function field(item:SourceItem,schema:Record<string,unknown> | undefined,path:string[],title:string):SourceTreeNode | undefined {
     const children:SourceTreeNode[]=schema?.type === 'object' && Array.isArray(schema.properties) ? schema.properties
       .filter(value=>typeof value.id === 'string' && value.id)
-      .flatMap(value=>{const node=field(item,value.valueType,[...path,value.id],String(value.name || value.id));return node ? [node] : []}) : []
+      .flatMap(value=>{const node=field(item,sourceFieldSchema(value),[...path,value.id],String(value.name || value.id));return node ? [node] : []}) : []
     const selectable=!schema || accepts(schema)
     if(!selectable && !children.length)return
     const aliases=[{itemKey:item.key,fieldPath:path}]
@@ -133,7 +134,7 @@ export function sourceTree(groups:{name:string;items:SourceItem[]}[], accepts:(s
       ...(typeof schema?.unit === 'string' ? {unit:schema.unit} : {}),...(children.length ? {children} : {})}
   }
   return groups.flatMap(group=>{
-    const children=group.items.filter(item=>!item.methods.every(hasRoot)).flatMap(item=>{const node=field(item,item.methods[0].valueType,[],item.name);return node ? [node] : []})
+    const children=group.items.filter(item=>!item.methods.every(hasRoot)).flatMap(item=>{const node=field(item,sourceFieldSchema(item.methods[0]),[],item.name);return node ? [node] : []})
     if(children.length===1 && group.name===children[0].title)return children
     return children.length ? [{key:JSON.stringify(['group',group.name]),title:group.name,selectable:false,children}] : []
   })

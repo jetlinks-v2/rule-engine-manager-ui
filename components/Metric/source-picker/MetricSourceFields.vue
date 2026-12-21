@@ -43,7 +43,7 @@
             <SourceItemRow v-if="node.item && !node.fieldPath.length" :item="node.item" :selected="selectedTreeKeys.includes(node.key)" :recommended="state.isRecommended(node.item)" :declaration="state.request.value.purpose==='declaration'" :reference="state.request.value.purpose==='reference'" />
             <span v-else>{{ node.title || t('ungrouped') }}</span>
           </template>
-          <template #node-meta="node"><span class="source-meta"><small v-if="node.unit || !node.fieldPath?.length && node.item?.methods[0].unit">{{ node.unit || node.item?.methods[0].unit }}</small><small v-if="node.item && !node.fieldPath?.length && state.request.value.purpose!=='declaration'">{{ [...new Set(node.item.methods.flatMap(method=>method.capabilities))].map(value=>t(`capability_${value}`)).join(' · ') }}</small></span></template>
+          <template #node-meta="node"><span class="source-meta"><small v-if="node.unit || !node.fieldPath?.length && node.item?.methods[0].unit">{{ node.unit || node.item?.methods[0].unit }}</small><small v-if="node.item && !node.fieldPath?.length && state.request.value.purpose!=='declaration'">{{ [...new Set(node.item.methods.flatMap((method:SourceMethod)=>method.capabilities))].map(value=>t(`capability_${value}`)).join(' · ') }}</small></span></template>
           <template #empty><a-empty v-if="!catalogLoading" :description="t(state.request.value.purpose==='reference' ? 'noExistingMetrics' : 'noData')" :image-style="{height:'36px'}" /></template>
         </NavigationTree>
         <a-alert v-if="state.category.value === 'unsupported'" type="info" show-icon :message="t('unsupported')" />
@@ -66,12 +66,12 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ObjectNavigator from '@jetlinks-web-core/components/ObjectNavigator'
 import NavigationTree from '@jetlinks-web-core/components/NavigationTree'
-import { metricSourceFields, metricSourceMatchesInput } from '../sourceSchema'
+import { metricSourceFields, sourceFieldSchema } from '../sourceSchema'
 import RelationSelector from '@jetlinks-web-core/components/RelationSelector/index.vue'
 import SelectOption from '@jetlinks-web-core/components/SelectOption/index.vue'
 import { metricHostMessages } from './messages'
 import type { MetricSourcePickerState } from './useMetricSourcePicker'
-import { sourceTree, sourceTreeSelectedKey, sourceTreeSearchText, sourceMethodDescription, type SourceTreeNode } from './sources/catalog'
+import { sourceTree, sourceTreeSelectedKey, sourceTreeSearchText, sourceMethodDescription, type SourceTreeNode, type SourceMethod } from './sources/catalog'
 import MetricMemberStatistics from './MetricMemberStatistics.vue'
 import BusinessSourceOptions from './sources/BusinessSourceOptions.vue'
 import SourceItemRow from './sources/SourceItemRow.vue'
@@ -92,7 +92,7 @@ const objectTypeLabel = computed(()=>objectTypes.value.find(item=>item.value ===
 const objectIcon = computed(()=>objectTypes.value.find(item=>item.value === props.state.objectType.value)?.icon || objectIcons[props.state.objectType.value] || 'DeploymentUnitOutlined')
 const selectedDescription=computed(()=>sourceMethodDescription(props.state.method.value))
 const catalogLoading=computed(()=>props.state.propertyLoading.value || props.state.builtinLoading.value || props.state.business.loading.value || props.state.metricSources.loading.value)
-const tree=computed(()=>sourceTree(props.state.groups.value,schema=>props.state.request.value?.purpose==='declaration' || !!props.state.request.value && metricSourceMatchesInput(props.state.request.value.input,{valueType:schema})))
+const tree=computed(()=>sourceTree(props.state.groups.value,schema=>props.state.request.value?.purpose==='declaration' || !!props.state.request.value && props.state.matchesInput(props.state.request.value.input,{valueType:schema})))
 const selectedTreeKeys=computed(()=>{
   const key=sourceTreeSelectedKey(tree.value,props.state.selectedKey.value,props.state.valuePath.value)
   return key ? [key] : []
@@ -105,8 +105,8 @@ function selectNode(keys:(string | number)[]) {
   const node=find(tree.value)
   if(!node?.selectable || !node.item)return
   const available=node.item.methods.filter(method=>!props.state.issue(method) && (!method.valueType ? !node.fieldPath?.length
-    : metricSourceFields(method.valueType).some(field=>JSON.stringify(field.path)===JSON.stringify(node.fieldPath || [])
-      && (props.state.request.value?.purpose==='declaration' || !!props.state.request.value && metricSourceMatchesInput(props.state.request.value.input,field)))))
+    : metricSourceFields(sourceFieldSchema(method)).some(field=>JSON.stringify(field.path)===JSON.stringify(node.fieldPath || [])
+      && (props.state.request.value?.purpose==='declaration' || !!props.state.request.value && props.state.matchesInput(props.state.request.value.input,field)))))
   const method=available.find(method=>method.key===props.state.methodKey.value) || available[0]
   if(method)props.state.chooseMethod(method,node.fieldPath)
 }

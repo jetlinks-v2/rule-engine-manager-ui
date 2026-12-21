@@ -79,7 +79,7 @@ export interface MetricDefaultSource {
   valuePath?:string[]
 }
 /** 原物模型语义的必要子集；未声明时保持现有候选范围。 */
-export interface MetricInputSemantics { semanticId?:string; semanticTypes?:string[]; semanticRole?:string }
+export interface MetricInputSemantics { semanticId?:string; semanticTypes?:string[]; semanticRole?:string; valueKind?:string }
 export interface MetricParameter {
   id: string
   name?: string
