@@ -2,9 +2,9 @@
   <FullPage flex transparent-background :padding="0" class="metric-workspace">
     <a-alert v-if="resources.issues.length" type="error" show-icon :message="t('moduleAssemblyFailed')" />
     <a-skeleton v-if="discoveryLoading" active :paragraph="{rows:6}" />
-    <a-alert v-else-if="discoveryError" type="error" show-icon :message="t('objectTypesFailed')" :description="discoveryError"><template #action><a-button size="small" @click="reloadDimensions">{{ t('retry') }}</a-button></template></a-alert>
+    <MetricRequestFailure v-else-if="discoveryError" :message="t('objectTypesFailed')" :description="discoveryError"><template #action><a-button type="link" size="small" @click="reloadDimensions">{{ t('retry') }}</a-button></template></MetricRequestFailure>
     <a-alert v-if="unavailable" type="warning" show-icon :message="t('dimensionUnavailable')" />
-    <a-alert v-if="creationError" type="warning" show-icon closable :message="creationError" @close="creationError=''" />
+    <MetricRequestFailure v-if="creationError" :message="creationError" />
     <template v-if="!discoveryLoading && !discoveryError">
       <MetricWorkspaceNavigation :dimensions="resources.dimensions" :selection="selection" @overview="chooseOverview" @dimension="chooseDimension" />
       <MetricOverview v-if="!selection" :dimensions="resources.dimensions" :scope-key="scopeKey" :query="overviewQuery" @query="emit('update:overviewQuery',$event)" @object="value=>emit('navigate',value,undefined)" @open="(value,reference)=>emit('navigate',value,reference)" @template="emit('template',$event)" @configuration="emit('configuration',$event.configuration)" />
@@ -30,6 +30,7 @@
   </FullPage>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, ref, toRef, onActivated, nextTick, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { RouteLocationRaw } from 'vue-router'

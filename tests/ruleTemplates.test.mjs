@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFile,writeFile,rm} from 'node:fs/promises'
 import {resolve} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import vm from 'node:vm'
 import {build} from 'esbuild'
 import {createRenderer,nextTick,ref} from 'vue'
 import {createI18n} from 'vue-i18n'
 
 const root=new URL('..',import.meta.url)
-const core=process.env.JETLINKS_WEB_CORE_ROOT || resolve(root.pathname,'../../jetlinks-web-core')
+const core=process.env.JETLINKS_WEB_CORE_ROOT || resolve(fileURLToPath(root),'../../jetlinks-web-core')
 const dictionaries=Object.fromEntries(await Promise.all(['zh','en','ja'].map(async lang=>[lang,JSON.parse(await readFile(new URL(`../locales/lang/${lang}.json`,import.meta.url),'utf8')).RuleTemplates])))
 const temporary=new URL(`../.rule-templates-test-${process.pid}.mjs`,import.meta.url)
 const bundled=await build({stdin:{contents:[
@@ -18,12 +19,13 @@ const bundled=await build({stdin:{contents:[
   "export * from './views/Instance/Templates/useResourceOptions'",
   "export * from './views/Instance/useRuleInstanceActions'",
   "export * from './views/Instance/Templates/illustrations'", "export * from './api/ruleTemplates'",
-].join(';'),resolveDir:root.pathname},bundle:true,write:false,platform:'node',format:'esm',external:['vue','vue-i18n','@vueuse/core'],plugins:[{name:'platform-boundaries',setup(b){
+].join(';'),resolveDir:fileURLToPath(root)},bundle:true,write:false,platform:'node',format:'esm',external:['vue','vue-i18n','@vueuse/core'],plugins:[{name:'platform-boundaries',setup(b){
   b.onResolve({filter:/^@jetlinks-web\/core$/},()=>({path:'request',namespace:'mock'}))
   b.onResolve({filter:/^@jetlinks-web-core\/utils$/},()=>({path:'utils',namespace:'mock'}))
   b.onResolve({filter:/^@jetlinks-web\/utils$/},()=>({path:'messages',namespace:'mock'}))
   b.onResolve({filter:/^@jetlinks-web\/hooks$/},()=>({path:'router-params',namespace:'mock'}))
   b.onResolve({filter:/^vue-router$/},()=>({path:'router',namespace:'mock'}))
+  b.onResolve({filter:/^@jetlinks-web-core\/api\/commandSupports$/},()=>({path:resolve(core,'src/api/commandSupports.ts')}))
   b.onResolve({filter:/^@jetlinks-web-core\/components\/I18n\/text$/},()=>({path:resolve(core,'src/components/I18n/text.ts')}))
   b.onResolve({filter:/\.svg\?raw$/},args=>({path:resolve(args.resolveDir,args.path.replace(/\?raw$/,'')),namespace:'svg'}))
   b.onLoad({filter:/.*/,namespace:'svg'},async args=>({contents:await readFile(args.path,'utf8'),loader:'text'}))
@@ -209,10 +211,82 @@ test('late model results cannot overwrite a changed device scope and complete-me
   mounted.close()
 })
 
+const allTypes = [...new Set([...api.ruleTemplates.flatMap(template => template.nodes), ...api.forwardingTargets])]
+const nodeDirectory = (types = allTypes) => ({ result: types.map(type => ({ enabled: true, types: [type] })) })
+const deviceDirectory = enabled => ({ success: true, result: enabled ? [{ id: 'deviceService:device' }] : [] })
+
+test('device-free deployments keep generic templates and block device setup, skip and direct creation', async () => {
+  const calls = []
+  globalThis.__templateRequest = async (method, url) => {
+    calls.push([method, url])
+    if (url === '/command-supports/services') return deviceDirectory(false)
+    if (url === '/rule-editor/nodes') return nodeDirectory()
+    throw new Error(url)
+  }
+  const t = translator('zh')
+  const mounted = mount(() => api.useRuleTemplateCreation(t, () => 'zh'))
+  const creation = mounted.state
+  await creation.load()
+  assert.deepEqual(creation.templates.value.map(item => item.id), [
+    'blank', 'transform-response', 'parallel-response', 'scheduled-query', 'scheduled-query-all', 'manual-transform',
+  ])
+  assert.deepEqual(api.searchRuleTemplates('设备', undefined, t, creation.templates.value), [])
+  assert.equal(creation.checkComponents(api.getRuleTemplate('device-forward'), parameters('device-forward')), false)
+  assert.equal(await creation.create('device-query', api.defaultTemplateParameters()), undefined)
+  assert.equal(await creation.create('device-normalize', parameters('device-normalize'), true), undefined)
+  assert.deepEqual(calls, [['GET', '/rule-editor/nodes'], ['GET', '/command-supports/services']])
+  mounted.close()
+})
+
+test('full deployment offers all templates, partial deployments require the actual nodes and forwarding target', async () => {
+  let types = allTypes
+  globalThis.__templateRequest = async (_method, url) => url === '/command-supports/services' ? deviceDirectory(true) : nodeDirectory(types)
+  const mounted = mount(() => api.useRuleTemplateCreation(translator('en'), () => 'en'))
+  const creation = mounted.state
+  await creation.load()
+  assert.deepEqual(creation.templates.value, api.ruleTemplates)
+  types = allTypes.filter(type => !['notify', 'http request', 'mqtt out'].includes(type))
+  await creation.load()
+  assert.ok(!creation.templates.value.some(item => item.id === 'threshold-notify'))
+  const forward = api.getRuleTemplate('device-forward')
+  assert.ok(creation.templates.value.includes(forward))
+  assert.equal(creation.checkComponents(forward, parameters('device-forward')), false)
+  assert.equal(creation.checkComponents(forward, { ...parameters('device-forward'), target: 'kafka-producer' }), true)
+  types = types.filter(type => type !== 'kafka-producer')
+  await creation.load()
+  assert.ok(!creation.templates.value.includes(forward))
+  mounted.close()
+})
+
+test('blank and populated rules submit UUID v4 revisions and node IDs over HTTP without randomUUID',async context=>{
+  const getRandomValues=crypto.getRandomValues.bind(crypto)
+  context.mock.getter(globalThis,'crypto',()=>({getRandomValues}))
+  const writes=[]
+  globalThis.__templateRequest=async(method,url,body)=>{
+    if (method === 'GET') return url === '/command-supports/services' ? deviceDirectory(true) : nodeDirectory()
+    writes.push(JSON.parse(body.modelMeta))
+    return {result:{id:'created-rule'}}
+  }
+  const mounted=mount(()=>api.useRuleTemplateCreation(translator('zh'),()=> 'zh'))
+  context.after(()=>mounted.close())
+  await mounted.state.load()
+  for(const id of ['blank','transform-response']){
+    const result=await mounted.state.create(id,api.defaultTemplateParameters())
+    assert.equal(mounted.state.error.value,'')
+    assert.equal(result.rule.id,'created-rule')
+  }
+  assert.equal(writes.length,2)
+  assert.deepEqual(writes[0].flows,[])
+  assert.ok(writes[1].flows.length>0)
+  const ids=writes.flatMap(({rev,flows})=>[rev,...flows.map(node=>node.id)])
+  assert.equal(new Set(ids).size,ids.length)
+  for(const id of ids)assert.match(id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+})
+
 test('submission is single-flight, posts a complete model once, and keeps input available after failure',async()=>{
   let resolveCreate,writes=0
   globalThis.__templateRequest=async(method,url,body)=>{
-    if(method==='GET')return{result:api.ruleTemplates.flatMap(item=>item.nodes).map(type=>({enabled:true,types:[type]}))}
+    if(method==='GET')return url==='/command-supports/services' ? deviceDirectory(true) : nodeDirectory()
     writes++;assert.equal(url,'/rule-editor/flows/_create');assert.ok(JSON.parse(body.modelMeta).flows.length);assert.match(body.metadata.thumbnailSvg,/^<svg/);return new Promise(resolve=>{resolveCreate=resolve})
   }
   const mounted=mount(()=>api.useRuleTemplateCreation(translator('en'),()=> 'en'));await mounted.state.load()
@@ -241,7 +315,7 @@ test('editing uses submission validation and clears repaired issues without hidi
 test('skip creates an unconfigured draft without carrying selected resources or bypassing normal validation',async()=>{
   let writes=0
   globalThis.__templateRequest=async(method,url,body)=>{
-    if(method==='GET')return{result:api.ruleTemplates.flatMap(item=>item.nodes).map(type=>({enabled:true,types:[type]}))}
+    if(method==='GET')return url==='/command-supports/services' ? deviceDirectory(true) : nodeDirectory()
     writes++
     assert.equal(decode(JSON.parse(body.modelMeta).flows[0].sql),'')
     assert.ok(!body.modelMeta.includes('/device/p1/'))

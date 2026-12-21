@@ -5,7 +5,7 @@
       <a-popover trigger="click" placement="bottomRight">
         <template #content><div class="configuration-editor__impact">
           <a-spin v-if="impactLoading" />
-          <a-alert v-else-if="impactError" type="error" :message="impactError"><template #action><a-button @click="emit('preview')">{{ t('retry') }}</a-button></template></a-alert>
+          <MetricRequestFailure v-else-if="impactError" :description="impactError"><template #action><a-button type="link" size="small" @click="emit('preview')">{{ t('retry') }}</a-button></template></MetricRequestFailure>
           <template v-else><b>{{ t('eligible',{count:impact?.total || 0,type:typeLabel}) }}</b><p>{{ t('impactHint') }}</p><span v-for="row in impact?.data" :key="row.id">{{ row.name }}</span></template>
         </div></template>
         <a-button size="small">{{ t('impact') }}</a-button>
@@ -16,6 +16,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MetricConfigEditor from '../MetricConfigEditor.vue'

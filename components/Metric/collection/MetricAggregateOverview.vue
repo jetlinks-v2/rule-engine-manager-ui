@@ -1,7 +1,8 @@
 <template>
   <section class="aggregate-overview">
-    <header class="aggregate-overview__tools">
+    <header class="aggregate-overview__tools" :class="{'has-tools-start':$slots['toolbar-start']}">
       <div class="aggregate-overview__filters">
+        <slot name="toolbar-start" />
         <div class="aggregate-overview__field" role="group" :aria-label="t('summaryObjects')">
           <a-select v-if="scopes.length>1" :value="aggregateScopeKey(scope)" :aria-label="t('summaryObjects')" option-label-prop="label" :bordered="false" size="small" :dropdown-match-select-width="false" @change="$emit('scope',String($event))">
             <a-select-option v-for="item in scopes" :key="aggregateScopeKey(item)" :value="aggregateScopeKey(item)" :label="item.label"><SelectOption :label="item.label" :icon="item.icon" :description="t(item.kind==='linked' ? 'addedScopeOptionHint' : 'memberScopeOptionHint')" /></a-select-option>
@@ -12,11 +13,11 @@
         </div>
         <div class="aggregate-overview__field"><MetricCollectionPicker :groups="choices" :value="selectedTemplates" templates @change="selectTemplates" @open="refreshDirectory" /></div>
       </div>
-      <div class="aggregate-overview__period"><MetricTimeRange v-model:range="range" v-model:custom-range="customRange" compact hide-label /><a-tooltip :title="t('refresh')"><a-button type="text" size="small" shape="circle" :loading="loading" :aria-label="t('refresh')" @click="refresh()"><AIcon type="ReloadOutlined" /></a-button></a-tooltip><a-tooltip :title="[t(scope.kind==='linked' ? 'addedScopeHint' : 'memberScopeHint'),t('aggregateHistoryHint')].join(' ')"><a-button type="text" size="small" shape="circle" :aria-label="t('summaryRules')"><AIcon type="QuestionCircleOutlined" /></a-button></a-tooltip></div>
+      <div class="aggregate-overview__period"><MetricTimeRange v-model:range="range" v-model:custom-range="customRange" compact hide-label extended /><a-tooltip :title="t('refresh')"><a-button type="text" size="small" shape="circle" :loading="loading" :aria-label="t('refresh')" @click="refresh()"><AIcon type="ReloadOutlined" /></a-button></a-tooltip><a-tooltip :title="[t(scope.kind==='linked' ? 'addedScopeHint' : 'memberScopeHint'),t('aggregateHistoryHint')].join(' ')"><a-button type="text" size="small" shape="circle" :aria-label="t('summaryRules')"><AIcon type="QuestionCircleOutlined" /></a-button></a-tooltip></div>
     </header>
     <div class="aggregate-overview__data">
-    <div v-if="result" class="aggregate-overview__note"><time>{{ error ? t('previousResults')+' · ' : '' }}{{ t('refreshed',{time:new Date(result.readTime).toLocaleTimeString(String(locale))}) }}</time></div>
-    <a-alert v-if="error" type="error" show-icon :message="t('overviewFailed')" :description="error"><template #action><a-button @click="refresh()">{{ t('retry') }}</a-button></template></a-alert>
+    <div v-if="result" class="aggregate-overview__note"><span>{{ t('bucketInterval',{interval:bucketInterval}) }}</span><time>{{ error ? t('previousResults')+' · ' : '' }}{{ t('refreshed',{time:new Date(result.readTime).toLocaleTimeString(String(locale))}) }}</time></div>
+    <MetricRequestFailure v-if="error" :message="t('overviewFailed')" :description="error"><template #action><a-button type="link" size="small" @click="refresh()">{{ t('retry') }}</a-button></template></MetricRequestFailure>
     <a-skeleton v-if="loading && !result" active :paragraph="{rows:5}" />
     <template v-else>
       <a-empty v-if="emptyReason && !error" class="aggregate-overview__empty" :image="simpleImage" :description="t(emptyReason)">
@@ -34,6 +35,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import {computed,toRef} from 'vue'
 import {Empty} from 'ant-design-vue'
 import {useI18n} from 'vue-i18n'
@@ -52,6 +54,10 @@ const emit=defineEmits<{(event:'members',selection:MetricCollectionSelection):vo
 const {t,locale}=useI18n({useScope:'local',messages:collectionMessages})
 const simpleImage=Empty.PRESENTED_IMAGE_SIMPLE
 const {result,directory,selectedTemplates,selectTemplates,error,loading,range,customRange,descendants,refresh,refreshDirectory,observe,isVisible}=useMetricAggregate(toRef(props,'context'),toRef(props,'scope'))
+const bucketInterval=computed(()=>{
+  const interval=result.value?.interval || 0
+  return interval>=86400000 ? t('bucketDays',{count:interval/86400000}) : interval>=3600000 ? t('bucketHours',{count:interval/3600000}) : t('bucketMinutes',{count:interval/60000})
+})
 const depthLabel=(value:boolean)=>t(props.scope.memberType===props.context.ownerType ? value ? 'allChildren' : 'directChildren' : value ? 'descendants' : 'direct')
 const choices=computed(()=>directory.value || [])
 const cards=computed(()=>{
@@ -91,7 +97,8 @@ const cardPreferenceKey=(id:string)=>props.context.preferenceScope ? 'metric-agg
 .aggregate-overview__field>span{color:var(--ink-3);flex:none}.aggregate-overview__field>strong{display:flex;align-items:center;gap:6px;font-weight:500}
 .aggregate-overview__field :deep(.ant-select){min-width:72px;max-width:100%}.aggregate-overview__field :deep(.ant-btn){color:var(--ink-2)}
 .aggregate-overview__period{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%}.aggregate-overview__period>.ant-btn{flex:none}
-.aggregate-overview__note{display:flex;justify-content:flex-end;font-size:11px;color:var(--ink-3);margin:8px 0 12px}
+.aggregate-overview__tools.has-tools-start .aggregate-overview__period{margin-inline-start:auto}
+.aggregate-overview__note{display:flex;justify-content:space-between;font-size:11px;color:var(--ink-3);margin:8px 0 12px;gap:8px}
 .aggregate-overview__note time{white-space:nowrap}
 .aggregate-overview__empty{padding:40px 0}
 @media(max-width:600px){.aggregate-overview__period{margin-left:0}}

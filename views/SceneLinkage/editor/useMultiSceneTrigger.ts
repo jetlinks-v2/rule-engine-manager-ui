@@ -27,7 +27,7 @@ export const useMultiSceneTrigger = (
     }
     return ''
   })
-  const canAddMultiTrigger = computed(() => !multiTriggerDisabledReason.value)
+  const canAddMultiTrigger = computed(() => showMultiTriggerControl.value && !multiTriggerDisabledReason.value)
 
   const syncActiveMultiTrigger = () => {
     if (!isMulti.value || activeMultiTriggerIndex.value < 0) return
@@ -80,7 +80,7 @@ export const useMultiSceneTrigger = (
 
   const selectTrigger = (kind: SceneTriggerKind) => {
     if (!addingMultiTrigger.value) return true
-    if (kind === 'manual') return false
+    if (!MULTI_TRIGGER_PROVIDERS.some(provider => provider === triggerProvider(kind))) return false
     const next = defaultMultiTriggerForm()
     next.triggerKind = kind
     form.multiTriggers!.push(next)

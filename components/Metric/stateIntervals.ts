@@ -13,7 +13,15 @@ export function stateColorIndex(value:unknown) {
 /** 平台解析显式状态色；未声明颜色使用中性色，不从数值或排序推断正常/异常。 */
 export function stateAppearance(value:unknown, labels:MetricStateLabel[] = []) {
   const icon = labels.find(label => label.value === value)?.icon
-  return { icon, color:parseTagColorFromIcon(icon) || 'var(--ink-3)' }
+  const explicitColor = parseTagColorFromIcon(icon)
+  return { icon, explicitColor, color:explicitColor || 'var(--ink-3)' }
+}
+
+/** Color confirmed readings, including a partial result with usable optional inputs. */
+export function canColorMetricState(value?: MetricValue): boolean {
+  return value?.value != null && value.status !== 'invalid' && value.status !== 'fallback'
+    && !['inputExpired', 'notApplicable', 'noValue'].includes(value.reason || '')
+    && value.quality?.valid !== false && !value.quality?.stale && !value.quality?.estimated
 }
 
 /** Capability comes from the rule declaration, never a template or device identifier. */

@@ -1,13 +1,26 @@
 <template>
   <div class="metric-config-editor">
-    <header class="config-head">
-      <div class="config-head__title"><AIcon :type="metricConfigurationIcon(selectedTemplate, draft)" /><InputEditable v-if="selectedTemplate" :value="draft.name || selectedTemplate.name" :disabled="saving || !context.editable" @change="draft.name = $event" /><b v-else>{{ configuration ? draft.name || t('edit') : t('selectTemplate') }}</b><a-tag v-if="dirty">{{ t('unsavedChanges') }}</a-tag><a-button class="config-head__close" type="text" :aria-label="t('cancel')" :disabled="saving" @click="cancel"><AIcon type="CloseOutlined" /></a-button></div>
+    <div class="config-head">
+      <MetricPanelHeader>
+        <template #identity>
+          <AIcon class="config-head__icon" :type="metricConfigurationIcon(selectedTemplate, draft)" />
+          <div class="config-head__title">
+            <InputEditable v-if="selectedTemplate" :value="draft.name || selectedTemplate.name" :disabled="saving || !context.editable" @change="draft.name = $event" />
+            <h3 v-else>{{ configuration ? draft.name || t('edit') : t('selectTemplate') }}</h3>
+            <a-tag v-if="dirty">{{ t('unsavedChanges') }}</a-tag>
+          </div>
+        </template>
+        <template #actions>
+          <a-button class="config-head__close" type="text" :aria-label="t('cancel')" :title="t('cancel')" :disabled="saving" @click="cancel"><AIcon type="CloseOutlined" /></a-button>
+        </template>
+      </MetricPanelHeader>
       <div class="config-head__context"><span><AIcon :type="context.scope==='type' ? 'GlobalOutlined' : 'EnvironmentOutlined'" />{{ context.scope==='type' ? t('typeConfiguration.typeScope',{type:context.label || context.ownerType}) : context.label || context.ownerId }}</span><template v-if="selectedTemplate && !selecting"><button v-if="!adjustment && !draftTemplate" type="button" :disabled="saving" @click="selecting = true">{{ selectedTemplate.name }} · v{{ selectedTemplate.version }}<AIcon type="SwapOutlined" /></button><span v-else>{{ selectedTemplate.name }} · v{{ selectedTemplate.version }}</span></template><a-button v-if="selecting && selectedTemplate" type="text" size="small" @click="selecting = false">{{ t('returnToConfiguration') }}</a-button></div>
       <div v-if="context.inheritance && !selecting" class="config-head__scope" role="group" :aria-label="t('appliesTo')"><button type="button" :aria-pressed="draft.scope === 'children'" :disabled="saving" @click="changeScope('children')"><AIcon type="ClusterOutlined" />{{ context.inheritance.label }}</button><button type="button" :aria-pressed="draft.scope !== 'children'" :disabled="saving" @click="changeScope('single')"><AIcon type="PieChartOutlined" />{{ t('singleTarget') }}</button></div>
-    </header>
+    </div>
     <a-alert v-if="context.scope === 'type' && !configuration" type="info" show-icon :message="t('typeConfiguration.typeHint',{type:context.label || context.ownerType})" />
     <a-alert v-else-if="!configuration && draft.scope!=='children'" type="info" show-icon :message="t('singleConfigurationHint',{name:context.label || context.ownerId})" />
-    <a-alert v-if="error || errorKind" type="error" show-icon :message="errorHeading" :description="error || undefined"><template v-if="errorKind === 'load'" #action><a-button type="link" size="small" @click="load">{{ t('retry') }}</a-button></template></a-alert>
+    <MetricRequestFailure v-if="errorKind === 'load' || errorKind === 'save' || errorKind === 'activation'" :message="errorHeading" :description="error || undefined"><template v-if="errorKind === 'load'" #action><a-button type="link" size="small" @click="load">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+    <a-alert v-else-if="error || errorKind" type="error" show-icon :message="errorHeading" :description="error || undefined" />
     <div v-if="errorKind === 'save' && draft.id" class="config-conflict"><a-button type="link" size="small" :loading="snapshotLoading" @click="readSaved">{{ t('reload') }}</a-button></div>
     <a-alert v-if="savedSnapshot" type="warning" show-icon :message="t('savedConfiguration')"><template #description><div>{{ savedSnapshot.name || selectedTemplate?.name }} · {{ savedSnapshot.templateVersion }}</div><a-popconfirm :title="t('replaceEdits')" @confirm="useSaved"><a-button size="small">{{ t('useSaved') }}</a-button></a-popconfirm></template></a-alert>
     <a-spin v-if="loading" class="config-loading" :spinning="true" />
@@ -78,19 +91,21 @@
       </template>
       <a-button :disabled="saving" @click="cancel">{{ t('cancel') }}</a-button>
       <template v-if="selectedTemplate && !selecting">
-        <a-button v-if="configTrial.active.value" :disabled="trial.invalid || unresolvedInputs.length > 0 || sourcesLoading || !context.editable" :loading="trial.loading" @click="configTrial.run">
+        <a-button v-if="configTrial.active.value" type="text" :disabled="trial.invalid || unresolvedInputs.length > 0 || sourcesLoading || !context.editable" :loading="trial.loading" @click="configTrial.run">
           <AIcon type="PlayCircleOutlined" />{{ t('configRunTrial') }}
         </a-button>
         <a-button v-if="prepareOnly" type="primary" :disabled="!context.editable || presentationMissing || extensionFailed || sourcesLoading" @click="prepareDraft">{{ t('batchApplySettings') }}</a-button>
+        <a-button v-else-if="configuration?.id" type="primary" :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(draft.state === 'enabled')">{{ t('saveChanges') }}</a-button>
         <template v-else>
-          <a-button :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(false)">{{ t(draft.id && draft.state === 'enabled' ? 'saveDisable' : 'saveWithoutEnabling') }}</a-button>
-          <a-button type="primary" :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(true)">{{ t(draft.id && draft.state === 'enabled' ? 'saveChanges' : 'saveEnable') }}</a-button>
+          <a-button :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(false)">{{ t('saveWithoutEnabling') }}</a-button>
+          <a-button type="primary" :loading="saving" :disabled="!context.editable || presentationMissing || extensionFailed" @click="submit(true)">{{ t('saveEnable') }}</a-button>
         </template>
       </template>
     </StickyActionBar>
   </div>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from './MetricRequestFailure.vue'
 import { computed, nextTick, readonly, ref, toRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useMediaQuery } from '@vueuse/core'
@@ -100,6 +115,7 @@ import { Modal } from 'ant-design-vue'
 import InputEditable from '@jetlinks-web-core/components/Editable/InputEditable.vue'
 import StickyActionBar from '@jetlinks-web-core/components/StickyActionBar/index.vue'
 import MetricConfigCatalog from './MetricConfigCatalog.vue'
+import MetricPanelHeader from './MetricPanelHeader.vue'
 import MetricConfigNode from './MetricConfigNode.vue'
 import MetricOutputStorageFields from './MetricOutputStorageFields.vue'
 import { metricFactsOutputId } from './resultSummary'
@@ -141,7 +157,12 @@ const visibleOutputNodes = computed(() => {
   return selectedTemplate.value?.outputs.flatMap((output,index) => output.metricId === facts ? [] : [{ output, index }]) || []
 })
 const templates = computed(() => rawTemplates.value.map(item => ({ ...item, template:localizedTemplate(item.template,String(locale.value)) })))
-const parameters = computed(() => rawParameters.value.map(item => selectedTemplate.value?.parameterDefinitions.find(value => value.id === item.id) || item))
+const parameters = computed(() => rawParameters.value.map(item => {
+  const parameter = selectedTemplate.value?.parameterDefinitions.find(value => value.id === item.id) || item
+  const source = parameter.expands?.unitFromInput
+  const unit = typeof source === 'string' ? sourceDescriptions.value[source]?.unit : undefined
+  return unit && parameter.valueType ? { ...parameter, valueType: { ...parameter.valueType, unit } } : parameter
+}))
 const selected = ref<TemplateNode>(), panelOpen = ref(true), showProperties = ref(false), selecting = ref(!props.configuration)
 const storageVisible = ref(false)
 watch([storageVisible,() => selected.value?.kind,() => draft.value.id],([visible,kind]) => {
@@ -216,13 +237,13 @@ defineExpose({ canLeave, locate })
 </script>
 <style scoped>
 .metric-config-editor { display:flex; flex-direction:column; height:100%; flex:1; min-height:0; min-width:0; overflow:hidden }
-.config-head { flex:none; padding:16px 20px 12px; border-bottom:1px solid var(--line) }
-.config-head__title,.config-head__context,.config-head__scope { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:28px; min-width:0 }
-.config-head__title { font-size:17px; color:var(--ink-1) }
-.config-head__title>:first-child { color:var(--accent) }
-.config-head__close { margin-left:auto; flex:none; color:var(--ink-3) }
+.config-head { flex:none; padding:var(--space-3,12px) var(--space-4,16px); border-bottom:1px solid var(--line) }
+.config-head__title,.config-head__context,.config-head__scope { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2,8px); min-height:28px; min-width:0 }
+.config-head__title { font-size:var(--fs-16,16px); font-weight:600; color:var(--ink-1) }
+.config-head__icon { display:grid; place-items:center; width:32px; height:32px; flex:none; color:var(--accent); background:var(--accent-soft); border-radius:var(--r-3,8px) }
+.config-head__close { flex:none; color:var(--ink-3) }
 .config-head__title :deep(.input-editable) { max-width:100% }
-.config-head__context { font-size:11px; color:var(--ink-3) }
+.config-head__context { margin-top:var(--space-1,4px); font-size:var(--fs-12,12px); color:var(--ink-2) }
 .config-head__context>span { display:flex; align-items:center; gap:5px }
 .config-head__context button,.config-head__scope button { display:inline-flex; align-items:center; gap:6px; padding:3px 6px; border:0; border-radius:4px; background:transparent; color:var(--ink-3); cursor:pointer; font-size:11px; max-width:100%; overflow-wrap:anywhere }
 .config-head__scope { margin-top:4px }
@@ -277,7 +298,7 @@ defineExpose({ canLeave, locate })
 .config-properties__parameters h4 { display:flex; align-items:center; gap:6px; margin:0 0 12px; font-size:12px; font-weight:500 }
 .config-footer { flex:none; margin-top:auto }
 .config-footer :deep(.sab-actions) { flex-wrap:wrap; justify-content:flex-end; max-width:100% }
-.config-footer__status { margin-inline-end:auto; color:var(--ink-3); font-size:11px }
+.config-footer__status { margin-inline-end:auto; color:var(--ink-2); font-size:var(--fs-12,12px) }
 .config-footer__status button { border:0; background:transparent; color:var(--accent); padding:0; cursor:pointer }
 .config-loading { flex:1; display:grid; place-items:center }
 .metric-config-editor>.config-catalog { flex:1; min-height:0; padding:16px 20px }

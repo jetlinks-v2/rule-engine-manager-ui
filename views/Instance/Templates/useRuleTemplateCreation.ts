@@ -1,20 +1,35 @@
-import { onScopeDispose, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
 import { saveRule } from '../../../api/instance'
-import { loadRuleTemplateNodes, ruleApiResult } from '../../../api/ruleTemplates'
+import { hasTemplateDeviceService, loadRuleTemplateNodes, ruleApiResult } from '../../../api/ruleTemplates'
 import { buildTemplateFlow, validateTemplateParameters } from './buildFlow'
-import { getRuleTemplate, missingTemplateNodes, templateNodeLabel } from './catalog'
-import { defaultTemplateParameters, type TemplateInitialization, type TemplateParameters, type TemplateId, type Translate } from './types'
+import { getRuleTemplate, missingTemplateNodes, requiresDeviceService, ruleTemplates, templateNodeLabel } from './catalog'
+import { defaultTemplateParameters, type RuleTemplate, type TemplateInitialization, type TemplateParameters, type TemplateId, type Translate } from './types'
 
 export interface CreatedTemplateRule { rule:Record<string,unknown> & {id:string}; initialization:TemplateInitialization }
 export function useRuleTemplateCreation(t:Translate,locale:()=>string) {
   const available=ref(new Set<string>()),loading=ref(false),loadError=ref(false),creating=ref(false),error=ref(''),validationIssue=ref<string>()
+  const devices = ref(false)
+  const templates = computed(() => ruleTemplates.filter(template => !missingComponents(template).length))
   let generation=0
   async function load() {
     const token=++generation
     loading.value=true;loadError.value=false
-    try {const nodes=await loadRuleTemplateNodes();if(token===generation)available.value=nodes}
-    catch {if(token===generation){available.value=new Set();loadError.value=true}}
-    finally {if(token===generation)loading.value=false}
+    const [nodes, deviceService] = await Promise.allSettled([loadRuleTemplateNodes(), hasTemplateDeviceService()])
+    if (token !== generation) return
+    available.value = nodes.status === 'fulfilled' ? nodes.value : new Set()
+    devices.value = deviceService.status === 'fulfilled' && deviceService.value
+    loadError.value = nodes.status === 'rejected' || deviceService.status === 'rejected'
+    loading.value = false
+  }
+  function missingComponents(template: RuleTemplate, parameters?: TemplateParameters) {
+    if (requiresDeviceService(template) && !devices.value) return [t('RuleTemplates.devices')]
+    return missingTemplateNodes(template, available.value, parameters).map(type => templateNodeLabel(type, t))
+  }
+  function checkComponents(template: RuleTemplate, parameters?: TemplateParameters): boolean {
+    const missing = missingComponents(template, parameters)
+    if (!missing.length) return true
+    error.value = t('RuleTemplates.missingNodes', { nodes: missing.join(', ') })
+    return false
   }
   function validate(id:TemplateId,parameters:TemplateParameters):boolean {
     validationIssue.value=validateTemplateParameters(id,parameters)
@@ -28,8 +43,7 @@ export function useRuleTemplateCreation(t:Translate,locale:()=>string) {
     if(!template)return
     if(configureLater)parameters={...defaultTemplateParameters(),target:parameters.target}
     else if(!validate(id,parameters))return
-    const missing=missingTemplateNodes(template,available.value,parameters)
-    if(missing.length){error.value=t('RuleTemplates.missingNodes',{nodes:missing.map(type=>templateNodeLabel(type,t)).join(', ')});return}
+    if(!checkComponents(template,parameters))return
     let draft:ReturnType<typeof buildTemplateFlow>
     try {draft=buildTemplateFlow(id,parameters,t,locale())}
     catch(cause){error.value=cause instanceof Error ? cause.message : t('RuleTemplates.required');return}
@@ -42,5 +56,5 @@ export function useRuleTemplateCreation(t:Translate,locale:()=>string) {
     finally {creating.value=false}
   }
   onScopeDispose(()=>{generation++})
-  return {available,loading,loadError,creating,error,validationIssue,validate,load,create}
+  return {available,templates,loading,loadError,creating,error,validationIssue,validate,checkComponents,load,create}
 }

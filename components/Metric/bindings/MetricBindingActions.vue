@@ -1,8 +1,9 @@
 <template>
   <a-sub-menu v-if="links.length" key="bindings">
-    <template #title><AIcon type="LinkOutlined" /> {{ t('linkedSources') }}</template>
+    <template #icon><AIcon type="LinkOutlined" /></template>
+    <template #title>{{ t('linkedSources') }}</template>
     <a-menu-item v-for="link in links" :key="link.id" :disabled="busy || local(link) && !context.editable" @click="act(link)">
-      <AIcon :type="local(link) ? 'DisconnectOutlined' : 'ExportOutlined'" />
+      <template #icon><AIcon :type="local(link) ? 'DisconnectOutlined' : 'ExportOutlined'" /></template>
       {{ local(link) ? t('removeNamed',{name:outputName(link)}) : t('openLocation') }}
     </a-menu-item>
   </a-sub-menu>
@@ -21,7 +22,7 @@ const local=(link:MetricObjectBindingView)=>{const at=bindingLocation(link);retu
 function outputName(link:MetricObjectBindingView){const output=props.template?.outputs.find(item=>item.metricId===link.reference?.outputId);return output && metricOutputName(output,props.template) || link.configName || t('title')}
 function act(link:MetricObjectBindingView){
   if(local(link)){
-    if(props.context.editable)Modal.confirm({title:t('removeConfirm'),onOk:()=>emit('remove',link.id)})
+    if(props.context.editable)Modal.confirm({title:t('remove'),content:t('removeConfirm'),okText:t('remove'),cancelText:t('cancel'),onOk:()=>emit('remove',link.id)})
   }else{
     const at=bindingLocation(link)
     if(at)emit('manageLocation',{ownerType:at.type,ownerId:at.id})

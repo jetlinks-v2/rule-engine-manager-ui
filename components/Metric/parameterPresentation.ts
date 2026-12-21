@@ -1,4 +1,5 @@
 import type { MetricParameter } from './types'
+import { durationText } from './template/durationPresentation'
 
 export const numericParameterTypes = ['int', 'long', 'float', 'double']
 export const parameterTypeKeys: Record<string, string> = {
@@ -27,6 +28,7 @@ export function effectiveParameterValue(parameter:MetricParameter, values:Record
 }
 export function parameterValueText(parameter: MetricParameter, value: unknown, t: (key: string) => string): string {
   if (value == null || value === '') return t('notConfigured')
+  if (parameter.expands?.editor === 'durationMillis' && typeof value === 'number') return durationText(`PT${value / 1000}S`, t)
   if (parameter.valueType?.type === 'boolean' && typeof value === 'boolean') return t(value ? 'parameterOn' : 'parameterOff')
   if (parameter.valueType?.type === 'enum') {
     const label = (item:unknown) => parameterElements(parameter).find(element => element.value === item)?.text ?? String(item)
@@ -35,11 +37,17 @@ export function parameterValueText(parameter: MetricParameter, value: unknown, t
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 /** 参数可填范围来自物模型，不从业务阈值或默认值推断。 */
-export function parameterConstraints(parameter: MetricParameter, t: (key: string, values?: Record<string, unknown>) => string): string {
+export function parameterConstraints(
+  parameter: MetricParameter,
+  t: (key: string, values?: Record<string, unknown>) => string,
+  unit = typeof parameter.valueType?.unit === 'string' ? parameter.valueType.unit : '',
+): string {
   const type = parameter.valueType?.type || 'string'
   if (numericParameter(parameter)) {
     const min = parameterNumber(parameter.valueType?.min), max = parameterNumber(parameter.valueType?.max)
-    const unit = typeof parameter.valueType?.unit === 'string' ? parameter.valueType.unit : ''
+    if (parameter.expands?.editor === 'durationMillis' && min !== undefined && max !== undefined) {
+      return t('parameterBetween', { min: parameterValueText(parameter, min, t), max: parameterValueText(parameter, max, t), unit })
+    }
     const bounds = min !== undefined && max !== undefined ? t('parameterBetween', { min, max, unit })
       : min !== undefined ? t('parameterAtLeast', { min, unit }) : max !== undefined ? t('parameterAtMost', { max, unit }) : ''
     const scale = parameterPrecision(parameter)
@@ -52,7 +60,7 @@ export function parameterConstraints(parameter: MetricParameter, t: (key: string
 }
 /** 仅完整且有效的双边界画刻度；超界旧值不伪装成合法位置。 */
 export function parameterRange(parameter: MetricParameter, value: unknown) {
-  if (!numericParameter(parameter)) return
+  if (!numericParameter(parameter) || parameter.expands?.editor === 'durationMillis') return
   const min = parameterNumber(parameter.valueType?.min), max = parameterNumber(parameter.valueType?.max)
   if (min === undefined || max === undefined || min >= max) return
   const number = parameterNumber(value)

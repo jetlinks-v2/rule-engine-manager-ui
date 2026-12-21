@@ -19,9 +19,13 @@ export const ruleTemplates: RuleTemplate[] = [
 ]
 export const forwardingTargets = ['http request', 'mqtt out', 'kafka-producer'] as const
 export const getRuleTemplate = (id: string) => ruleTemplates.find(item => item.id === id)
-export function searchRuleTemplates(query:string,category:TemplateCategory|undefined,t:Translate):RuleTemplate[] {
+// 参数面板需要产品和设备接口，两个设备查询模板只使用通用命令节点，也依赖设备服务。
+export const requiresDeviceService = (template: RuleTemplate) =>
+  !!template.setup || template.id === 'device-query' || template.id === 'device-query-all'
+
+export function searchRuleTemplates(query:string,category:TemplateCategory|undefined,t:Translate,templates:readonly RuleTemplate[]=ruleTemplates):RuleTemplate[] {
   const words=query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
-  return ruleTemplates.filter(item=>item.id!=='blank' && (!category || item.category===category) && words.every(word=>[
+  return templates.filter(item=>item.id!=='blank' && (!category || item.category===category) && words.every(word=>[
     t(`RuleTemplates.templates.${item.id}.title`),t(`RuleTemplates.templates.${item.id}.description`),
     t(`RuleTemplates.categories.${item.category}`),...item.steps.map(step=>t(`RuleTemplates.steps.${step}`)),item.id,...item.nodes,
     ...(isForwardingTemplate(item.id) ? forwardingTargets.map(type=>t(`RuleTemplates.targets.${type}`)) : []),

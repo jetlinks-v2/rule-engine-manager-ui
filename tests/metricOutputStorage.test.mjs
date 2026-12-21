@@ -7,7 +7,6 @@ import { createMetricLoader, createMetricRenderer, flush, sourceRoot, walk, text
 
 const load = createMetricLoader({
   'vue-i18n':{useI18n:()=>({t:(key,values)=>key + (values ? JSON.stringify(values) : '')})},
-  '@jetlinks-web/vite/dist/dynamic-remote':{dynamicRemoteManager:{}},
   '@jetlinks-web-core/utils/consts':{isSubApp:false},
   [resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:{}},
 })

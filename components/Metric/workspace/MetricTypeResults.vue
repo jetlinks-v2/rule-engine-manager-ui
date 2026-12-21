@@ -5,7 +5,7 @@
       <div class="metric-type-results__time"><MetricTimeRange v-model:range="view.trends.range.value" v-model:custom-range="view.trends.customRange.value" compact hide-label /><MetricRefreshInterval v-if="feed.items.value.length" v-model:value="view.interval.value" /><a-button type="text" size="small" :aria-label="t('refresh')" :title="t('refresh')" :loading="feed.loading.value" @click="refresh"><AIcon type="ReloadOutlined" /></a-button></div>
     </div>
     <div ref="viewport" class="metric-type-results__data">
-      <a-alert v-if="results.query.state.value.status==='error'" type="error" show-icon :message="results.query.state.value.message"><template #action><a-button @click="results.refresh">{{ t('retry') }}</a-button></template></a-alert>
+      <MetricRequestFailure v-if="results.query.state.value.status==='error'" :description="results.query.state.value.message"><template #action><a-button type="link" size="small" @click="results.refresh">{{ t('retry') }}</a-button></template></MetricRequestFailure>
       <a-skeleton v-if="!feed.items.value.length && feed.loading.value" active :paragraph="{rows:4}" />
       <div v-else class="metric-type-results__grid">
         <MetricCardShell v-for="group in groups" :key="group.key" :title="group.primary.config?.name || group.primary.template?.name || group.primary.title || t(group.primary.unavailable ? 'noAccess' : 'readFailed')" :icon="metricConfigurationIcon(group.primary.template,group.primary.config)">
@@ -16,7 +16,7 @@
             <MetricCardContent v-else-if="group.primary.config && group.primary.template && group.primary.output" :context="view.sourceContext(group.primary)" :configuration="group.primary.config" :template="group.primary.template" :output="group.primary.output" :value="group.primary.value" :result-facts="group.primary.resultFacts" :runtime="group.primary.runtime" :history="view.trends.entries.value[group.key]" />
             <a-skeleton v-else active :title="false" :paragraph="{rows:3}" />
           </button>
-          <template v-if="group.secondary.length && group.primary.config?.state!=='disabled'" #footer><div class="metric-type-results__secondary"><button v-for="card in group.secondary" :key="card.key" type="button" :disabled="card.failed || card.unavailable" @click="view.selected.value=card.links[0].reference"><span>{{ card.title }}</span><MetricValueView :value="card.value" :template="card.template" :output="card.output" :unit="card.output?.unit" :settings="group.settings" hide-quality inline /></button></div></template>
+          <template v-if="group.secondary.length && group.primary.config?.state!=='disabled'" #footer><div class="metric-type-results__secondary"><button v-for="card in group.secondary" :key="card.key" type="button" :disabled="card.failed || card.unavailable" @click="view.selected.value=card.links[0].reference"><span>{{ card.title }}</span><MetricValueView :value="card.value" :template="card.template" :output="card.output" :unit="card.output?.unit" :current-source="!card.failed && !card.unavailable && card.config ? { context: view.sourceContext(card), configuration: card.config } : undefined" :settings="group.settings" hide-quality inline /></button></div></template>
         </MetricCardShell>
       </div>
       <a-empty v-if="!feed.items.value.length && !feed.loading.value && !feed.error.value && !feed.hasMore.value" :description="t('noMetrics')" />
@@ -27,7 +27,8 @@
   </section>
 </template>
 <script setup lang="ts">
-import {computed,ref,toRef} from 'vue'
+import MetricRequestFailure from '../MetricRequestFailure.vue'
+import {computed,provide,ref,toRef} from 'vue'
 import {useI18n} from 'vue-i18n'
 import JlDrawerShell from '@jetlinks-web-core/components/JlDrawerShell/index.vue'
 import MetricCardShell from '../MetricCardShell.vue'
@@ -46,8 +47,10 @@ import {errorText,outputId} from '../service'
 import {metricCardHistoryKey,useMetricResultCards,type MetricResultCard} from '../useMetricResultCards'
 import {useMetricResultView} from '../useMetricResultView'
 import {useMetricTypeResults} from './useMetricTypeResults'
-import type {MetricWorkspaceSelection} from '../types'
-const props=defineProps<{type:string;scopeKey:string}>()
+import type {MetricSourcePicker,MetricWorkspaceSelection} from '../types'
+import {metricSourcePickerKey} from '../useMetricSourceTemplate'
+const props=defineProps<{type:string;scopeKey:string;pickSource?:MetricSourcePicker}>()
+provide(metricSourcePickerKey,toRef(props,'pickSource'))
 const emit=defineEmits<{openObject:[value:MetricWorkspaceSelection];configuration:[card:MetricResultCard]}>()
 const {t,locale}=useI18n({useScope:'local',messages:metricMessages})
 const allText=(key:string)=>{const language=String(locale.value) as keyof typeof typePanelMessages;return (typePanelMessages[language] || typePanelMessages.en)[key as keyof typeof typePanelMessages.en]}

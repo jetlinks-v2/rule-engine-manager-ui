@@ -2,7 +2,6 @@
 export function platformModules(coreRoot, moduleRoot) {
   const fsPath = (p) => '/@fs/' + p.replaceAll('\\', '/')
   return {
-    federation: `export const __federation_method_add_origin_setRemote=()=>{throw new Error('测试禁止加载远程模块')};export const __federation_method_getRemote=__federation_method_add_origin_setRemote;export const __federation_method_unwrapDefault=x=>x`,
     '/__fixture/i18n.js': `import {createI18n} from 'vue-i18n'; import zh from '${fsPath(
       moduleRoot + '/locales/lang/zh.json',
     )}'; import core from '${fsPath(coreRoot + '/locales/lang/zh.json')}';import device from '${fsPath(

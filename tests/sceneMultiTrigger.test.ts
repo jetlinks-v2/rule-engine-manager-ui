@@ -99,6 +99,14 @@ test('multi-trigger entry follows agreed types and registered providers, retaini
     assert.equal(editor.showMultiTriggerControl.value, false)
     providers.value.push('ai-event')
     assert.equal(editor.showMultiTriggerControl.value, true)
+    providers.value.push('collector')
+    editor.addMultiTrigger()
+    assert.equal(editor.selectTrigger('collector'), false)
+    editor.cancelTriggerPicker()
+    form.triggerKind = 'collector'
+    assert.equal(editor.showMultiTriggerControl.value, false)
+    editor.addMultiTrigger()
+    assert.equal(editor.addingMultiTrigger.value, false)
     form.triggerKind = 'manual'
     assert.equal(editor.showMultiTriggerControl.value, false)
   })

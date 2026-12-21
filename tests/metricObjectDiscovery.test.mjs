@@ -7,7 +7,6 @@ import { createMetricLoader, flush, sourceRoot } from './helpers/metricRuntime.m
 const pending = () => { let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});return{promise,resolve,reject} }
 let discover=async()=>[]
 const load=createMetricLoader({
-  '@jetlinks-web/vite/dist/dynamic-remote':{dynamicRemoteManager:{}},
   '@jetlinks-web-core/utils/consts':{isSubApp:false},
   [resolve(sourceRoot,'components/Metric/api.ts')]:{loadMetricSubjectTypes:()=>discover()},
 })

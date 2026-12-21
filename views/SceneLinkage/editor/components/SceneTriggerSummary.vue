@@ -12,7 +12,7 @@ import { detailedTriggerSummaryParts } from '../detailedTriggerSummary'
 
 const props = defineProps<{ form?: QuickTriggerSummaryForm; rule?: SceneRuleRecord }>()
 const { t } = useI18n()
-const { tags: calendarTags } = useTimerCalendarTags(() => hasCalendarTimer(props.rule?.trigger))
+const { tags: calendarTags } = useTimerCalendarTags(() => hasCalendarTimer(props.rule?.trigger) || hasCalendarTimer(props.form?.collector?.timer))
 // 两种模式只共享阅读语言，不共享或转换可编辑草稿。
-const parts = computed(() => props.form ? quickTriggerSummaryParts(props.form, t) : detailedTriggerSummaryParts(props.rule?.trigger || {}, props.rule?.options?.trigger || {}, t, props.rule?.triggerType || '', props.rule, {}, calendarTags.value))
+const parts = computed(() => props.form ? quickTriggerSummaryParts(props.form, t, { calendarTags: calendarTags.value }) : detailedTriggerSummaryParts(props.rule?.trigger || {}, props.rule?.options?.trigger || {}, t, props.rule?.triggerType || '', props.rule, {}, calendarTags.value))
 </script>

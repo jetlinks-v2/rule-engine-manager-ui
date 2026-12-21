@@ -8,7 +8,7 @@
         <div class="rule-templates__search"><a-input-search v-model:value="search" allow-clear :placeholder="t('RuleTemplates.search')" :aria-label="t('RuleTemplates.search')" /></div>
         <nav class="rule-templates__categories" :aria-label="t('RuleTemplates.choose')">
           <button type="button" :aria-pressed="!category" @click="category=undefined">{{t('RuleTemplates.all')}}</button>
-          <button v-for="group in templateCategories" :key="group" type="button" :aria-pressed="category===group" @click="category=group">{{t(`RuleTemplates.categories.${group}`)}}</button>
+          <button v-for="group in categories" :key="group" type="button" :aria-pressed="category===group" @click="category=group">{{t(`RuleTemplates.categories.${group}`)}}</button>
         </nav>
         <div class="rule-templates__gallery">
           <button class="rule-templates__blank" type="button" :disabled="creation.creating.value" @click="selectTemplate('blank')"><AIcon type="PlusOutlined" />{{t('RuleTemplates.blankShortcut')}}</button>
@@ -18,11 +18,10 @@
               <span class="rule-templates__heading"><AIcon :type="template.icon" /><strong>{{title(template.id)}}</strong><AIcon type="ArrowRightOutlined" /></span>
               <span class="rule-templates__description">{{description(template.id)}}</span>
               <RuleTemplateDiagram :illustration="{id:template.id}" :label="`${t('RuleTemplates.diagram')} · ${title(template.id)}`" compact />
-              <span v-if="unavailable(template).length" class="rule-templates__missing">{{t('RuleTemplates.missingNodes',{nodes:unavailable(template).map(type=>templateNodeLabel(type,t)).join(', ')})}}</span>
-              <div class="rule-templates__card-actions"><a-button type="link" :aria-label="`${t('RuleTemplates.viewFlow')} · ${title(template.id)}`" @click="inspectedId=template.id">{{t('RuleTemplates.viewFlow')}}</a-button><a-button :disabled="creation.creating.value || creation.loading.value || unavailable(template).length>0" :aria-label="`${t('RuleTemplates.useTemplate')} · ${title(template.id)}`" @click="selectTemplate(template.id)">{{t('RuleTemplates.useTemplate')}}</a-button></div>
+              <div class="rule-templates__card-actions"><a-button type="link" :aria-label="`${t('RuleTemplates.viewFlow')} · ${title(template.id)}`" @click="inspectedId=template.id">{{t('RuleTemplates.viewFlow')}}</a-button><a-button :disabled="creation.creating.value || creation.loading.value" :aria-label="`${t('RuleTemplates.useTemplate')} · ${title(template.id)}`" @click="selectTemplate(template.id)">{{t('RuleTemplates.useTemplate')}}</a-button></div>
             </article>
           </div>
-          <a-empty v-if="!visibleTemplates.length && !creation.loading.value" :description="t('RuleTemplates.noTemplates')"><a-button @click="search='';category=undefined">{{t('RuleTemplates.resetSearch')}}</a-button></a-empty>
+          <a-empty v-if="!visibleTemplates.length && !creation.loading.value && !creation.loadError.value" :description="t('RuleTemplates.noTemplates')"><a-button @click="search='';category=undefined">{{t('RuleTemplates.resetSearch')}}</a-button></a-empty>
         </div>
       </template>
       <template v-else>
@@ -63,7 +62,7 @@
   <a-modal v-if="inspected" open :width="1120" :title="title(inspected.id)" @cancel="inspectedId=undefined">
     <p class="rule-templates__diagram-description">{{description(inspected.id)}}</p>
     <RuleTemplateDiagram :illustration="{id:inspected.id}" :label="`${t('RuleTemplates.diagram')} · ${title(inspected.id)}`" />
-    <template #footer><a-button @click="inspectedId=undefined">{{t('RuleTemplates.cancel')}}</a-button><a-button type="primary" :disabled="creation.loading.value || unavailable(inspected).length>0" @click="useInspected">{{t('RuleTemplates.useTemplate')}}</a-button></template>
+    <template #footer><a-button @click="inspectedId=undefined">{{t('RuleTemplates.cancel')}}</a-button><a-button type="primary" :disabled="creation.loading.value" @click="useInspected">{{t('RuleTemplates.useTemplate')}}</a-button></template>
   </a-modal>
 </template>
 <script setup lang="ts">
@@ -73,11 +72,11 @@ import {onlyMessage} from '@jetlinks-web/utils'
 import {saveAiAgentHandoff} from '@jetlinks-web-core/layout/components/AiChat/agentHandoff'
 import DeviceSourceFields from './DeviceSourceFields.vue'
 import RuleTemplateDiagram from './RuleTemplateDiagram.vue'
-import {forwardingTargets,getRuleTemplate,isForwardingTemplate,missingTemplateNodes,searchRuleTemplates,templateCategories,templateNodeLabel} from './catalog'
+import {forwardingTargets,getRuleTemplate,isForwardingTemplate,searchRuleTemplates,templateCategories} from './catalog'
 import {buildTemplateFlow} from './buildFlow'
 import {useRuleTemplateCreation,type CreatedTemplateRule} from './useRuleTemplateCreation'
 import {useTemplateSource} from './useTemplateSource'
-import {defaultTemplateParameters,type RuleTemplate,type TemplateCategory,type TemplateId,type TemplateCreationRequest} from './types'
+import {defaultTemplateParameters,type TemplateCategory,type TemplateId,type TemplateCreationRequest} from './types'
 const props=defineProps<{initialRequest?:TemplateCreationRequest}>()
 const emit=defineEmits<{(event:'close'):void;(event:'created',value:CreatedTemplateRule):void}>()
 const {t,locale}=useI18n()
@@ -93,8 +92,9 @@ watch(values,current=>{
 },{deep:true})
 const title=(id:TemplateId)=>t(`RuleTemplates.templates.${id}.title`)
 const description=(id:TemplateId)=>t(`RuleTemplates.templates.${id}.description`)
-const visibleTemplates=computed(()=>searchRuleTemplates(search.value,category.value,t))
-const unavailable=(template:RuleTemplate)=>missingTemplateNodes(template,creation.available.value)
+const categories = computed(() => templateCategories.filter(group =>
+  creation.templates.value.some(template => template.category === group)))
+const visibleTemplates = computed(() => searchRuleTemplates(search.value, category.value, t, creation.templates.value))
 const targetOptions=computed(()=>forwardingTargets.filter(type=>creation.available.value.has(type)).map(value=>({value,label:t(`RuleTemplates.targets.${value}`)})))
 const windowOptions=computed(()=>['1m','5m','15m','1h'].map(value=>({value,label:t(`RuleTemplates.windows.${value}`)})))
 const scheduleOptions=computed(()=>['0 * * * * ?','0 */5 * * * ?','0 */15 * * * ?','0 0 * * * ?'].map((value,index)=>({value,label:windowOptions.value[index].label})))
@@ -113,27 +113,34 @@ async function create(id:TemplateId,configureLater=false){
   })
   onlyMessage(t('RuleTemplates.created'));emit('created',result)
 }
-function selectTemplate(id:TemplateId){
+function selectTemplate(id:TemplateId, target?:unknown){
   creation.error.value=''
   creation.validationIssue.value=undefined
   const template=getRuleTemplate(id)
   if(!template?.setup){void create(id);return}
   Object.assign(parameters,defaultTemplateParameters())
-  parameters.target=forwardingTargets.find(type=>creation.available.value.has(type)) || 'http request'
+  parameters.target=forwardingTargets.find(type=>type===target)
+    ?? forwardingTargets.find(type=>creation.available.value.has(type)) ?? 'http request'
+  // 首页助手也能直接进入参数页，先核对组件再允许回填产品和设备。
+  if(!creation.checkComponents(template,parameters))return
   selectedId.value=id
 }
 const close=()=>{if(!creation.creating.value)emit('close')}
 const useInspected=()=>{const id=inspectedId.value;inspectedId.value=undefined;if(id)selectTemplate(id)}
 onMounted(async()=>{
-  await creation.load()
   const request=props.initialRequest
+  if(request?.templateId==='blank'){
+    await create('blank')
+    if(creation.error.value)await creation.load()
+    return
+  }
+  await creation.load()
   if(!request || !getRuleTemplate(request.templateId))return
-  selectTemplate(request.templateId)
+  selectTemplate(request.templateId,request.parameters?.target)
   if(!selected.value)return
   await nextTick()
   const input=request.parameters || {}
   for(const key of ['url','topic','cron'] as const)if(typeof input[key]==='string')parameters[key]=input[key]
-  if(forwardingTargets.includes(input.target as typeof forwardingTargets[number]))parameters.target=input.target as typeof parameters.target
   if(['1m','5m','15m','1h'].includes(String(input.window)))parameters.window=input.window as typeof parameters.window
   if(['avg','sum','min','max'].includes(String(input.aggregate)))parameters.aggregate=input.aggregate as typeof parameters.aggregate
   if(['>','>=','<','<='].includes(String(input.comparison)))parameters.comparison=input.comparison as typeof parameters.comparison
@@ -157,7 +164,7 @@ onMounted(async()=>{
 .rule-templates__card:focus-visible,.rule-templates__categories button:focus-visible,.rule-templates__blank:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .rule-templates__heading{display:flex;align-items:center;gap:10px;min-width:0}.rule-templates__heading strong{flex:1;font-weight:500;font-size:14px}
 .rule-templates__description{font-size:13px;line-height:1.7;color:var(--ink-2)}
-.rule-templates__steps,.rule-templates__missing{font-size:12px;line-height:1.8;color:var(--ink-3);overflow-wrap:anywhere}
+.rule-templates__steps{font-size:12px;line-height:1.8;color:var(--ink-3);overflow-wrap:anywhere}
 .rule-templates__steps{margin-top:auto}.rule-templates__loading{display:flex;gap:12px;align-items:center;margin-bottom:16px;color:var(--ink-3)}
 .rule-templates__detail-head{padding:12px 16px;border-bottom:1px solid var(--line)}
 .rule-templates__optional{margin:0;padding:14px 20px 0;color:var(--ink-2);font-size:13px}

@@ -1,5 +1,5 @@
 <template>
-  <a-modal open :title="$t('Device.index.372524-0')" :width="1240" :style="{ top: 'min(100px, max(24px, calc((100vh - 720px) / 2)))' }" :footer="null" :mask-closable="false" @cancel="$emit('cancel')">
+  <a-modal open :title="$t('IotSceneLinkage.triggerType.collector')" :width="1240" :style="{ top: 'min(100px, max(24px, calc((100vh - 720px) / 2)))' }" :footer="null" :mask-closable="false" @cancel="$emit('cancel')">
     <section class="collector-trigger-workspace">
       <CollectorResourceWorkspace :resources="resourceView">
         <Type :key="collectorId" ref="typeRef" compact :operator="configuration.operator" :collector-config="configuration" :collector-id="collectorId" :point-list="points" @type-change="handlerType = $event" @points-change="selectedIds = $event" />
@@ -17,7 +17,7 @@ import Type from './Type.vue'
 import CollectorResourceWorkspace from '../action/Collector/CollectorResourceWorkspace.vue'
 import { useCollectorTriggerDraft } from './useCollectorTriggerDraft'
 
-const props = defineProps<{ value: TriggerCollector; options: Record<string, any> }>()
+const props = defineProps<{ value?: TriggerCollector; options: Record<string, any> }>()
 const emit = defineEmits<{ cancel: []; save: [value: TriggerCollector, options: Record<string, any>] }>()
 const { resourceView, collectorId, points, pointsLoading, pointsError, selectedIds, typeRef, configuration, handlerType, save } = useCollectorTriggerDraft(props, (value, options) => emit('save', value, options))
 </script>

@@ -17,7 +17,7 @@
             <a-select-option v-for="option in objectTypes" :key="option.value" :value="option.value" :title="option.label"><SelectOption :label="option.label" :icon="option.icon" :description="option.description" /></a-select-option>
           </a-select>
         </div>
-        <a-alert v-if="state.objectTypesError.value" type="warning" :message="t('objectTypesFailed')"><template #action><a-button type="link" size="small" @click="state.loadObjectTypes">{{ t('retry') }}</a-button></template></a-alert>
+        <MetricRequestFailure v-if="state.objectTypesError.value" :message="t('objectTypesFailed')"><template #action><a-button type="link" size="small" @click="state.loadObjectTypes">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <div v-if="state.objectType.value === 'device'" class="source-scope"><a-button v-for="value in [true,false]" :key="String(value)" type="text" size="small" :class="{active:state.scoped.value === value}" @click="state.scoped.value = value">{{ t(value ? 'scope' : 'all') }}</a-button></div>
         <ObjectNavigator class="source-object-directory" :type="state.objectType.value" :value="state.objectId.value ? {type:state.objectType.value,id:state.objectId.value} : undefined" :source="state.objectSource.value" @select="state.selectObject($event.id,$event.name)">
           <template #actions><a-button v-if="(state.request.value.context.ownerId || state.request.value.context.scope === 'type') && (!state.recipeActive.value || state.defaultRecipe.value?.objectType === state.request.value.context.ownerType)" type="text" size="small" @click="state.useOwner">{{ t('scope') }}</a-button></template>
@@ -28,10 +28,10 @@
         <p v-if="state.request.value.purpose==='reference'" class="source-note">{{ t('existingMetricHelp') }}</p>
         <a-button v-if="state.request.value.purpose!=='reference' && state.suggestedSources.value.length" type="link" size="small" @click="state.showAllSources.value = !state.showAllSources.value">{{ t(state.showAllSources.value ? 'suggestedSources' : 'allSources') }}</a-button>
         <p v-if="state.request.value.purpose !== 'declaration' && state.request.value.purpose !== 'reference'" class="source-note">{{ t(state.historyInput.value ? 'readingHistory' : 'readingCurrent') }}</p>
-        <a-alert v-if="state.propertyError.value" type="error" show-icon :message="t('failed')"><template #action><a-button type="link" size="small" @click="state.loadObject">{{ t('retry') }}</a-button></template></a-alert>
-        <a-alert v-if="state.builtinError.value" type="warning" show-icon :message="t('builtinFailed')"><template #action><a-button type="link" size="small" @click="state.loadBuiltins">{{ t('retry') }}</a-button></template></a-alert>
-        <a-alert v-if="state.business.failed.value" type="warning" show-icon :message="t('businessFailed')"><template #action><a-button type="link" size="small" @click="state.business.load">{{ t('retry') }}</a-button></template></a-alert>
-        <a-alert v-if="state.metricSources.error.value" type="warning" show-icon :message="t('metricsFailed')"><template #action><a-button type="link" size="small" @click="state.metricSources.load">{{ t('retry') }}</a-button></template></a-alert>
+        <MetricRequestFailure v-if="state.propertyError.value" :message="t('failed')"><template #action><a-button type="link" size="small" @click="state.loadObject">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+        <MetricRequestFailure v-if="state.builtinError.value" :message="t('builtinFailed')"><template #action><a-button type="link" size="small" @click="state.loadBuiltins">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+        <MetricRequestFailure v-if="state.business.failed.value" :message="t('businessFailed')"><template #action><a-button type="link" size="small" @click="state.business.load">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+        <MetricRequestFailure v-if="state.metricSources.error.value" :message="t('metricsFailed')"><template #action><a-button type="link" size="small" @click="state.metricSources.load">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <div v-if="catalogLoading" class="source-note" role="status"><a-spin size="small" /> {{ t('sourceLoading') }}</div>
         <section v-if="state.recipeActive.value" class="source-recipe">
           <p v-if="state.method.value && (!state.method.value.valueType || state.selectedField.value)"><b>{{ state.selected.value?.name }}</b><span v-if="state.selectedField.value?.label"> / {{ state.selectedField.value.label }}</span></p>
@@ -63,6 +63,7 @@
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { useI18n } from 'vue-i18n'
 import ObjectNavigator from '@jetlinks-web-core/components/ObjectNavigator'
 import NavigationTree from '@jetlinks-web-core/components/NavigationTree'

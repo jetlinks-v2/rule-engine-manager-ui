@@ -6,7 +6,6 @@ import {createMetricLoader,flush,sourceRoot} from './helpers/metricRuntime.mjs'
 
 let types=[]
 const load=createMetricLoader({
-  '@jetlinks-web/vite/dist/dynamic-remote':{dynamicRemoteManager:{}},
   '@jetlinks-web-core/utils/consts':{isSubApp:false},
   [resolve(sourceRoot,'components/Metric/api.ts')]:{loadMetricSubjectTypes:async()=>types},
 })

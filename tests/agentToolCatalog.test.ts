@@ -60,7 +60,13 @@ test('agent templates open optional setup or create the shared flow with its thu
     navigateToMenu: (...args: any[]) => { navigation.push(args); return true; },
   };
   const globals = globalThis as any;
+  let devices = false;
+  const queries: string[] = [];
   globals.__ruleEditorActionsTest = { request: (method: string, url: string, body: Record<string, any>) => {
+    if (method === 'get') queries.push(url);
+    if (method === 'get' && url === '/command-supports/services') {
+      return { success: true, result: devices ? [{ id: 'deviceService:device' }] : [] };
+    }
     if (method === 'get' && url === '/rule-editor/nodes') return { result: [{ enabled: true, types: ['rule-input', 'function', 'debug', 'rule-output', 'timer', 'command-support', 'zip-input', 'zip-output'] }] };
     assert.equal(method, 'post');
     assert.equal(url, '/rule-editor/flows/_create');
@@ -88,6 +94,16 @@ test('agent templates open optional setup or create the shared flow with its thu
       assert.equal(navigation.at(-1)[1].params.ruleTemplate, undefined);
     }
     assert.equal(writes.length, 3);
+    assert.ok(!queries.includes('/command-supports/services'));
+    await draft.execute({ templateId: 'device-query' }, context, {});
+    assert.equal(writes.length, 3);
+    devices = true;
+    await draft.execute({ templateId: 'device-query' }, context, {});
+    assert.equal(writes.length, 4);
+    queries.length = 0;
+    await draft.execute({ templateId: 'blank' }, context, {});
+    assert.deepEqual(queries, []);
+    assert.deepEqual(JSON.parse(writes.at(-1)!.modelMeta).flows, []);
   } finally { delete globals.__ruleEditorActionsTest; }
 });
 

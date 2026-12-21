@@ -8,6 +8,7 @@ const deviceKinds = new Set(['property', 'event', 'online', 'offline', 'state'])
 
 /** 节点标题表达触发器类别，具体设备状态和判断表达式放在卡片正文。 */
 export function triggerNodeTitle(kind: string, t: Translate) {
+  if (kind === 'collector') return t('IotSceneLinkage.triggerType.collector')
   if (deviceKinds.has(kind)) return t('IotSceneLinkage.node.deviceTrigger')
   if (['repeat', 'date', 'interval'].includes(kind)) return t('IotSceneLinkage.triggerType.timer')
   return t(`IotSceneLinkage.trigger.${kind}`)

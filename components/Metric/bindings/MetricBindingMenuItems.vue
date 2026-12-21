@@ -20,6 +20,6 @@ const local=(link:MetricObjectBindingView)=>{const location=bindingLocation(link
 const removable=computed(()=>props.context.editable ? props.links.filter(local) : [])
 const inherited=computed(()=>props.links.filter(link=>bindingLocation(link) && !local(link)))
 function outputName(link:MetricObjectBindingView){const output=props.template?.outputs.find(output=>output.metricId===link.reference?.outputId);return output ? metricOutputName(output,props.template) : link.configName || t('title')}
-function confirmRemove(link:MetricObjectBindingView){Modal.confirm({title:t('removeConfirm'),okText:t('remove'),cancelText:t('cancel'),onOk:()=>emit('remove',link.id)})}
+function confirmRemove(link:MetricObjectBindingView){Modal.confirm({title:t('remove'),content:t('removeConfirm'),okText:t('remove'),cancelText:t('cancel'),onOk:()=>emit('remove',link.id)})}
 function openLocation(link:MetricObjectBindingView){const location=bindingLocation(link);if(location)emit('manageLocation',{ownerType:location.type,ownerId:location.id})}
 </script>

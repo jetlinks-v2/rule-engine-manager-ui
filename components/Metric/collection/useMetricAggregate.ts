@@ -5,6 +5,17 @@ import type { MetricReadApi,MetricContext } from '../types'
 import type { MetricAggregateResult,MetricAggregateScope,MetricAggregateTemplate,MetricAggregateQuery } from './types'
 import type { MetricLinkedAggregateQuery } from '../types'
 
+/** Prefer readable time buckets, including daily buckets for annual reports. */
+export function aggregateInterval(duration:number):number {
+  const minute=60000,hour=60*minute,day=24*hour
+  if(duration<=hour)return minute
+  if(duration<=2*day)return 15*minute
+  if(duration<=7*day)return hour
+  if(duration<=31*day)return 4*hour
+  if(duration<=90*day)return 12*hour
+  return Math.max(day,Math.ceil(duration/(512*day))*day)
+}
+
 /** One bounded scope request, no device fan-out. Keep existing charts mounted while refreshing. */
 export function useMetricAggregate(context:Ref<MetricContext>,scope:Ref<MetricAggregateScope>,api:MetricReadApi=metricApi) {
   const result=ref<MetricAggregateResult>(),error=ref(''),loading=ref(false),range=ref(3600000),customRange=ref<[number,number]>(),descendants=ref(true)
@@ -46,10 +57,13 @@ export function useMetricAggregate(context:Ref<MetricContext>,scope:Ref<MetricAg
     if(element){elements.set(id,element);observer?.observe(element)}
   }
   const visible=()=>active && !disposed && (typeof document==='undefined' || !document.hidden)
-  function schedule(delay=15000) { if(timer)clearTimeout(timer);timer=undefined;if(visible())timer=setTimeout(()=>{void refresh()},delay) }
+  function schedule(delay?:number) {
+    if(timer)clearTimeout(timer);timer=undefined
+    if(visible() && (delay!==undefined || !customRange.value && range.value<=86400000))timer=setTimeout(()=>{void refresh()},delay ?? 15000)
+  }
   function queries() {
     const to=customRange.value?.[1] ?? Date.now(),from=customRange.value?.[0] ?? to-range.value
-    const interval=Math.max(1000,Math.ceil((to-from)/120))
+    const interval=aggregateInterval(to-from)
     const depth=scope.value.tree && descendants.value ? 'descendants' : scope.value.tree && scope.value.memberType===context.value.ownerType ? 'children' : 'self'
     return {
       members:{rootType:context.value.ownerType,rootId:context.value.ownerId,memberType:scope.value.memberType,depth,from,to,interval} satisfies MetricAggregateQuery,
@@ -94,7 +108,11 @@ export function useMetricAggregate(context:Ref<MetricContext>,scope:Ref<MetricAg
       // 撤权后清掉已读内容；普通网络失败保留上次结果并由页面标注。
       clearForbidden(cause)
     }}
-    finally {running=false;if(!disposed){loading.value=false;const queued=pending;pending=false;schedule(queued ? 0 : 15000)}}
+    finally {running=false;if(!disposed){loading.value=false;const queued=pending;pending=false
+      // Heavy reports refresh on demand instead of scanning months of data every 15 seconds.
+      if(queued)schedule(0)
+      else if(!customRange.value && range.value<=86400000)schedule(15000)
+    }}
   }
   watch(()=>JSON.stringify([context.value.preferenceScope,context.value.ownerType,context.value.ownerId,scope.value.kind,scope.value.memberType,scope.value.tree,descendants.value]),()=>{selectedTemplates.value=undefined})
   watch(()=>JSON.stringify([context.value.preferenceScope,context.value.ownerType,context.value.ownerId,scope.value.kind,scope.value.memberType,scope.value.tree,range.value,customRange.value,descendants.value]),()=>{

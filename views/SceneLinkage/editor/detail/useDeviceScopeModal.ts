@@ -1,4 +1,4 @@
-import { computed, reactive, ref, watch, onScopeDispose } from 'vue'
+import { computed, inject, reactive, ref, watch, onScopeDispose } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { queryDevicesPage } from '../../../../api/scene-linkage'
 import { queryDeviceGroupDetailList_api, queryProjectSpaceAreaSettings_api } from '../../../../api/scene-resources'
@@ -16,6 +16,7 @@ import { ALL_DEVICES_COUNT_KEY, buildScopeCountRequests, type SpaceNode, type De
 /** 设备范围弹窗的选择草稿、查询和统计；展示树不承担请求。 */
 export function useDeviceScopeModal(props: DeviceScopeModalProps, emit: DeviceScopeEvents) {
   const { t } = useI18n()
+  const loadSceneUnits = inject<(() => Promise<void>) | undefined>('load-scene-units', undefined)
   const pageSize = 20
   const filterTerms = ref<ConditionFilterTerm[]>([])
   const submittedTerms = ref<DeviceQueryTerm[]>([])
@@ -176,10 +177,12 @@ export function useDeviceScopeModal(props: DeviceScopeModalProps, emit: DeviceSc
     } }
   }
 
-  /** 只更新选择草稿及原有选择事件，确定后仍按原生 selectorValues 保存。 */
+  /** 选中设备时按需加载单位，回显和取消勾选不触发查询。 */
   function updateDeviceSelection(keys: string[]) {
+    const previousIds = new Set(selectedDevices.value.map(item => item.id))
     const records = new Map([...selectedDevices.value, ...deviceOptions.value].map(item => [item.id, item]))
     selectedDevices.value = keys.map(key => records.get(key)).filter((item): item is DeviceOption => Boolean(item))
+    if (selectedDevices.value.some(item => !previousIds.has(item.id))) void loadSceneUnits?.()
     const first = selectedDevices.value[0]
     Object.assign(draft, { deviceId: first?.id || '', deviceName: first?.name || '', productId: first?.productId || draft.productId, productName: first?.productName || draft.productName })
     if (first) emit('select-device', first)

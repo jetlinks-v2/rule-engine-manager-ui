@@ -5,7 +5,6 @@ import { resolve } from 'node:path'
 import { createMetricLoader, flush, sourceRoot } from './helpers/metricRuntime.mjs'
 
 const load=createMetricLoader({
-  '@jetlinks-web/vite/dist/dynamic-remote':{dynamicRemoteManager:{}},
   '@jetlinks-web-core/utils/consts':{isSubApp:false},
   [resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:{}},
 })

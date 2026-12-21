@@ -222,7 +222,7 @@ export function useAlarmConditionModel(getOptions: () => AlarmConditionOptions, 
   }
 
   // 新增附加条件时组件与打开状态会在同一渲染周期创建；立即执行才能避免首次弹窗不发查询。
-  watch(() => getOptions().open, open => {
+  watch([() => getOptions().open, () => getOptions().sourceKind], ([open]) => {
     if (open) void resetAndLoad()
     else { requestVersion += 1; loading.value = false; loadingMoreVisualTasks.value = false }
   }, { immediate: true })

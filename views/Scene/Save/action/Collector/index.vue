@@ -1,15 +1,15 @@
 <template>
   <a-modal
-      :title="$t('Manual.index.515142-2')"
+      :title="$t(useWorkspace ? 'IotSceneLinkage.action.collector' : 'Manual.index.515142-2')"
       open
-      :width="isDetailedEditor ? 1240 : 1000"
-      :style="isDetailedEditor ? { top: 'min(100px, max(24px, calc((100vh - 720px) / 2)))' } : undefined"
-      :footer="isDetailedEditor ? null : undefined"
+      :width="useWorkspace ? 1240 : 1000"
+      :style="useWorkspace ? { top: 'min(100px, max(24px, calc((100vh - 720px) / 2)))' } : undefined"
+      :footer="useWorkspace ? null : undefined"
       @cancel="onCancel"
       @ok="save"
       :maskClosable="false"
   >
-    <CollectorActionWorkspace v-if="isDetailedEditor" :value="value" :options="options" :name="name" :then-name="thenName" :branches-name="branchesName" @cancel="onCancel" @save="(configuration, labels) => emit('save', configuration, labels)" />
+    <CollectorActionWorkspace v-if="useWorkspace" :value="value" :options="options" :name="name" :then-name="thenName" :branches-name="branchesName" @cancel="onCancel" @save="(configuration, labels) => emit('save', configuration, labels)" />
     <div v-else class="body_height_60">
       <a-steps :current="current" @change="stepChange">
         <a-step>
@@ -58,7 +58,7 @@
         />
       </div>
     </div>
-    <template v-if="!isDetailedEditor" #footer>
+    <template v-if="!useWorkspace" #footer>
       <div class="steps-action">
         <a-button v-if="current === 0" @click="onCancel">{{ $t('Save.index.551009-1')}}</a-button>
         <a-button v-else @click="prev">{{ $t('DeviceAccess.index.551011-21') }}</a-button>
@@ -81,7 +81,7 @@ import {queryPointNoPagingV2} from "@rule-engine-manager-ui/api/collector";
 import {cloneDeep} from "lodash-es";
 import { useI18n } from 'vue-i18n'
 
-const isDetailedEditor = inject('scene-editor-mode', 'legacy') === 'detail'
+const useWorkspace = inject<string>('scene-editor-mode', 'legacy') !== 'legacy'
 
 type Emit = {
   (e: 'cancel'): void;
@@ -199,7 +199,7 @@ const onDeviceSave = (_data: any, obj?: any) => {
   CollectorOptions.value = {...unref(CollectorOptions), ...obj};
 };
 
-const onActionsChange = (options?: any, optionColumn: string[]) => {
+const onActionsChange = (options: any, optionColumn: string[] = []) => {
   optionColumnCache.value = optionColumn
   const obj = {
     ...CollectorOptions.value,
@@ -254,7 +254,7 @@ watch(
 watch(
     () => CollectorModel.pointSelectInfos[0]?.collectorId,
     (newVal) => {
-      if (isDetailedEditor || !newVal) return
+      if (useWorkspace || !newVal) return
       run({
         terms: [
           {
