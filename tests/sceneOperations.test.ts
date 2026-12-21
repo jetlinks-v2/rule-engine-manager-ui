@@ -67,7 +67,9 @@ test('old automation requirements reopen without mutating input or dropping othe
   delete declaration.requireAutomation
   assert.equal(readSequence(config, options), undefined)
   declaration.semanticTypes = ['scene:automatable']
-  assert.deepEqual(readSequence(config, options), [first])
+  const old = readSequence(config, options)!
+  assert.deepEqual(old, [{ ...first, legacyAutomation: true }])
+  assert.deepEqual(sequenceAction(old).config, sequenceAction([first]).config)
   assert.ok(!('requireAutomation' in declaration))
   declaration.requireAutomation = false
   assert.equal(readSequence(config, options), undefined)
@@ -274,6 +276,37 @@ test('command input order is not part of a saved binding, but keys and types are
   assert.equal(operationFields(operationOptions([model])[0], second), undefined)
 })
 
+test('only a saved legacy step can use an old source without an explicit automation flag', async t => {
+  const model = pumpModel({})
+  const expands = model.metadata.functions[0].expands
+  Reflect.deleteProperty(expands, 'automatable')
+  Object.assign(expands, { semanticTypes: ['scene:automatable'] })
+  assert.deepEqual(operationOptions([model]), [])
+  const scene = request()
+  const entry = scene.branches[0].then[0].actions[0]
+  const { config, options } = sequenceAction([second, second])
+  Object.assign(entry, { configuration: config, options })
+  const steps = entry.configuration.template.actions
+  const migrateBack = (step: any) => {
+    delete step.requireAutomation
+    step.semanticTypes = ['scene:automatable']
+  }
+  migrateBack(steps.step1)
+  setSceneTestRequestHandler(async (_method, url) => {
+    if (url === '/scene/action/supports') return { result: [{ provider: 'thing-process' }] }
+    if (url === '/relation/objects/pump/2/providers') return { status: 200, result: [model] }
+    throw Error(String(url))
+  })
+  t.after(() => setSceneTestRequestHandler())
+  assert.equal(await checkSceneOperations(scene), false)
+  migrateBack(steps.step2)
+  assert.equal(await checkSceneOperations(scene), true)
+  Object.assign(expands, { automatable: false })
+  assert.equal(await checkSceneOperations(scene), false)
+  Object.assign(expands, { automatable: true })
+  assert.equal(await checkSceneOperations(scene), true)
+})
+
 test('reliable submission needs host support and a current protocol on every target', async t => {
   const scene = request()
   const entry = scene.branches[0].then[0].actions[0]
@@ -295,6 +328,11 @@ test('reliable submission needs host support and a current protocol on every tar
   assert.equal(await checkSceneOperations(scene), false)
   host = true
   assert.equal(await checkSceneOperations(scene), true)
+  for (const flag of ['objectTypeQuery', 'batchOnly', 'dataPreparation']) {
+    model = pumpModel({ lookup: 'status' })
+    Object.assign(model.metadata.functions[1].expands, { [flag]: true })
+    assert.equal(await checkSceneOperations(scene), false)
+  }
   model = pumpModel({ lookup: 'status' }, 'action')
   assert.equal(await checkSceneOperations(scene), false)
   model = pumpModel({})

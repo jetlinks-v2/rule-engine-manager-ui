@@ -2,7 +2,7 @@ import { isEqual } from 'lodash-es'
 import { sourceEnumCode, sourceMatchesType, sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import type { ObjectFunctionMetadata, ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { ObjectProviderModel } from '@jetlinks-web-core/object-capability/types'
-import { scalar, validFieldKey, type Operation, type Reading } from './sequence'
+import { LEGACY_AUTOMATION, scalar, validFieldKey, type Operation, type Reading } from './sequence'
 
 export interface Option {
   provider: string
@@ -35,7 +35,10 @@ function protocolFor(member: ObjectFunctionMetadata, members: ObjectFunctionMeta
       || !member.inputs?.some(input => input.id === operationIdParameter)))) return
   if ((durableIdempotency || lookup) && !operationIdParameter) return
   const query = lookup && members.find(candidate => candidate.id === lookup && candidate.expands?.functionKind === 'query'
-    && candidate.expands.unbounded !== true && candidate.inputs?.some(input => input.id === operationIdParameter))
+    && candidate.expands.unbounded !== true && candidate.expands.objectTypeQuery == null
+    && String(candidate.expands.batchOnly).toLowerCase() !== 'true'
+    && String(candidate.expands.dataPreparation).toLowerCase() !== 'true'
+    && candidate.inputs?.some(input => input.id === operationIdParameter))
   return {
     identity: operationIdParameter,
     invalidLookup: !!lookup && !query,
@@ -44,8 +47,11 @@ function protocolFor(member: ObjectFunctionMetadata, members: ObjectFunctionMeta
   }
 }
 
-function option(provider: string, member: ObjectFunctionMetadata, members: ObjectFunctionMetadata[]): Option[] {
-  if (!provider || !member.id || !member.name || member.expands?.functionKind !== 'action' || member.expands.automatable !== true) return []
+function option(provider: string, member: ObjectFunctionMetadata, members: ObjectFunctionMetadata[], legacy: boolean): Option[] {
+  const declared = member.expands
+  if (!provider || !member.id || !member.name || declared?.functionKind !== 'action') return []
+  if (declared.automatable !== true && !(legacy && !('automatable' in declared)
+    && Array.isArray(declared.semanticTypes) && declared.semanticTypes.includes(LEGACY_AUTOMATION))) return []
   const fields: Option['fields'] = []
   const protocol = protocolFor(member, members)
   if (!protocol) return []
@@ -65,8 +71,8 @@ function option(provider: string, member: ObjectFunctionMetadata, members: Objec
     reliable: protocol.reliable, invalidLookup: protocol.invalidLookup, completion: protocol.completion }]
 }
 
-export const operationOptions = (models: ObjectProviderModel[]) => models.flatMap(model =>
-  model.status === 'unavailable' ? [] : (model.metadata.functions || []).flatMap((member, _, members) => option(model.providerId, member, members)))
+export const operationOptions = (models: ObjectProviderModel[], legacy = false) => models.flatMap(model =>
+  model.status === 'unavailable' ? [] : (model.metadata.functions || []).flatMap((member, _, members) => option(model.providerId, member, members, legacy)))
 
 /** 保留场景参数的展示顺序。来源调整元数据顺序时，仍按命令的参数名匹配。 */
 export function operationFields(option: Option, operation: Operation) {

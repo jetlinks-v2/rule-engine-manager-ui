@@ -30,7 +30,7 @@
 
 `editor/operations/sequence.ts` 保存 `targets[步骤名]` 中的 ObjectSpec，与固定 `actions[步骤名].object` 互斥。当前对象按设备或指标的 sourceId、告警发生记录的 id 绑定。多触发没有唯一主体时只提供明确的固定起点。预览、保存与启用通过 `service.ts` 复核可用动作，已知起点调用授权路径解析。无具体样本时只列出类型已声明的自动化能力，最终以执行实例声明为准，未声明的动态动作不展示。清空或切换目标时丢弃原动作，避免带入旧参数。
 
-[场景编辑器 #158](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/158) 复用 [公共前端 #263](https://github.com/jetlinks-v2/jetlinks-web-core/pull/263) 的关系选择器。先部署 [Core #164](https://github.com/jetlinks/jetlinks-core/pull/164)、[公共组件 #1901](https://github.com/jetlinks-v2/jetlinks-components/pull/1901)、[设备 #482](https://github.com/jetlinks-v2/device-manager/pull/482) 与 [规则 #288](https://github.com/jetlinks-v2/rule-engine-manager/pull/288) 的功能语义和执行约束，再开放新模板。已联验带点字段的属性和事件配置、实例能力收回和单位变化，设备写入使用模拟应答。
+[场景编辑器 #158](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/158) 复用 [公共前端 #263](https://github.com/jetlinks-v2/jetlinks-web-core/pull/263) 的关系选择器。先部署 [Core #164](https://github.com/jetlinks/jetlinks-core/pull/164)、[公共组件 #1901](https://github.com/jetlinks-v2/jetlinks-components/pull/1901)、[设备 #482](https://github.com/jetlinks-v2/device-manager/pull/482) 与 [规则 #288](https://github.com/jetlinks-v2/rule-engine-manager/pull/288) 的功能语义和执行约束，再开放新模板。已联验带点字段的属性和事件配置、实例能力收回、同目标新旧步骤的资格隔离与回执查询范围，设备写入使用模拟应答。
 
 场景测试 203 项通过，公共前端测试 171 项通过、1 项跳过。规则、设备和空间联合生产构建通过，保留分块警告。同一依赖下，改动前后场景 `vue-tsc` 均有 749 条诊断，按文件和错误码比较无新增，类型检查仍未通过。未提供单独的 lint 脚本。使用模拟对象来源在浏览器验证了正反向多跳、清空目标、切换动作、触发对象绑定和保存回显。未连接实际项目或现场设备。
 
@@ -203,7 +203,7 @@
 
 - 读取原实例模型的 FunctionKind.action，保留完整 type／provider／member 身份、原输入输出、呈现及权限。query 负责明确的取值，事件访问独立核验。
 - 进一步核验动作是否适合当前自动化上下文：是否仍需要人工判断／真实提交，目标和输入能否在触发时确定，执行身份及原状态要求是否满足。适用性由原业务声明或现有业务配置扩展表达，不能按方法名硬编码。
-- 动作目录仅展示来源明确声明 `functionKind=action` 和布尔值 `automatable=true` 的功能。新模板在动作上设置 `requireAutomation=true`，过程装载与派发时按实际来源复核。旧编辑器仅含 `semanticTypes: ["scene:automatable"]` 的约束可等价回编，额外分类或冲突字段保留原配置并拒绝快捷改写。自动化资格不授予权限。首个来源是 `modules/device-manager` 的 `DeviceDataObjectSupport`，仅对设备实例已开放的写属性动作声明，参数沿用实际可写属性。新业务无需按动作名称增加页面分支。
+- 动作目录仅展示来源明确声明 `functionKind=action` 和布尔值 `automatable=true` 的功能。新模板在动作上设置 `requireAutomation=true`，过程装载与派发时按实际来源复核。旧编辑器仅含 `semanticTypes: ["scene:automatable"]` 的步骤可等价回编。仅复核该步骤时允许匹配尚未声明布尔字段的旧来源，显式关闭优先。新步骤和旧步骤可共用同一份对象模型，但不会共用兼容资格。额外分类或冲突字段保留原配置并拒绝快捷改写。自动化资格不授予权限。首个来源是 `modules/device-manager` 的 `DeviceDataObjectSupport`，仅对设备实例已开放的写属性动作声明，参数沿用实际可写属性。新业务无需按动作名称增加页面分支。
 - 原名称、类型引用、必填和配置组件不足时回原 owner 补齐。巡检当前部分函数与参数仍是 id-as-name，ownerId／workOrderId／workorderId 等也缺少充分引用声明；场景不维护平行翻译表。
 - operationId 等协议输入沿 OperationProtocol 系统处理，操作者来自可信 Context；不作为普通表单让用户填写。
 - 图标只来自原呈现，缺省使用通用类别回退；设备名称和语义标签不证明可启停、可重试或动作已完成。
@@ -258,7 +258,7 @@
 
 快捷表单按参数标识绑定值，预览按目标集合加载能力。更换参数值、切换可靠执行和调序只复用当前编辑器内的实例声明，保存与启用独立复核。对象提供方在受理和派发时共用完成语义与有界响应校验，实际派发仍须验证操作标识、授权和查询能力。投递存储将领取条件交给 ORM，旧构造入口继续使用原仓库条件更新。场景临时编译结果按作用域关闭，运行中的过程仍由节点持有。
 
-- `/scene/action/supports` 只有在装配可靠宿主后，才为 `thing-process` 返回 `reliableExecution: true`。快捷编辑器核对实例动作的自动化资格。整组每项都声明了 `operationProtocol.operationIdParameter`，且具备持久幂等或原操作状态查询时，才允许勾选“可靠执行”。标识由过程注入，不写入业务参数。没有保证的设备写入保持直接执行。
+- `/scene/action/supports` 只有在装配可靠宿主后，才为 `thing-process` 返回 `reliableExecution: true`。快捷编辑器核对实例动作的自动化资格。整组每项都声明了 `operationProtocol.operationIdParameter`，且具备持久幂等或原操作状态查询时，才允许勾选“可靠执行”。查询必须是可按原操作标识读取的有界实例查询，排除批量专用、数据准备与类型查询。标识由过程注入，不写入业务参数。没有保证的设备写入保持直接执行。
 - 用户勾选后以 `configuration.reliable=true` 提交。重排和重开保留设置。保存及启用时重新读取实例声明，节点装载、可靠受理及派发时沿原服务再校验。能力撤回后提示并阻止继续，不自动改成直接执行。只支持查询的操作在结果未知时按原标识核对。业务命令的自动重发必须有来源持久幂等保证，结果投递另受公共投递契约约束。
 - `ProcessSubmission` 对应 `attrs.processResult=accepted` 和可复制的 `attrs.processExecutionId`，最终状态由原执行查询或结果回调提供。相同规则、节点及触发身份可重复提交同一请求。不能将不同上报仅按相同的读数合并，也不能从受理推断设备已经生效。
 - ORM 负责有序限量更新并返回成功行，公共投递存储保留租约和预算，规则节点保留执行身份与结果。PostgreSQL 11/16、MySQL 5.7/8.4 与 H2 做过实库测试。Oracle 11g 在本机启动报 ORA-27167，SQL Server 2017 在模拟环境段错误，二者仅通过方言 SQL 及 H2 兼容模式的复合主键、条件复核和事务回滚测试。openGauss 与 KingbaseES MySQL 模式也已通过各自的方言构造和 H2 兼容模式回归，未使用原生实例。原生环境需执行 `mvn -pl hsweb-easy-orm-rdb -am -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=OracleReactiveTests#testConditionalUpdateReturning,MSSQLReactiveTests#testConditionalUpdateReturning,OpengaussReactiveTests#testConditionalUpdateReturning' test`，另需在 KingbaseES MySQL 模式下接入原生测试库，核对投递表并发及大文本。

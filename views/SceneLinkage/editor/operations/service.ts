@@ -146,7 +146,9 @@ export function triggerObject(form: SceneLinkageForm, providers: SceneProviderIn
     ...(metric?.targetId && metric.targetId !== '*' && { id: metric.targetId }) }
 }
 
-const targetKey = ({ target }: Operation) => JSON.stringify([targetSpec(target), target.subjectKey, target.subjectTypeKey])
+// 同一对象共用模型请求，旧步骤的兼容资格不能传递给同目标的新步骤。
+const targetKey = ({ target, legacyAutomation }: Operation) =>
+  JSON.stringify([targetSpec(target), target.subjectKey, target.subjectTypeKey, legacyAutomation])
 
 /** 预览只读当前可见的唯一终点，执行配置始终保留原起点和关系路径。 */
 export async function resolveTarget(target: OperationTarget, subject?: TriggerObject, signal?: AbortSignal) {
@@ -189,9 +191,9 @@ export function targetReader(subject?: TriggerObject, signal?: AbortSignal) {
     return pending
   }
   return {
-    async actions(target: OperationTarget) {
+    async actions(target: OperationTarget, legacy = false) {
       if (target.id === SUBJECT && target.subjectTypeKey !== subject?.subjectTypeKey) return []
-      return operationOptions(await models(target))
+      return operationOptions(await models(target), legacy)
     },
     async properties(target: OperationTarget) {
       return propertyOptions(target, await models(target))
@@ -241,9 +243,9 @@ export function targetSetKey(steps: Operation[]) {
 }
 
 export async function loadCatalogs(steps: Operation[], read = targetReader()) {
-  const targets = new Map(steps.map(step => [targetKey(step), step.target]))
-  return new Map(await Promise.all([...targets].map(async ([key, target]) =>
-    [key, await read.actions(target)] as const)))
+  const targets = new Map(steps.map(step => [targetKey(step), step]))
+  return new Map(await Promise.all([...targets].map(async ([key, step]) =>
+    [key, await read.actions(step.target, step.legacyAutomation)] as const)))
 }
 
 export function reliabilityIssue(steps: Operation[], catalogs: Map<string, Option[]>, reading?: Reading) {

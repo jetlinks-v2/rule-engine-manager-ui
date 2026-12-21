@@ -3,6 +3,7 @@ import { isSourceNumber, type SourceScalarType } from '@jetlinks-web-core/data-c
 import { isEqual } from 'lodash-es'
 import type { ObjectReference, ObjectSpec, RelationSpec } from '@jetlinks-web-core/components'
 export const PROCESS_EXECUTOR = 'thing-process'
+export const LEGACY_AUTOMATION = 'scene:automatable'
 
 type Scalar = number | boolean | string
 export type ScalarType = SourceScalarType
@@ -25,6 +26,8 @@ export interface Operation {
   name: string
   args: Argument[]
   completion?: 'accepted'
+  // 只用于复核已保存的旧步骤。生成新模板时始终使用 requireAutomation。
+  legacyAutomation?: true
 }
 type Dictionary = Record<string, unknown>
 const record = (value: unknown): value is Dictionary => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -112,7 +115,8 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
       || !record(labels) || !Array.isArray(labels.fields) || !nonBlank(declaration.name)
       || !nonBlank(binding.parameters.memberProvider) || !nonBlank(binding.capability)) return
     // 只迁移旧编辑器生成的精确约束，保留其他字段参与完整回编校验。
-    if (!('requireAutomation' in declaration) && isEqual(declaration.semanticTypes, ['scene:automatable'])) {
+    const legacyAutomation = !('requireAutomation' in declaration) && isEqual(declaration.semanticTypes, [LEGACY_AUTOMATION])
+    if (legacyAutomation) {
       const current: Dictionary = { ...declaration, requireAutomation: true }
       delete current.semanticTypes
       declarations[step.id] = current
@@ -180,6 +184,7 @@ export function readSequence(config: unknown, options: unknown): Operation[] | u
     operations.push({
       target,
       provider: binding.parameters.memberProvider, capability: binding.capability, name: declaration.name, args,
+      ...(legacyAutomation && { legacyAutomation: true as const }),
       ...(declaration.completion === 'accepted' ? { completion: 'accepted' as const } : {}),
     })
   }
