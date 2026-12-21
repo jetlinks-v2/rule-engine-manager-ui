@@ -1,12 +1,14 @@
 import type { MetricTemplateOutput, MetricValue, MetricStateLabel } from '../types'
 export type ReadOperation = 'collection' | 'distribution' | 'average' | 'min' | 'max' | 'sum' | 'ratio'
+/** Percentage is a display of distribution, not a template's numerator/denominator ratio operation. */
+export type AggregateViewOperation = ReadOperation | 'percentage'
 export type ReadSemantic = 'state' | 'score' | 'duration' | 'quantity' | 'ratio' | 'numeric'
 export interface MetricAggregateQuery { rootType:string;rootId:string;memberType:string;depth:'self'|'children'|'descendants';from:number;to:number;interval:number;templateIds?:string[] }
 export interface MetricAggregateTemplate { templateId:string;templateName:string }
 export interface MetricAggregatePoint { time:number;observed:number;valid:number;sum?:number;min?:number;max?:number;distribution:Record<string,number> }
 export interface MetricAggregateGroup {
   id:string;cardId:string;templateId:string;templateName:string;version:string;revision:number;output:MetricTemplateOutput;displaySettings?:Record<string,unknown>
-  operations:ReadOperation[];defaultOperation:ReadOperation;stateLabels?:MetricStateLabel[];latest:MetricAggregatePoint;points:MetricAggregatePoint[];availability?:'noRecords'|'unsupported'
+  operations:ReadOperation[];defaultOperation:ReadOperation;stateLabels?:MetricStateLabel[];latest:MetricAggregatePoint;points:MetricAggregatePoint[];period?:MetricAggregatePoint;availability?:'noRecords'|'unsupported'
 }
 export interface MetricAggregateResult { readTime:number;from:number;to:number;interval:number;groups:MetricAggregateGroup[];availability?:'available'|'noRecords'|'unsupported' }
 export interface MetricReadAggregation {

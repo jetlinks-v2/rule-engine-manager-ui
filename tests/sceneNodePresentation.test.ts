@@ -10,7 +10,7 @@ import { localizedSummaryParts, summaryPartsText, summaryText, type SummaryTrans
 import { detailedTriggerSummaryParts } from '../views/SceneLinkage/editor/detailedTriggerSummary'
 import { timerNodeSummaryParts } from '../views/SceneLinkage/editor/timerNodeSummary'
 import testLocale from './sceneTestLocale'
-import { defaultForm, buildRequest } from '../views/SceneLinkage/utils'
+import { defaultForm, buildRequest, toForm } from '../views/SceneLinkage/utils'
 
 const translate = (messages: Record<string, string>): SummaryTranslate => (key, params = {}) => (messages[key] || key).replace(/\{([^}]+)\}/g, (_, name) => String(params[name] ?? ''))
 const t = translate(zh)
@@ -153,6 +153,8 @@ test('native collector periodic read/write and multi-trigger leaves retain sched
   const options = { channelName: '通道', collectorName: '采集器', pointName: '转速' }
   const collector = { type: 'collector', collector: { operator: 'write', collectorConfig: { value: 0 }, timer: { trigger: 'cron', cron: '0 0 8 * * ?', mod: 'once' } } }
   const parts = detailedTriggerSummaryParts(collector, options, t)
+  const quick = toForm({ trigger: collector, options: { trigger: options } })
+  assert.deepEqual(quickTriggerSummaryParts(quick, t), parts)
   assert.ok(summaryPartsText(parts).includes('08:00'))
   assert.ok(summaryPartsText(parts).includes('写入为0'))
   const first = buildRequest({ ...defaultForm(), triggerKind: 'property', deviceIds: ['d'], scopeOptions: { names: ['TCP'] }, propertyId: 'p', termValue: false })

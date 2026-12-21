@@ -227,6 +227,27 @@ test('invalid historical rule stays visible but cannot be saved until a readable
   } finally { scope.stop(); setSceneTestRequestHandler() }
 })
 
+test('切换查询来源后仅显示当前来源的告警，迟到的设备告警结果不覆盖视觉规则', async () => {
+  const scope = effectScope()
+  let finishIot: (value: unknown) => void = () => {}
+  setSceneTestRequestHandler((_method, url) => {
+    if (url === '/message/preprocessor/device-alarm/_query') return new Promise(resolve => { finishIot = resolve })
+    if (url === '/ai/scene/alarm/tree/_query') return Promise.resolve({ result: [] })
+    if (url === '/ai/trigger/tasks/_query') return Promise.resolve({ result: { data: [task('vision')], total: 1 } })
+    throw new Error(String(url))
+  })
+  try {
+    const options = ref<AlarmConditionOptions>({ open: true, sourceKind: 'iot-device', mode: 'query', modelValue: { modes: [] } })
+    const model = scope.run(() => useAlarmConditionModel(() => options.value, key => key))!
+    options.value.sourceKind = 'visual-ai'
+    await setImmediate()
+    assert.equal(model.getValue()?.alarmConfigId, 'vision')
+    finishIot({ result: { data: [], total: 0 } })
+    await setImmediate()
+    assert.equal(model.getValue()?.alarmConfigId, 'vision')
+  } finally { scope.stop(); setSceneTestRequestHandler() }
+})
+
 test('modal close and reopen ignore delayed responses from the previous session', async () => {
   const scope = effectScope()
   let resolveOld: (value: unknown) => void = () => {}

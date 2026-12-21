@@ -127,7 +127,7 @@ const props = defineProps({
     }
 });
 const emit = defineEmits(['change', 'type-change', 'point-change']);
-const action_data = inject(ACTION_DATA)
+const action_data = inject<{ branchIndex?: number }>(ACTION_DATA, {})
 const readPointList = computed(() => {
   /**
    * 读：1（001）
@@ -212,13 +212,16 @@ const validator = (_rule, value) => {
     }
 }
 
+// 快速配置的动作序号不含前置条件节点，变量必须取自当前快速草稿。
+const quickVariables = inject<string>('scene-editor-mode', 'legacy') === 'quick'
+  ? inject<(index: number) => Promise<unknown[]>>('quick-action-variables')
+  : undefined
 const queryBuiltIn = async () => {
-  // const _params = {
-  //   branch: props.thenName,
-  //   branchGroup: props.branchesName,
-  //   action: props.name - 1,
-  // };
-  const _params: Record<string, Number> = {
+  if (quickVariables) {
+    builtInList.value = await quickVariables(props.name)
+    return
+  }
+  const _params = {
     branch: (action_data?.branchIndex || 0),
     branchGroup: props.thenName,
     action: props.name, // action

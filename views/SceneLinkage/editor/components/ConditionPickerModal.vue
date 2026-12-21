@@ -26,13 +26,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { SceneConditionForm } from '../../utils'
+import { isTriggerCategorySupported } from '../triggerPickerOptions'
 
 const props = defineProps({
   open: { type: Boolean, default: false },
   showTimeRange: { type: Boolean, default: true },
+  supportedTriggers: { type: Array as PropType<string[]>, required: true },
+  supportedActions: { type: Array as PropType<string[]>, required: true },
 })
 const emit = defineEmits<{
   (event: 'cancel'): void
@@ -49,7 +52,15 @@ const conditionTypes = computed(() => {
     { key: 'iotAlarmState', value: 'alarmState', source: 'iot-device', icon: 'SafetyCertificateOutlined', label: t('IotSceneLinkage.condition.iotAlarmState'), description: t('IotSceneLinkage.condition.iotAlarmStateHint') },
     { key: 'visualAlarmState', value: 'alarmState', source: 'visual-ai', icon: 'EyeOutlined', label: t('IotSceneLinkage.condition.visualAlarmState'), description: t('IotSceneLinkage.condition.visualAlarmStateHint') },
   ]
-  return types.filter(item => props.showTimeRange || item.value !== 'timeRange')
+  // 非时间条件会生成查询动作，来源和对应的查询动作都必须可用。
+  return types.filter(item => {
+    if (item.value === 'timeRange') return props.showTimeRange
+    if (item.value === 'deviceProperty') {
+      return props.supportedTriggers.includes('device') && props.supportedActions.includes('device-data')
+    }
+    const category = item.source === 'visual-ai' ? 'visual-alarm' : 'iot-alarm'
+    return props.supportedActions.includes('alarm-record-query') && isTriggerCategorySupported(category, props.supportedTriggers)
+  })
 })
 
 function selectType(type: { value: ConditionPickerType; source?: 'iot-device' | 'visual-ai' }) {

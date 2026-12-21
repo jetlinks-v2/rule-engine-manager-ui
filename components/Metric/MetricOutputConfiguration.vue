@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MetricRequestFailure from './MetricRequestFailure.vue'
 import { useI18n } from 'vue-i18n'
 import Editable from '@jetlinks-web-core/components/Editable/index.vue'
 import type { ObjectOperationConfigurationProps } from '@jetlinks-web-core/object-capability/types'
@@ -57,10 +58,9 @@ const { options, selected, current, loading, error, reload, select } = useMetric
     >
       {{ t('retry') }}
     </a-button>
-    <a-alert
+    <MetricRequestFailure
       v-if="error"
-      type="error"
-      :message="error"
+      :description="error"
     />
   </div>
 </template>

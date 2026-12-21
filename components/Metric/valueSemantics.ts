@@ -59,6 +59,13 @@ export function schemaValueLabels(schema?:ValueSchema):MetricStateLabel[] {
   })
 }
 
+/** Use the explicitly declared rule labels before falling back to enum metadata. */
+export function metricRuleStateLabels(template:MetricTemplate | undefined, id:string):MetricStateLabel[] {
+  const declared = validStateLabels(stateLabels(template, id))
+  const rule = template?.definitions.find(item => item.id === id)
+  return declared.length ? declared : schemaValueLabels(record(rule?.resultType))
+}
+
 /** 只传播无转换的直接状态映射；冲突映射不推断含义，也不改变输入类型或合法性。 */
 export function metricValueLabels(template:MetricTemplate | undefined, id:string):MetricStateLabel[] {
   if (!template) return []

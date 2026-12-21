@@ -3,13 +3,13 @@
     <MetricPanelHeader inset><template #identity><slot name="object-heading" /><h3>{{ t('allMetrics',{type:work.typeLabel.value}) }}</h3></template><template v-if="context.editable" #actions><a-button type="text" @click="configurationOpen=true"><AIcon type="SettingOutlined" />{{ t('manageConfigurations') }}</a-button><a-button @click="batchOpen=true"><AIcon type="AppstoreAddOutlined" />{{ common('batchConfigure') }}</a-button><a-dropdown :trigger="['click']" placement="bottomRight"><a-button type="primary"><AIcon type="PlusOutlined" />{{ common('add') }}<AIcon type="DownOutlined" /></a-button><template #overlay><a-menu class="metric-type-panel__create" @click="add(String($event.key))"><a-menu-item v-if="work.supportsType.value" key="type"><SelectOption icon="GlobalOutlined" :label="t('configureAll',{type:work.typeLabel.value})" :description="t('configuration.typeHint',{type:work.typeLabel.value})" /></a-menu-item><a-menu-item key="single"><SelectOption icon="EnvironmentOutlined" :label="t('configureOne',{type:work.typeLabel.value})" :description="t('chooseOneDescription',{type:work.typeLabel.value})" /></a-menu-item></a-menu></template></a-dropdown></template></MetricPanelHeader>
     <a-alert v-if="sourceError" type="error" show-icon :message="common('sourcePickerUnavailable')" :description="sourceError" />
     <a-alert v-if="initialTemplate" type="info" show-icon :message="t('pendingTemplateHint')" />
-    <MetricTypeResults ref="results" :type="provider.ownerType" :scope-key="scopeKey" @open-object="emit('openObject',$event)" @configuration="inspectResult" />
+    <MetricTypeResults ref="results" :type="provider.ownerType" :scope-key="scopeKey" :pick-source="binding?.pickSource" @open-object="emit('openObject',$event)" @configuration="inspectResult" />
     <JlDrawerShell :open="configurationOpen" :title="t('manageConfigurations')" :sub="t('allMetrics',{type:work.typeLabel.value})" :width="1080" @update:open="!$event && dismissConfigurations()">
     <MetricPanel v-if="configurationOpen" ref="panel" :key="queryVersion" class="is-fill metric-type-panel__configurations" :context="context" :api="api" :stream="{loading:feed.loading.value,hasMore:feed.hasMore.value,error:feed.error.value ? errorText(feed.error.value) : undefined}" :can-manage-configuration="canEdit" :configuration-context="configurationContext" :pick-source="binding?.pickSource" :initial-template="applyingTemplate" hide-identity hide-add @apply-started="applyStarted" @load-more="loadMore">
       <template #toolbar-start><a-input-search v-model:value="work.keyword.value" class="metric-panel__search" allow-clear :placeholder="common('searchMetrics')" :aria-label="common('searchMetrics')" @search="search" /></template>
       <template #card-context="{configuration}"><div class="metric-type-panel__scope"><AIcon :type="configuration.scope==='type' ? 'GlobalOutlined' : configuration.scope==='children' ? 'ClusterOutlined' : 'EnvironmentOutlined'" /><span :title="scopeLabel(configuration)">{{ scopeLabel(configuration) }}</span></div></template>
       <template #scope-content="{configuration}"><div class="metric-type-panel__range"><a-badge :status="configuration.state==='enabled' ? 'success' : 'default'" :text="t(configuration.state)" /><a-button type="link" size="small" @click="inspect(configuration)">{{ t('viewObjectResults') }}<AIcon type="RightOutlined" /></a-button></div></template>
-      <template #card-actions="{configuration}"><a-menu-item v-if="!['children','type'].includes(configuration.scope || '')" key="configuration-source" @click="configurationDetail?.inspect(configuration,configurationContext(configuration))"><AIcon type="BranchesOutlined" />{{ common('configurationSource') }}</a-menu-item><a-menu-item v-else key="objects" @click="inspect(configuration)"><AIcon type="UnorderedListOutlined" />{{ t('viewObjectResults') }}</a-menu-item></template>
+      <template #card-actions="{configuration}"><a-menu-item v-if="!['children','type'].includes(configuration.scope || '')" key="configuration-source" @click="configurationDetail?.inspect(configuration,configurationContext(configuration))"><template #icon><AIcon type="BranchesOutlined" /></template>{{ common('configurationSource') }}</a-menu-item><a-menu-item v-else key="objects" @click="inspect(configuration)"><template #icon><AIcon type="UnorderedListOutlined" /></template>{{ t('viewObjectResults') }}</a-menu-item></template>
     </MetricPanel>
     </JlDrawerShell>
     <MetricObjectConfiguration ref="configurationDetail" :type-label="work.typeLabel.value" @changed="refreshAll" />
@@ -18,7 +18,7 @@
       <MetricCollection v-if="inspected?.scope==='children'" :context="configurationContext(inspected)" :scope="{memberType:inspected.targetType,label:typeName(inspected.targetType),icon:provider.icon || 'AppstoreOutlined'}" :selection="{templateId:inspected.templateId}" />
       <section v-else-if="inspected" class="metric-type-panel__members">
         <a-input-search v-model:value="memberKeyword" allow-clear :placeholder="t('searchObjects',{type:typeName(inspected.targetType)})" @search="searchMembers" />
-        <a-alert v-if="memberError" type="error" show-icon :message="memberError"><template #action><a-button @click="loadMembers">{{ t('retry') }}</a-button></template></a-alert>
+        <MetricRequestFailure v-if="memberError" :description="memberError"><template #action><a-button type="link" size="small" @click="loadMembers">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <a-table :data-source="members.data" :loading="memberLoading" :pagination="false" row-key="id" size="middle" :columns="memberColumns">
           <template #bodyCell="{column,record}"><a-button v-if="column.key==='name'" type="link" @click="emit('openObject',{ownerType:inspected.targetType,ownerId:record.id})">{{ record.name }}</a-button><span v-else>{{ statusLabel(record) }}</span></template>
           <template #emptyText><a-empty :description="t('noRows',{type:typeName(inspected.targetType)})" /></template>
@@ -30,6 +30,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, defineAsyncComponent, nextTick, ref, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import JlDrawerShell from '@jetlinks-web-core/components/JlDrawerShell/index.vue'

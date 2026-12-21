@@ -1,4 +1,4 @@
-import type { MetricTemplateOutput, MetricValue } from './types'
+import type { MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
 import { metricMessages } from './messages'
 import { durationParts } from './template/window'
 import { durationUnitText } from './template/durationPresentation'
@@ -10,6 +10,23 @@ export const statisticMessages = {
 }
 
 type Translate = (key:string,values?:Record<string,string|number>)=>string
+
+/** 当前读数可用绑定的元数据补单位；不能把此回退传给历史点。 */
+export function metricInputDisplayUnit(output:MetricTemplateOutput | undefined, sourceTemplate:MetricTemplate | undefined, t:Translate):string | undefined {
+  const spec = output?.options?.displayUnitFromInput
+  if (!spec || typeof spec !== 'object' || !('input' in spec) || typeof spec.input !== 'string') return
+  const input = sourceTemplate?.inputDefinitions.find(input => input.id === spec.input)
+  const declared = input?.unit || input?.valueType?.unit
+  const unit = typeof declared === 'string' ? declared.trim() : undefined
+  if (unit && 'difference' in spec && spec.difference === true && ['%', 'percent', '％'].includes(unit)) return t('statisticPp')
+  return unit || undefined
+}
+
+/** 图表公用单位只取已存读数；混合单位或部分读数缺单位时，不标一个共同单位。 */
+export function metricRecordedUnit(values: Pick<MetricValue,'unit'>[]): string | undefined {
+  const unit = values[0]?.unit
+  return unit && values.every(value => value.unit === unit) ? unit : undefined
+}
 export function statisticDuration(value:string|undefined,t:Translate):string | undefined {
   const parts=durationParts(value)
   return parts && parts.amount>0 ? `${parts.amount} ${durationUnitText(parts.unit,parts.amount,t)}` : undefined
@@ -17,7 +34,7 @@ export function statisticDuration(value:string|undefined,t:Translate):string | u
 
 /** 实际结果的单位优先。其余单位来自固定模板的后端描述，不根据算法编码猜测。 */
 export function metricStatisticUnit(output:MetricTemplateOutput|undefined,t:Translate,value?:Pick<MetricValue,'unit'>,fallback?:string):string | undefined {
-  if (value?.unit) return value.unit
+  if (value?.unit) return value.unit === 'pp' ? t('statisticPp') : value.unit
   const meaning=output?.resultSemantics
   if (!meaning) return output?.unit || fallback
   if (meaning.statistic.unitRule==='count') return undefined

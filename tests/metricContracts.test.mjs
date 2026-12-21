@@ -3,7 +3,6 @@ import test from 'node:test'
 import * as vue from 'vue'
 import { createMetricLoader } from './helpers/metricRuntime.mjs'
 const load = createMetricLoader({
-  '@jetlinks-web/vite/dist/dynamic-remote': { dynamicRemoteManager: {} },
   '@jetlinks-web-core/utils/consts': { isSubApp: false },
   './api': { metricApi: {} },
 })

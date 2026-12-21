@@ -1,4 +1,5 @@
 import { request } from '@jetlinks-web/core'
+import { hasCommandService } from '@jetlinks-web-core/api/commandSupports'
 import type { ModelDefinition, ResourceOption, ThingModel } from '../views/Instance/Templates/types'
 
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -7,6 +8,8 @@ export function ruleApiResult(response: unknown): unknown {
   return record(response) && 'result' in response ? response.result : response
 }
 const options = { hiddenError:true }
+export const hasTemplateDeviceService = () => hasCommandService('deviceService:device')
+
 export async function loadRuleTemplateNodes(): Promise<Set<string>> {
   let result=ruleApiResult(await request.get('/rule-editor/nodes', undefined, options))
   if (typeof result === 'string') result=JSON.parse(result)

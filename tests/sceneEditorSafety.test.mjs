@@ -207,6 +207,129 @@ function sfcBindings(file, names, context) {
   return new Function(...Object.keys(context), `${code}; return { ${names.join(',')} }`)(...Object.values(context))
 }
 
+function quickPickerOptions(triggers, actions) {
+  const context = {
+    ...load('triggerPickerOptions.ts'),
+    computed: vue.computed, t: key => key, lockedTriggerProviders: vue.ref([]),
+    triggerProviders: vue.ref(triggers.map(provider => ({ provider }))), supportedActions: vue.ref(actions),
+    addDelay() {}, addNotifyAction() {},
+    props: { supportedTriggers: triggers, supportedActions: actions, showTimeRange: true },
+  }
+  const { triggerOptions, quickActions } = sfcBindings('index.vue', ['triggerOptions', 'actionEditors', 'quickActions'], context)
+  const { conditionTypes } = sfcBindings('components/ConditionPickerModal.vue', ['conditionTypes'], context)
+  return {
+    triggers: [...new Set(triggerOptions.value.map(item => item.category))],
+    conditions: conditionTypes.value.map(item => item.key),
+    actions: quickActions.value.map(item => item.value),
+  }
+}
+
+test('快速配置在没有设备和视觉来源时不显示通用告警或告警查询入口', () => {
+  assert.deepEqual(quickPickerOptions([], []), {
+    triggers: [], conditions: ['timeRange'], actions: [],
+  })
+  assert.deepEqual(quickPickerOptions(['timer', 'manual', 'alarm'], ['delay', 'alarm-record-query']), {
+    triggers: ['timer', 'manual'], conditions: ['timeRange'], actions: ['delay'],
+  })
+})
+
+test('快速配置未启用告警时保留设备能力，单独注册查询动作不会开放告警状态', () => {
+  assert.deepEqual(quickPickerOptions(['device', 'timer', 'manual'], ['device-data', 'alarm-record-query', 'device', 'delay']), {
+    triggers: ['device', 'timer', 'manual'], conditions: ['timeRange', 'deviceProperty'], actions: ['device', 'delay'],
+  })
+})
+
+test('物联与视觉告警按各自来源展示，触发和附加条件分别校验所需能力', () => {
+  assert.deepEqual(quickPickerOptions(['device', 'alarm'], ['alarm-record-query']), {
+    triggers: ['device', 'iot-alarm'], conditions: ['timeRange', 'iotAlarmState'], actions: [],
+  })
+  assert.deepEqual(quickPickerOptions(['ai-event', 'alarm'], ['alarm-record-query']), {
+    triggers: ['visual-alarm', 'ai-event'], conditions: ['timeRange', 'visualAlarmState'], actions: [],
+  })
+  assert.deepEqual(quickPickerOptions(['device', 'alarm', 'ai-event', 'multi'], ['device-data', 'sceneNotify']), {
+    triggers: ['device', 'iot-alarm', 'visual-alarm', 'ai-event'], conditions: ['timeRange', 'deviceProperty'], actions: ['sceneNotify'],
+  })
+  assert.deepEqual(quickPickerOptions(['device', 'alarm', 'ai-event'], ['device-data', 'alarm-record-query']).conditions,
+    ['timeRange', 'deviceProperty', 'iotAlarmState', 'visualAlarmState'])
+})
+
+test('快速配置分别根据后端触发器和动作提供采集器，不依赖设备或告警', () => {
+  assert.deepEqual(quickPickerOptions(['collector', 'multi'], []), {
+    triggers: ['collector'], conditions: ['timeRange'], actions: [],
+  })
+  assert.deepEqual(quickPickerOptions(['manual'], ['collector']), {
+    triggers: ['manual'], conditions: ['timeRange'], actions: ['collector'],
+  })
+  assert.deepEqual(quickPickerOptions(['collector', 'timer', 'extension'], ['collector', 'delay', 'extension']), {
+    triggers: ['timer', 'collector'], conditions: ['timeRange'], actions: ['collector', 'delay'],
+  })
+})
+
+test('快速配置新增采集器动作在确认后插入，重新编辑保留动作 ID', () => {
+  const form = { actions: [] }, collectorActionIndex = vue.ref(), actionPickerVisible = vue.ref(true)
+  const { selectAction, saveCollectorAction, openCollectorAction } = sfcBindings('index.vue', [
+    'actionEditors', 'quickActions', 'selectAction', 'openCollectorAction', 'saveCollectorAction', 'updateAction',
+  ], {
+    form, collectorActionIndex, actionPickerVisible, computed: vue.computed, t: key => key,
+    supportedActions: vue.ref(['collector']), addDelay() {}, addNotifyAction() { assert.fail() },
+    clearActionValidationIfResolved() {},
+  })
+  selectAction('device')
+  assert.equal(collectorActionIndex.value, undefined)
+  selectAction('collector')
+  assert.equal(collectorActionIndex.value, 0)
+  assert.equal(form.actions.length, 0)
+  saveCollectorAction({ handlerType: 'read' }, { pointName: '温度' })
+  assert.equal(collectorActionIndex.value, undefined)
+  assert.equal(form.actions[0].type, 'collector')
+  form.actions[0].actionId = 9
+  openCollectorAction(0)
+  saveCollectorAction({ handlerType: 'write', value: false }, { pointName: '开关' })
+  assert.deepEqual(form.actions, [{ type: 'collector', actionId: 9, config: { handlerType: 'write', value: false }, options: { pointName: '开关' } }])
+})
+
+function detailedPickerOptions(triggers, actions, lockedTriggerProviders = []) {
+  const props = {
+    supportedTriggers: triggers, lockedTriggerProviders,
+    triggerProviders: triggers.map(provider => ({ provider })),
+    actionProviders: actions.map(provider => ({ provider })),
+  }
+  const { triggerOptions, multiTriggerOptions, actionOptions, alarmSources } = sfcBindings('detail/DetailedSceneEditor.vue', [
+    'triggerOptions', 'alarmSources', 'multiTriggerOptions', 'actionOptions',
+  ], {
+    ...load('triggerPickerOptions.ts'), props, computed: vue.computed, t: key => key,
+    MULTI_TRIGGER_PROVIDERS: ['device', 'timer', 'alarm', 'ai-event'],
+  })
+  return {
+    triggers: triggerOptions.value.map(item => item.value),
+    multi: multiTriggerOptions.value.filter(item => !item.disabled).map(item => item.value),
+    actions: actionOptions.value.map(item => item.value),
+    sources: alarmSources.value,
+  }
+}
+
+test('详细配置在缺少告警或设备来源时隐藏对应触发器和查询，保留其他后端扩展', () => {
+  const actions = ['device-data', 'alarm-record-query', 'notify', 'alarm', 'delay', 'collector']
+  assert.deepEqual(detailedPickerOptions(['manual', 'timer', 'collector', 'alarm', 'multi'], actions), {
+    triggers: ['timer', 'manual', 'collector'], multi: ['repeat'], actions: ['delay', 'collector'], sources: [],
+  })
+  assert.deepEqual(detailedPickerOptions(['device', 'timer'], actions), {
+    triggers: ['device', 'timer'], multi: ['property', 'repeat'], actions: ['device-data', 'delay', 'collector'], sources: [],
+  })
+})
+
+test('详细配置首次和追加触发器共用可用来源，触发类型锁不限制告警查询来源', () => {
+  assert.deepEqual(detailedPickerOptions(['ai-event', 'alarm', 'multi'], ['alarm-record-query']), {
+    triggers: ['visual-alarm', 'ai-event'], multi: ['visual-alarm', 'ai-event'], actions: ['alarm-record-query'], sources: ['visual-ai'],
+  })
+  assert.deepEqual(detailedPickerOptions(['device', 'alarm', 'multi'], []), {
+    triggers: ['device', 'iot-alarm'], multi: ['property', 'iot-alarm'], actions: [], sources: ['iot-device'],
+  })
+  assert.deepEqual(detailedPickerOptions(['device', 'alarm', 'ai-event', 'multi'], ['alarm-record-query'], ['device']), {
+    triggers: ['device', 'iot-alarm', 'visual-alarm', 'ai-event'], multi: ['property'], actions: ['alarm-record-query'], sources: ['iot-device', 'visual-ai'],
+  })
+})
+
 function preview(rule) {
   const t = key => key.split('.').at(-1)
   const context = { computed: vue.computed, props: { rule, termColumns: {} }, t, calendarTags: vue.ref([]),
@@ -285,9 +408,11 @@ test('cancelling a newly selected detailed trigger restores the exact draft and 
   const methods = sfcBindings('detail/DetailedSceneEditor.vue', ['changeTrigger', 'selectTriggerFromPicker', 'removeTrigger', 'cancelNewTrigger'], {
     data, triggerPending, pendingTriggerSnapshot: undefined, props: { lockedTriggerProviders: [] },
     triggerPickerVisible: vue.ref(true), getDraft: () => JSON.parse(JSON.stringify(data.value)),
-    alarmPickerKinds: new Set(['iot-alarm', 'visual-alarm']), nextTick: vue.nextTick,
+    triggerOptions: vue.ref([{ value: 'timer', provider: 'timer' }]), nextTick: vue.nextTick,
     findSceneCondition: () => undefined, sceneForm: vue.ref(), timerTriggerRef: vue.ref(), deviceRef: vue.ref(), collectorRef: vue.ref(), saasTriggerRef: vue.ref(),
   })
+  await methods.selectTriggerFromPicker('visual-alarm')
+  assert.deepEqual(JSON.parse(JSON.stringify(data.value)), original)
   await methods.selectTriggerFromPicker('timer')
   assert.deepEqual(data.value.branches[0].when, [])
   assert.equal(changes.dirty.value, true)

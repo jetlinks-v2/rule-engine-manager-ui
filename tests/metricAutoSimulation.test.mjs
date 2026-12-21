@@ -3,7 +3,7 @@ import test from 'node:test'
 import { effectScope, ref } from 'vue'
 import { createMetricLoader, flush } from './helpers/metricRuntime.mjs'
 
-const load = createMetricLoader({ '@jetlinks-web/vite/dist/dynamic-remote': { dynamicRemoteManager:{} },
+const load = createMetricLoader({
   '@jetlinks-web-core/utils/consts': { isSubApp:false }, './api': { metricApi:{} }, '../api': { metricApi:{} } })
 const { useMetricTemplates } = load('components/Metric/template/useMetricTemplates.ts')
 const { useTemplateSimulation } = load('components/Metric/template/useTemplateSimulation.ts')

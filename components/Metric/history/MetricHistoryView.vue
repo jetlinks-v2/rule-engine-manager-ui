@@ -14,7 +14,7 @@
       <MetricChartTools v-if="chartTools" v-bind="chartTools" inline />
     </div>
     <slot name="caption" />
-    <a-alert v-if="aggregate.error.value" type="error" show-icon :message="t('readFailed')" :description="aggregate.error.value"><template #action><a-button size="small" @click="aggregate.refresh">{{ t('retry') }}</a-button><a-button v-if="states" size="small" @click="aggregate.operation.value=''">{{ t('historyRaw') }}</a-button></template></a-alert>
+    <MetricRequestFailure v-if="aggregate.error.value" :message="t('readFailed')" :description="aggregate.error.value"><template #action><a-button type="link" size="small" @click="aggregate.refresh">{{ t('retry') }}</a-button><a-button v-if="states" size="small" @click="aggregate.operation.value=''">{{ t('historyRaw') }}</a-button></template></MetricRequestFailure>
     <template v-if="aggregate.operation.value">
       <a-skeleton v-if="aggregate.loading.value" active :paragraph="{rows:4}" />
       <template v-else-if="!aggregate.error.value && aggregate.bounds.value">
@@ -26,6 +26,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, provide, ref, shallowRef, toRef, watch } from 'vue'
 import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'

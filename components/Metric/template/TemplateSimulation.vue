@@ -23,7 +23,7 @@
     </details>
     <a-alert v-if="trial.response?.status === 'failed' && trial.results.length" type="warning" :message="t('partialSimulation')" show-icon />
     <a-alert v-if="trial.response?.recordsTruncated" type="info" :message="t('recordsTruncated')" show-icon />
-    <a-alert v-if="error" type="error" :message="error" show-icon />
+    <MetricRequestFailure v-if="error" :message="t('calculationFailed')" :description="error" />
     <details v-if="selected && selected.kind !== 'input'" class="template-simulation__result" open>
       <summary><AIcon type="FundProjectionScreenOutlined" />{{ t('simulationResult') }}<AIcon type="DownOutlined" /></summary>
       <TemplateSimulationDetail :template="template" :selected="selected" :snapshot="trial.preview.nodes[nodeKey(selected)]" :results="trial.results" :time="trial.time" @select-entry="trial.selectedEntry = $event" />
@@ -31,6 +31,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MonacoEditor from '@jetlinks-web-core/components/MonacoEditor/monacoEditor.vue'

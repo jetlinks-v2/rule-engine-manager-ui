@@ -120,6 +120,68 @@ test('句内编辑可直接进入并聚焦输入，保持滚动位置且遵守�
   } finally { app.unmount() }
 })
 
+test('计算参数点击折叠值直接展开并聚焦原位输入，箭头只展开', async () => {
+  const input = defineComponent({ inheritAttrs:false, setup:(_, { attrs }) => () => h('input', attrs) })
+  const i18nStub = { useI18n: () => ({ t: key => key, locale: 'zh' }) }
+  const Inline = createMetricLoader({
+    'vue-i18n': i18nStub,
+    'ant-design-vue': { Input:input, InputNumber:input, Select:input, DatePicker:input, TimePicker:input },
+  })('components/Editable/index.vue').default
+  const Parameters = createMetricLoader({
+    'vue-i18n': i18nStub,
+    '@jetlinks-web-core/components/Editable/index.vue': { __esModule:true, default:Inline },
+  })('components/Metric/MetricParameters.vue').default
+  const { renderer, root } = createMetricRenderer()
+  const changes = []
+  const props = reactive({ definitions:[
+    { id:'normalLower', name:'正常下限', valueType:{ type:'double' }, expands:{ editable:true } },
+    { id:'extremeLower', name:'极限下限', valueType:{ type:'double' }, expands:{ editable:true } },
+    { id:'validity', name:'观测有效时长', valueType:{ type:'long' }, expands:{ editable:true, editor:'durationMillis' } },
+  ], values:{ normalLower:10 }, defaults:{ validity:900000 }, disabled:false,
+    onChange:(id, value) => { changes.push([id, value]); props.values[id] = value } })
+  const app = renderer.createApp({ setup:() => () => h(Parameters, props) })
+  app.config.globalProperties.$t = key => key
+  app.config.warnHandler = () => {}; app.mount(root)
+  const block = id => walk(root, node => node.props['data-parameter'] === id)[0]
+  const find = (id, className) => walk(block(id), node => node.props.class === className)[0]
+  const clickSummary = id => find(id, 'metric-parameter__summary').props.onClick()
+  const toggle = id => find(id, 'metric-parameter__toggle')
+  const field = id => walk(block(id), node => node.type === 'input')[0]
+  const key = (id, value) => field(id).parent.parent.props.onKeydown({ key:value, preventDefault() {}, stopPropagation() {} })
+  try {
+    assert.equal(field('extremeLower'), undefined)
+    assert.equal(textContent(find('extremeLower', 'metric-parameter__summary')), 'notConfigured')
+    clickSummary('extremeLower'); await flush()
+    assert.equal(toggle('normalLower').props['aria-expanded'], false)
+    assert.equal(toggle('extremeLower').props['aria-expanded'], true)
+    assert.deepEqual(field('extremeLower').focused, { preventScroll:true })
+    assert.deepEqual(changes, [])
+    field('extremeLower').props['onUpdate:value'](-5)
+    key('extremeLower', 'Enter'); await flush()
+    assert.deepEqual(changes, [['extremeLower', -5]])
+    clickSummary('normalLower'); await flush()
+    assert.equal(field('normalLower').props.value, 10)
+    assert.deepEqual(field('normalLower').focused, { preventScroll:true })
+    field('normalLower').props['onUpdate:value'](20)
+    key('normalLower', 'Escape'); await flush()
+    assert.equal(props.values.normalLower, 10)
+    clickSummary('validity'); await flush()
+    assert.equal(field('validity').props.value, 15)
+    assert.deepEqual(field('validity').focused, { preventScroll:true })
+    field('validity').props['onUpdate:value'](20)
+    key('validity', 'Enter'); await flush()
+    assert.deepEqual(changes, [['extremeLower', -5], ['validity', 1200000]])
+    toggle('extremeLower').props.onClick(); await flush()
+    assert.equal(toggle('extremeLower').props['aria-expanded'], true)
+    assert.equal(field('extremeLower'), undefined)
+    assert.deepEqual(toggle('extremeLower').focused, { preventScroll:true })
+    props.disabled = true; await flush()
+    clickSummary('normalLower'); await flush()
+    assert.equal(toggle('normalLower').props['aria-expanded'], true)
+    assert.equal(field('normalLower'), undefined)
+  } finally { app.unmount() }
+})
+
 test('共享原位编辑保留操作槽，Enter与失焦只提交一次，Esc和撤权丢弃输入', async () => {
   const { renderer, root } = createMetricRenderer(); const changes = []
   const props = reactive({ value: '原名称', disabled: false, 'onUpdate:value': value => { changes.push(value); props.value = value } })

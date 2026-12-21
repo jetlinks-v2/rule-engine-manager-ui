@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { h, reactive, ref } from 'vue'
+import { h, provide, reactive, ref } from 'vue'
 import { resolve } from 'node:path'
 import { createMetricLoader, createMetricRenderer, flush, passthrough, sourceRoot, textContent, walk } from './helpers/metricRuntime.mjs'
 
@@ -91,6 +91,69 @@ test('同一结果在缩略图和详情中使用相同量纲与对称坐标，�
     assert.equal(chart().yAxis.name,'(°C)²')
     assert.equal(props.values[0].value,-2,'显示策略不改写数据')
   } finally {view.app.unmount()}
+})
+
+test('超限幅度当前值按绑定属性展示单位，来源变化时不沿用旧单位', async () => {
+  const { metricSourcePickerKey } = load('components/Metric/useMetricSourceTemplate.ts')
+  const declared = { metricId:'deviation', valueType:'double', options:{ displayUnitFromInput:{ input:'point', difference:true } } }
+  const template = { inputDefinitions:[{ id:'point', valueType:{ type:'double' } }], definitions:[], outputs:[declared] }
+  const context = { ownerType:'device', ownerId:'device-1' }
+  const props = reactive({ template, output:declared, value:{ metricId:'deviation', value:3, dataVersion:'first' }, currentSource:{ context,
+    configuration:{ id:'config-1', dataVersion:'first', inputMappings:{ point:{ kind:'property', id:'temperature' } } } } })
+  const requests = []
+  const picker = ref({ describe:(_context,mappings) => new Promise(resolve => requests.push({ id:mappings.point.id, resolve })) })
+  const view = mount('components/Metric/MetricValue.vue', props, () => provide(metricSourcePickerKey,picker))
+  try {
+    await flush()
+    assert.equal(requests[0].id,'temperature')
+    requests[0].resolve({ point:{ unit:'°C', valueType:{ type:'double' } } })
+    await flush()
+    assert.match(textContent(view.root),/3.*°C/)
+    props.currentSource.configuration.dataVersion = 'second'
+    props.currentSource.configuration.inputMappings.point.id = 'humidity'
+    await flush()
+    assert.doesNotMatch(textContent(view.root),/°C|pp/)
+    assert.equal(requests.length,1,'旧结果不读取新绑定的单位')
+    props.value.dataVersion = 'second'
+    await flush()
+    assert.equal(requests[1].id,'humidity')
+    requests[1].resolve({ point:{ unit:'%', valueType:{ type:'double' } } })
+    await flush()
+    assert.match(textContent(view.root),/3.*pp/)
+    props.value.unit = 'V'
+    await flush()
+    assert.match(textContent(view.root),/3.*V/)
+    assert.doesNotMatch(textContent(view.root),/pp/)
+    props.value.unit = undefined
+    props.currentSource = undefined
+    await flush()
+    assert.doesNotMatch(textContent(view.root),/°C|pp|V/)
+    assert.equal(requests.length,2,'历史行不查询当前绑定')
+  } finally { view.app.unmount() }
+})
+
+test('派生结果展示自己的单位，历史趋势不会把当前值的单位套到旧记录上', async () => {
+  const current = { metricId:'deviation', evaluationTime:400, value:16.5, unit:'pp' }
+  const output = { metricId:'deviation', valueType:'double', options:{ displayUnitFromInput:{ input:'point', difference:true } } }
+  const template = { definitions:[{ id:'deviation' }] }
+  const props = reactive({ template, output, current, values:[
+    { metricId:'deviation', evaluationTime:100, value:3, unit:'°C' },
+    { metricId:'deviation', evaluationTime:200, value:6, unit:'°C' },
+  ] })
+  const trend = mount('components/Metric/MetricTrend.vue', props)
+  const reading = mount('components/Metric/MetricValue.vue', { output, value:current })
+  const chart = () => walk(trend.root, node => node.type === 'chart')[0].props.option
+  try {
+    assert.match(textContent(reading.root), /16.5.*pp/)
+    assert.equal(chart().yAxis.name, '°C')
+    assert.equal(chart().tooltip.valueFormatter(6), '6 °C')
+    props.values.push({ metricId:'deviation', evaluationTime:300, value:4 })
+    await flush()
+    assert.equal(chart().yAxis.name, '', '没有单位的旧记录不借用其他记录的单位')
+    props.values[2].unit = '%'
+    await flush()
+    assert.equal(chart().yAxis.name, '', '混合单位不标记为同一单位')
+  } finally { trend.app.unmount(); reading.app.unmount() }
 })
 
 test('共享目录迟到和语言变动不新增请求，来源卡片和关联卡片使用同一说明',async()=>{

@@ -1,6 +1,6 @@
 <template>
   <div class="metric-parameters">
-    <MetricParameterBlock v-for="parameter in editable" :key="parameter.id" :parameter="parameter" :value-label="t('parameterCurrentValue')" :disabled="disabled" :expanded="expandedId === parameter.id" @toggle="expandedId = expandedId === parameter.id ? null : parameter.id"
+    <MetricParameterBlock v-for="parameter in editable" :key="parameter.id" :parameter="parameter" :value-label="t('parameterCurrentValue')" :disabled="disabled" edit-on-summary-click :expanded="expandedId === parameter.id" @toggle="expandedId = expandedId === parameter.id ? null : parameter.id"
       :value="effectiveParameterValue(parameter,values,defaults)" @change="change(parameter.id, $event)">
       <template #state><span>{{ t(overridden(parameter.id) ? 'parameterOverridden' : 'parameterFollowing') }}</span></template>
       <div v-if="overridden(parameter.id)" class="metric-parameters__reset"><a-button type="text" size="small" :disabled="disabled" @click="reset(parameter.id)"><AIcon type="UndoOutlined" />{{ t('parameterRestoreDefault') }}</a-button></div>
