@@ -10,15 +10,15 @@ import { useCatalogReferences, type MetricCatalogSource } from './useCatalogRefe
 
 const props = defineProps<{ entry: ObjectCatalogEntry }>()
 const source = computed<MetricCatalogSource>(() => {
-  return { templateKey: props.entry.thingId,
+  return { templateKey: props.entry.thingId ?? '',
     outputId: props.entry.memberId, name: props.entry.objectName || props.entry.i18nName || props.entry.name || '' }
 })
 const { t } = useI18n({ useScope: 'local', messages: catalogHelpMessages })
 const auth = useAuthStore()
 const menu = useMenuStore()
 const router = useProjectRouter()
-const canViewDefinition = computed(() => !!menu.getMenu('rule-engine/MetricTemplate'))
-const canViewConfigurations = computed(() => !!menu.getMenu('rule-engine/Metric'))
+const canViewDefinition = computed(() => !!source.value.templateKey && !!menu.getMenu('rule-engine/MetricTemplate'))
+const canViewConfigurations = computed(() => !!source.value.templateKey && !!menu.getMenu('rule-engine/Metric'))
 const canEdit = computed(() => auth.hasPermission('rule-engine/Metric:save'))
 const { configurations, ownerNames, loading, error, hasMore, loaded, loadMore } = useCatalogReferences(() => source.value)
 const definitionRoute = computed(() => router.resolveRoute({ path: '/rule-engine/metric-templates', query: { metricTemplateId: source.value.templateKey } }))
