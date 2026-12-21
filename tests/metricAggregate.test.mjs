@@ -4,8 +4,30 @@ import {defineComponent,h,ref} from 'vue'
 import {resolve} from 'node:path'
 import {createMetricLoader,createMetricRenderer,flush,sourceRoot} from './helpers/metricRuntime.mjs'
 const load=createMetricLoader({[resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:{}}})
-const {aggregateValue,aggregateCards,aggregateDirectory}=load('components/Metric/collection/aggregatePresentation.ts')
-const {useMetricAggregate}=load('components/Metric/collection/useMetricAggregate.ts')
+const {aggregateValue,aggregateCards,aggregateDirectory,aggregatePeriod,statePercentage,aggregateViewOperations}=load('components/Metric/collection/aggregatePresentation.ts')
+const {useMetricAggregate,aggregateInterval}=load('components/Metric/collection/useMetricAggregate.ts')
+
+test('period stats weight valid device-bucket samples and leave empty buckets undefined',()=>{
+  const points=[{time:0,observed:3,valid:2,sum:60,min:20,max:40,distribution:{online:1,offline:1}},
+    {time:1000,observed:1,valid:1,sum:90,min:90,max:90,distribution:{online:1}},
+    {time:2000,observed:1,valid:0,distribution:{}}]
+  const period=aggregatePeriod({points,latest:points[1]})
+  assert.equal(period.observed,5);assert.equal(period.valid,3)
+  assert.equal(aggregateValue(period,'average'),50)
+  assert.equal(aggregateValue(period,'min'),20);assert.equal(aggregateValue(period,'max'),90)
+  assert.equal(statePercentage(period,'online'),2/3*100)
+  assert.equal(statePercentage(points[2],'online'),undefined)
+  assert.equal(statePercentage(points[1],'offline'),0)
+  assert.deepEqual(aggregateViewOperations({operations:['distribution']}),['percentage','distribution'])
+  assert.equal(aggregatePeriod({period,points:[],latest:points[1]}),period)
+})
+
+test('weekly and annual periods use understandable bounded buckets',()=>{
+  const day=86400000
+  assert.equal(aggregateInterval(7*day),3600000)
+  assert.equal(aggregateInterval(366*day),day)
+  for(const duration of [3600000,day,7*day,31*day,90*day,366*day])assert.ok(Math.ceil(duration/aggregateInterval(duration))<=512)
+})
 
 test('scope summaries average unique valid objects and preserve missing results',()=>{
   const point={observed:10,valid:2,sum:30,min:10,max:20}

@@ -29,7 +29,7 @@ test('overview shares uncollapsed cards across limits and loads only visible his
   const ids = ['first', 'second', 'third', 'normal-0', 'normal-1', 'normal-2', 'normal-3']
   const byOwner = [config('normal-3', 3), config('normal-0', 0), config('normal-1', 1), { ...config('normal-2', 2), outputStorage: { recorded: { mode: 'latest' } }, presentation: { order: 2, summaryOutputs: [] } },
     { ...config('third', 3, true), outputStorage: { recorded: { mode: 'latest' } } },
-    { ...config('second', 2, true), inputMappings: { property: { kind: 'property', id: 'voltage' } } }, config('first', 1, true)]
+    { ...config('second', 2, true), inputMappings: undefined }, config('first', 1, true)]
   const sample = (id, value) => ({ metricId: 'reading', value, thingType: 'device', thingId: context.ownerId,
     evaluationTime: Date.now(), dataVersion: 'v1', tags: { enabledAt: 1, configId: id } })
   let readable = true

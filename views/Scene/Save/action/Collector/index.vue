@@ -199,7 +199,7 @@ const onDeviceSave = (_data: any, obj?: any) => {
   CollectorOptions.value = {...unref(CollectorOptions), ...obj};
 };
 
-const onActionsChange = (options?: any, optionColumn: string[]) => {
+const onActionsChange = (options: any, optionColumn: string[] = []) => {
   optionColumnCache.value = optionColumn
   const obj = {
     ...CollectorOptions.value,

@@ -49,7 +49,6 @@ const componentStubs = {
     }),
   },
   '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, useIntersectionObserver:(_element,callback)=>{endObservers.push(callback);return{stop(){}}}, useDocumentVisibility:()=>ref('visible'), useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
-  '@jetlinks-web/vite/dist/dynamic-remote': { dynamicRemoteManager: {} },
   '@jetlinks-web-core/utils/consts': { isSubApp: false },
   'vue-i18n': { useI18n: () => ({ t: (key, values) => key === 'confirmDeleteTemplateVersion' ? `${key}:${values.name}:${values.version}` : key, locale: ref('zh'), mergeLocaleMessage() {} }) },
   'ant-design-vue': { theme, Empty, Modal: { confirm: value => { confirmations.push(value);return { destroy() {} } } }, notification: { error: value => notifications.push(value) } },
@@ -198,25 +197,25 @@ test('同一聚合卡片切换最高最低与平均值同步更新主值和趋�
   const props=reactive({groups:[group],bounds:[1000,3000],interval:1000,visible:true})
   const view=mount(AggregateCard,props)
   const main=()=>textContent(nodes(walk(view.root,node=>node.props.class==='aggregate-card__body')[0],'strong')[0])
-  async function expectReading(value) {
+  async function expectReading(value,bucketValue) {
     assert.equal(main(),String(value))
     const plot=walk(view.root,node=>node.props.class==='metric-trend-mini__plot')[0]
     plot.props.onPointermove({clientX:150,currentTarget:{getBoundingClientRect:()=>({left:0,width:300})}});await flush()
-    assert.equal(textContent(nodes(walk(view.root,node=>node.props.role==='tooltip')[0],'b')[0]),String(value))
+    assert.equal(textContent(nodes(walk(view.root,node=>node.props.role==='tooltip')[0],'b')[0]),String(bucketValue))
   }
   async function choose(key) {
-    nodes(view.root,'a-segmented')[0].props.onChange(key);await flush()
-    assert.equal(nodes(view.root,'a-segmented')[0].props.value,key)
+    nodes(view.root,'a-select')[0].props.onChange(key);await flush()
+    assert.equal(nodes(view.root,'a-select')[0].props.value,key)
   }
   try{
-    await expectReading(120)
-    assert.deepEqual(nodes(view.root,'a-segmented')[0].props.options.map(item=>item.value),['average','min','max'],'available statistics are directly selectable beside the result')
-    await choose('max');await expectReading(180)
-    await choose('min');await expectReading(60)
+    await expectReading(80,120)
+    assert.deepEqual(nodes(view.root,'a-select')[0].props.options.map(item=>item.value),['average','min','max'],'available statistics are directly selectable beside the result')
+    await choose('max');await expectReading(180,180)
+    await choose('min');await expectReading(20,60)
     const refreshed={...latest,sum:300,min:100,max:200}
     props.groups=[{...group,latest:refreshed,points:[first,refreshed]}];await flush()
-    await expectReading(100)
-    await choose('average');await expectReading(150)
+    await expectReading(20,100)
+    await choose('average');await expectReading(95,150)
   }finally{view.close()}
 })
 
@@ -327,6 +326,25 @@ test('布尔聚合卡片沿用声明名称，未声明时显示本地化真伪',
     const view=mount(AggregateCard,{groups:[{...group,stateLabels}],bounds:[1000,3000],interval:1000,visible:false})
     try{assert.match(textContent(view.root),expected)}finally{view.close()}
   }
+})
+
+test('期间状态占比忽略无效样本，数量与百分比切换同步更新趋势',async()=>{
+  const period={time:1000,observed:4,valid:3,distribution:{online:1,offline:2}}
+  const group={id:'status',templateName:'Status',output:{metricId:'status',valueType:'enum'},operations:['distribution'],defaultOperation:'distribution',
+    stateLabels:[{value:'online',name:'Online'},{value:'offline',name:'Offline'},{value:'other',name:'Other'}],
+    latest:{time:1000,observed:1,valid:1,distribution:{online:1}},period,
+    points:[{time:1000,observed:3,valid:3,distribution:{online:1,offline:2}},{time:2000,observed:1,valid:0,distribution:{}}]}
+  const view=mount(AggregateCard,{groups:[group],bounds:[1000,3000],interval:1000,visible:true})
+  try{
+    assert.match(textContent(view.root),/Online33\.3%/)
+    assert.match(textContent(view.root),/Offline66\.7%/)
+    assert.match(textContent(view.root),/Other0%/)
+    const chart=()=>nodes(view.root,'chart')[0].props.option
+    assert.deepEqual(chart().series.find(item=>item.id==='state:online').data,[[1000,1/3*100],[2000,null]])
+    nodes(view.root,'a-select')[0].props.onChange('distribution');await flush()
+    assert.match(textContent(view.root),/Online1/)
+    assert.deepEqual(chart().series.find(item=>item.id==='state:online').data,[[1000,1],[2000,0]])
+  }finally{view.close()}
 })
 
 test('聚合主值与摘要复用单个指标的时长和评分展示',()=>{
@@ -488,14 +506,14 @@ test('聚合卡片切换只保存浏览器偏好，恢复需符合输出允许�
     output:{metricId:id,label:id,valueType:'double'},operations:['average','min','max'],defaultOperation:'average',latest:{time:1,observed:2,valid:2,sum:30,min:10,max:20,distribution:{}},points:[]})),bounds:[0,3000],interval:1000,visible:false,preferenceKey:'user-a'})
   let view=mount(AggregateCard,props)
   try {
-    nodes(view.root,'a-segmented')[0].props.onChange('max');await flush()
+    nodes(view.root,'a-select')[0].props.onChange('max');await flush()
     assert.equal(JSON.parse(stored.get('user-a')).operations.score,'max')
     const outputMenu=nodes(view.root,'a-menu').find(node=>node.props['aria-label']==='allOutputs')
     outputMenu.props.onClick({key:'uptime'});await flush()
     assert.equal(JSON.parse(stored.get('user-a')).output,'uptime')
     view.close();view=mount(AggregateCard,props);await flush()
     assert.match(textContent(view.root),/uptime/)
-    nodes(view.root,'a-segmented')[0].props.onChange('sum');await flush()
+    nodes(view.root,'a-select')[0].props.onChange('sum');await flush()
     assert.equal(JSON.parse(stored.get('user-a')).operations.uptime,undefined,'browser state cannot grant sum')
     props.preferenceKey='user-b';await flush()
     assert.equal(stored.has('user-b'),false)
@@ -1738,6 +1756,57 @@ test('设备概览展开区复用模板的属性趋势和状态区间，不重�
     assert.equal(walk(input.root, node => node.props.class === 'metric-trend-mini__plot').length, 1)
     assert.equal(textContent(input.root).includes(primary.label), false)
   } finally { input.close() }
+})
+
+test('设备指标结果视图缺少输入绑定时按权限读取完整配置，复用真实属性趋势', async () => {
+  const Card = load('components/Metric/extensions/MetricCardContent.vue').default
+  const { metricHistoryKey } = load('components/Metric/useMetricTrends.ts')
+  const end = Date.now(), bounds = [end-3600_000, end]
+  const target = { targetType:'device', targetId:'device-a' }
+  const output = { metricId:'enduranceState', label:'续航状态', valueType:'int', options:{ cardTrendInput:'battery' } }
+  const model = { ...template, outputs:[output], inputDefinitions:[{ id:'battery', name:'剩余电量', valueType:{ type:'double', unit:'%' } }] }
+  const mapping = { kind:'property', thingType:'device', id:'batteryLevel' }
+  const configReads = [], propertyReads = []
+  const original = api.getConfig
+  const projection = { ...config, ownerType:'device', ownerId:'device-a', ...target }
+  delete projection.inputMappings // Same contract as MetricConfig.resultView().
+  let denied = false
+  api.getConfig = async (...args) => {
+    configReads.push(args)
+    if (denied) throw new Error('403')
+    return { ...projection, inputMappings:{ battery:mapping } }
+  }
+  const readCardInputHistory = async (...args) => {
+    propertyReads.push(args)
+    return { values:[{ metricId:'batteryLevel', eventTime:end-1000, timestamp:end-1000, value:78 }] }
+  }
+  const state = reactive({ context:{ ownerType:'device', ownerId:'device-a', readCardInputHistory }, template:model,
+    configuration:projection, output, value:{ ...value, metricId:output.metricId, value:1 }, deviceDetail:true })
+  const entries = ref({ [projection.id]:{ values:[], bounds, error:'', loading:false } })
+  const customRange = ref(undefined)
+  const Wrapper = defineComponent({ setup() { provide(metricHistoryKey, { entries, customRange }); return () => h(Card, state) } })
+  const view = mount(Wrapper)
+  try {
+    await flush()
+    assert.deepEqual(configReads, [[projection.id,target]])
+    assert.deepEqual(propertyReads, [[mapping,target.targetId,bounds]])
+    assert.match(textContent(view.root), /剩余电量/)
+    assert.equal(walk(view.root, node => node.props.class === 'metric-trend-mini__plot').length, 1)
+    const nextBounds = [end-86_400_000, end]
+    customRange.value = nextBounds
+    entries.value = { [projection.id]:{ ...entries.value[projection.id], bounds:nextBounds } }
+    await flush()
+    assert.equal(configReads.length, 1, 'range changes only reload observations, not input bindings')
+    assert.deepEqual(propertyReads.at(-1), [mapping,target.targetId,nextBounds])
+    denied = true
+    state.configuration = { ...projection, revision:projection.revision+1 }
+    await flush()
+    assert.equal(configReads.length, 2)
+    assert.equal(propertyReads.length, 2, 'a rejected configuration must not query the property')
+    assert.match(textContent(view.root), /剩余电量/)
+    assert.match(textContent(view.root), /historyFailed/)
+    assert.equal(walk(view.root, node => node.props.class === 'metric-trend-mini__plot').length, 0)
+  } finally { view.close(); api.getConfig = original }
 })
 
 test('推荐概览不为已返回空结果的趋势占位，但保留有效零值、布尔值、加载、失败和个人概览空态', () => {

@@ -1,4 +1,4 @@
-import type { MetricAggregatePoint,MetricAggregateGroup,MetricAggregateScope,MetricCollectionGroup,ReadOperation } from './types'
+import type { MetricAggregatePoint,MetricAggregateGroup,MetricAggregateScope,MetricCollectionGroup,ReadOperation,AggregateViewOperation } from './types'
 
 /** 同类型来源也可能属于不同统计范围，选择与偏好不能混用。 */
 export const aggregateScopeKey=(scope:MetricAggregateScope)=>JSON.stringify([scope.kind,scope.memberType])
@@ -31,12 +31,41 @@ export function aggregateCards(groups:MetricAggregateGroup[]):Array<{id:string;g
 }
 
 /** A bucket contains one latest sample per object; averaging must use valid objects, never report count. */
-export function aggregateValue(point:MetricAggregatePoint,operation:ReadOperation):number | undefined {
+export function aggregateValue(point:MetricAggregatePoint,operation:AggregateViewOperation):number | undefined {
   if(!point.valid)return
   if(operation==='average')return point.sum===undefined || point.sum===null ? undefined : point.sum/point.valid
   if(operation==='min')return point.min ?? undefined
   if(operation==='max')return point.max ?? undefined
   if(operation==='sum')return point.sum ?? undefined
+}
+
+/** Exclude invalid and missing observations from the denominator; an empty bucket is not 0%. */
+export function statePercentage(point:MetricAggregatePoint,key:string):number | undefined {
+  return point.valid ? (point.distribution[key] || 0) / point.valid * 100 : undefined
+}
+
+/** A declared state absent from valid samples is 0%, not a missing observation. */
+export function percentageStateKeys(group:MetricAggregateGroup,keys:string[]):string[] {
+  return [...new Set([...(group.stateLabels || []).map(item=>String(item.value)),...keys])]
+}
+
+export function aggregateViewOperations(group:MetricAggregateGroup):AggregateViewOperation[] {
+  return group.operations.flatMap(operation=>operation==='distribution' ? ['percentage','distribution'] : [operation])
+}
+
+export function aggregatePeriod(group:MetricAggregateGroup):MetricAggregatePoint {
+  // Older servers return the buckets only. Never replace historical averages with a last reading.
+  if(group.period)return group.period
+  if(!group.points.length)return group.latest
+  const result:MetricAggregatePoint={time:group.points[0].time,observed:0,valid:0,distribution:Object.create(null)}
+  for(const point of group.points){
+    result.observed+=point.observed;result.valid+=point.valid
+    if(point.sum!=null)result.sum=(result.sum ?? 0)+point.sum
+    if(point.min!=null)result.min=result.min==null ? point.min : Math.min(result.min,point.min)
+    if(point.max!=null)result.max=result.max==null ? point.max : Math.max(result.max,point.max)
+    for(const [key,count] of Object.entries(point.distribution))result.distribution[key]=(result.distribution[key] || 0)+count
+  }
+  return result
 }
 
 /** Distribution keys are strings; restore declared scalar types before resolving labels and icons. */

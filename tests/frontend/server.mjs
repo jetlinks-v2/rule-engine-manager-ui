@@ -108,7 +108,6 @@ export async function startFixtureServer(
             '@jetlinks-web-core/components': 'components',
             '@jetlinks-web-core/components/IconValue': 'icons',
           }
-          if (id === 'virtual:__federation__') return '\0scene-fixture:federation'
           if (id.startsWith('\0scene-fixture:')) return id
           const absolute = (
             id.startsWith('.') && arguments[1] ? path.resolve(path.dirname(arguments[1]), id) : id
@@ -131,7 +130,6 @@ export async function startFixtureServer(
         },
         load(id) {
           if (id === '\0scene-fixture:babel-parser') return parserModule.outputFiles[0].text
-          if (id === 'virtual:__federation__') return '\0scene-fixture:federation'
           if (id.startsWith('\0scene-fixture:')) return virtual[id.slice(15)]
         },
         configureServer(vite) {
