@@ -33,6 +33,7 @@ export function useBusinessGoals() {
   const saving = ref(false)
   const error = ref('')
   const editing = ref(false)
+  const previousOwner = ref('')
   const draft = ref<Draft>(newDraft())
   const trial = shallowRef<Progress>()
   const current = computed(() => editing.value ? trial.value : selected.value?.progress)
@@ -53,6 +54,23 @@ export function useBusinessGoals() {
   let request = 0
   const editingSchedule = computed(() => attempt.value === selected.value?.id && selected.value?.scheduledAt
     ? new Date(selected.value.scheduledAt).toLocaleString() : '')
+  // 仅在改责且用户未调整日期时建议下一完整期，期中分段仍可显式选择。
+  watch([() => draft.value.responsible?.type, () => draft.value.responsible?.id], ([, id]) => {
+    const prior = selected.value?.definition.commitment
+    const end = selected.value?.progress?.periodEnd
+    if (!editing.value || attempt.value !== selected.value?.id || !prior || !id || !end || end <= Date.now()) return
+    if (prior.responsible.type === draft.value.responsible?.type && prior.responsible.id === id) return
+    if (draft.value.effectiveFrom === prior.effectiveFrom && (!draft.value.effectiveUntil || end < draft.value.effectiveUntil))
+      draft.value.effectiveFrom = end
+  })
+  const transfer = computed(() => {
+    const prior = selected.value?.definition.commitment?.responsible
+    const next = definition.value?.commitment
+    if (!prior || !next || attempt.value !== selected.value?.id ||
+        prior.type === next.responsible.type && prior.id === next.responsible.id) return
+    return t('transferImpact', { before: previousOwner.value || t('originalOwner'), after: editor.ownerName || t('followUp'),
+      when: next.effectiveFrom && next.effectiveFrom > Date.now() ? new Date(next.effectiveFrom).toLocaleString() : t('onPublish') })
+  })
   const impact = computed(() => attempt.value === selected.value?.id ? selected.value.activeReferences : 0)
   let retry = () => load()
 
@@ -159,6 +177,7 @@ export function useBusinessGoals() {
     request++
     busy.value = false
     error.value = ''
+    previousOwner.value = create ? '' : editor.ownerName || ''
     draft.value = original
       ? { ...original, name: original.name === editor.autoName ? '' : original.name }
       : { ...newDraft(), confirmation: 'automatic' }
@@ -217,7 +236,9 @@ export function useBusinessGoals() {
       selected.value = result
       editing.value = false
       trial.value = undefined
-      message.success(t(disable ? 'stopped' : 'saved'))
+      message.success(!disable && result.scheduledAt
+        ? t('scheduled', { when: new Date(result.scheduledAt).toLocaleString() })
+        : t(disable ? 'stopped' : 'saved'))
       const page = await goalsApi.list(undefined, false, undefined, filters)
       if (valid()) {
         items.value = page.items
@@ -252,6 +273,6 @@ export function useBusinessGoals() {
   watch(() => [route?.query.goalId, route?.query.scopeType, route?.query.scopeId], () => {
     if (route?.query.goalId || route?.query.scopeType) void enter()
   })
-  return { t, filters, focus, toggle, stale, editingSchedule, impact, drilldown, editor, operation, editable, busy, saving, error, editing, trial, draft, selected, configuration, current,
+  return { t, filters, focus, toggle, stale, editingSchedule, transfer, impact, drilldown, editor, operation, editable, busy, saving, error, editing, trial, draft, selected, configuration, current,
     items, next, definition, canSave, load, select, edit, reuse, cancel, preview, change, retry: () => retry() }
 }

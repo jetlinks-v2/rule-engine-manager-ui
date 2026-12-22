@@ -34,7 +34,9 @@ export function originalPart(page: PeriodPage, original: OriginalPeriod) {
   return matches.length === 1 ? matches[0] : undefined
 }
 
+export type HistoryMode = 'openPeriods' | 'currentOwner' | 'originalOwner'
 export type FulfilmentQuery = {
+  selection?: HistoryMode; responsible?: ObjectId; fullSelection?: boolean
   verifyUnit?: boolean; attention?: OpenReason
   from: number; until: number; cursor?: string; goalIds?: string[]; role?: 'scope' | 'assessed'
   object?: ObjectId; assessed?: ObjectId; historical?: boolean; includeSummary?: boolean
@@ -44,9 +46,9 @@ export type Proof = Pick<Progress, 'output' | 'verdict' | 'reading' | 'distribut
 export type FulfilmentPage = {
   summary?: { expected: number; evaluated: number; settled: number; unsettled: number; split: number
     reasons: Record<string, number>; verdicts: Record<string, number> }
-  selection: 'selected' | 'historicalScope' | 'currentScope' | 'recordedGroups'; complete: boolean; expected?: number; evaluated?: number; next?: string
+  selection: HistoryMode | 'selected' | 'historicalScope' | 'currentScope' | 'recordedGroups'; complete: boolean; expected?: number; evaluated?: number; next?: string
   items: { goalId: string; name: string; start: number; end: number; state: string; settled?: boolean; zone: string
-    parts: (Omit<PeriodPart, 'periodKey' | 'writable' | 'canCheck'> & { latest?: Proof; confirmed?: Proof; unitScope?: 'expected' | 'recordedOnly' | 'unverified' })[] }[]
+    parts: (Omit<PeriodPart, 'periodKey' | 'writable' | 'canCheck'> & { responsible?: ObjectId; latest?: Proof; confirmed?: Proof; unitScope?: 'expected' | 'recordedOnly' | 'unverified' })[] }[]
 }
 export type PeriodPage = {
   items: { start: number; end: number; zone?: string; state: string; settled?: boolean; parts: PeriodPart[] }[]

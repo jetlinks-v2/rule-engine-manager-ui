@@ -16,7 +16,17 @@ async function read<T>(operation: Promise<unknown>): Promise<T> {
   return response.result
 }
 
+export type Acceptance = { revision: number; at: number; name: string; basisVersion: string }
+
 export const goalsApi = {
+  candidates: (cursor: string | undefined, signal: AbortSignal) =>
+    read<{ items: { id: string; name: string }[]; next?: string }>(request.get(
+      `${base}/handover/_candidates`, { cursor }, { ...options, signal })),
+  previewHandover: (id: string, signal: AbortSignal) => read<Acceptance>(request.post(
+    `${base}/${encodeURIComponent(id)}/handover/_preview`, {}, { ...options, signal })),
+  handover: (id: string, plan: Acceptance, reason: string) => read<Omit<Acceptance, 'basisVersion'>>(request.post(
+    `${base}/${encodeURIComponent(id)}/_handover`,
+    { expectedRevision: plan.revision, at: plan.at, basisVersion: plan.basisVersion, reason }, options)),
   list: (cursor?: string, initial = false, signal?: AbortSignal, filters?: { mine: boolean; gap: boolean; attention?: Focus; dueBefore?: number }) =>
     read<{ items: Summary[]; next?: string; initial?: Goal }>(request.get(
       base, { ...filters, ...(initial && !cursor ? { view: 'progress' } : { cursor }) }, { ...options, signal }
@@ -32,7 +42,10 @@ export const goalsApi = {
     read<{ items: Occurrence[]; next?: string }>(request.post(
       `${base}/${encodeURIComponent(id)}/attention/_query`, { ...query, size: 20 }, { ...options, signal })),
   fulfilment: (query: FulfilmentQuery, signal: AbortSignal) =>
-    read<FulfilmentPage>(request.post(`${base}/periods/_query`, query, { ...options, signal })),
+    read<FulfilmentPage>(request.post(`${base}/periods/${query.selection ? '_history' : '_query'}`, query.selection
+      ? { from: query.from, until: query.until, selection: query.selection, responsible: query.responsible,
+          cursor: query.cursor, attention: query.attention }
+      : query, { ...options, signal })),
   periods: (id: string, from: number, until: number, cursor: string | undefined, signal: AbortSignal) =>
     read<PeriodPage>(request.post(`${base}/${encodeURIComponent(id)}/periods/_query`, { from, until, cursor }, { ...options, signal })),
   impact: (id: string, reviewId: string, signal: AbortSignal) => read<Impact>(request.post(

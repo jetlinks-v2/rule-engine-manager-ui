@@ -3,6 +3,9 @@
   <a-drawer :title="t('portfolio')" :open="open" width="min(100%, 840px)" @close="close()">
     <a-space direction="vertical" class="wide" size="middle">
       <a-radio-group v-model:value="mode" button-style="solid">
+        <a-radio-button value="openPeriods">{{ t('outstandingHistory') }}</a-radio-button>
+        <a-radio-button value="currentOwner">{{ t('currentOwner') }}</a-radio-button>
+        <a-radio-button value="originalOwner">{{ t('originalOwner') }}</a-radio-button>
         <a-radio-button value="goals">{{ t('goalPicker') }}</a-radio-button>
         <a-radio-button value="scope">{{ t('scopePicker') }}</a-radio-button>
         <a-radio-button value="history">{{ t('historicalPicker') }}</a-radio-button>
@@ -10,7 +13,8 @@
       </a-radio-group>
       <a-select v-if="mode === 'goals'" v-model:value="ids" class="wide" mode="multiple"
                 option-filter-prop="label" :placeholder="t('selectedGoals')" :aria-label="t('selectedGoals')"
-                :options="items.map(item => ({ label: item.name, value: item.id, disabled: ids.length >= 32 && !ids.includes(item.id) }))" />
+                :options="items.map(item => ({ label: item.name, value: item.id, disabled: ids.length >= 100 && !ids.includes(item.id) }))" />
+      <a-alert v-else-if="mode === 'openPeriods'" type="info" show-icon :message="t('historyHint')" />
       <a-space v-else wrap>
         <a-select v-model:value="type" show-search option-filter-prop="label" :placeholder="t('objectKind')"
                   :options="types.items.value" :loading="types.loading.value" style="width: 210px" />
@@ -57,7 +61,8 @@
         </section>
         <small v-else-if="summaryRequested && !page.summary">{{ t('narrowRange') }}</small>
         <strong v-if="page.expected != null">{{ t('pageCoverage', { total: page.expected, done: page.evaluated }) }}</strong>
-        <a-empty v-if="page.complete && !page.items.length && !page.next" :description="t(attention ? 'noReason' : 'noPeriods')" />
+        <a-empty v-if="page.complete && !page.items.length && !page.next && !continued" :description="t(attention ? 'noReason' : 'noPeriods')" />
+        <small v-if="continued && !page.items.length && !page.next">{{ t('endOfHistory') }}</small>
         <article v-for="row in page.items" :key="JSON.stringify([row.goalId, row.start, row.end])">
           <a-space wrap>
             <a-tag v-if="row.settled != null" :color="row.settled ? 'success' : 'warning'">{{ t(row.settled ? 'settled' : 'unsettled') }}</a-tag>
@@ -65,7 +70,7 @@
             <span>{{ date(row.start, row.zone) }} – {{ date(row.end - 1, row.zone) }} · {{ row.zone }}</span>
             <a-tag v-if="!row.parts.some(p => p.unitScope && p.unitScope !== 'expected')" :color="row.state === 'missing' ? 'warning' : 'default'">{{ t('period_' + row.state) }}</a-tag>
           </a-space>
-          <section v-for="part in row.parts" :key="part.revision + '/' + part.sourceRevision">
+          <section v-for="part in row.parts" :key="[part.revision, part.sourceRevision, part.from, part.until].join('/')">
             <a-space wrap>
               <span>{{ t('periodVersion', { target: part.revision, source: part.sourceRevision }) }}</span>
               <a-tag v-if="part.unitScope">{{ t('unit_' + part.unitScope) }}</a-tag>
@@ -73,7 +78,10 @@
                                 (part.reasons.length || part.settled === false || row.state === 'missing' && !part.latest)"
                         type="link" size="small" :disabled="busy" @click="original(row, part)">{{ t('openOriginal') }}</a-button>
               <span v-if="part.name && part.name !== row.name">{{ part.name }}</span>
-              <span v-if="part.restriction === 'impactPending'">{{ t('restriction_impactPending') }}</span>
+              <span v-if="part.responsible && owners.get(`${part.responsible.type}:${part.responsible.id}`)">
+                {{ t('originalOwner') }} · {{ owners.get(`${part.responsible.type}:${part.responsible.id}`) }}
+              </span>
+              <span v-if="part.restriction">{{ t('restriction_' + part.restriction) }}</span>
               <span v-if="part.standard?.minimum != null">≥ {{ part.standard.minimum }}%</span>
               <span v-if="part.standard && 'unit' in part.standard">{{ limitText(part.standard as Boundary) }}</span>
               <span v-for="reason in part.reasons" :key="reason">{{ t('focus_' + reason) }}</span>
@@ -107,7 +115,7 @@ import { useGoalFulfilment } from './useGoalFulfilment'
 
 const props = defineProps<{ items: Summary[]; selected?: string; disabled: boolean; editable: boolean }>()
 const emit = defineEmits<{ (event: 'denied' | 'refresh'): void }>()
-const { t, locale, open, mode, ids, type, id, dates,
+const { t, locale, open, mode, ids, type, id, dates, owners, continued,
     filterUnit, unitType, unit, units, summaryRequested, verifyUnit, attention, original, returned, focus, types, objects, busy,
     error, page, report, query, show, close, deny,
     load, showReport, date, proofs } = useGoalFulfilment(props, emit)

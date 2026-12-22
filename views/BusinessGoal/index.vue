@@ -14,6 +14,7 @@
                          :disabled="busy" @change="deadline" />
         </a-space>
         <a-space>
+          <GoalHandover v-if="editable && !editing" :disabled="busy" @refresh="load()" @denied="stale(true)" />
           <a-button v-if="!editing" :loading="busy" @click="load(selected?.id)">
             <template #icon><AIcon type="ReloadOutlined" /></template>{{ t('refresh') }}
           </a-button>
@@ -39,10 +40,12 @@
           <button v-for="item in items" :key="item.id" class="goal"
                   :aria-pressed="item.id === selected?.id" :disabled="busy" @click="select(item.id)">
             <strong>{{ item.name }}</strong>
+            <span v-if="item.lifecycle && item.lifecycle.stage !== 'active'">{{ t('life_' + item.lifecycle.stage) }}</span>
+            <span v-else-if="item.lifecycle?.scheduledAt">{{ t('scheduled', { when: local(item.lifecycle.scheduledAt) }) }}</span>
             <span v-if="item.attention?.reasons.length" class="focus">
               {{ item.attention.reasons.map(reason => t('focus_' + reason)).join(' · ') }}
             </span>
-            <a-tag :color="colors[outcome(item)]">{{ t(outcome(item)) }}</a-tag>
+            <a-tag v-if="!item.lifecycle || item.lifecycle.stage === 'active' || item.problem" :color="colors[outcome(item)]">{{ t(outcome(item)) }}</a-tag>
             <span v-if="item.reading?.amount != null">{{ item.reading.amount }} {{ item.reading.unit }}</span>
             <span v-else-if="item.violated">{{ t('count', { count: item.violated }) }}</span>
           </button>
@@ -54,6 +57,7 @@
             <template #action><a-button size="small" :disabled="busy" @click="editor.refresh">{{ t('retry') }}</a-button></template>
           </a-alert>
           <template v-if="editing">
+            <a-alert v-if="transfer" type="info" show-icon class="notice" :message="transfer" />
             <a-alert v-if="impact" type="warning" show-icon class="notice" :message="t('impact', { n: impact })" />
             <a-alert v-if="editingSchedule" show-icon type="warning" :message="t('replaceSchedule', { when: editingSchedule })" />
             <GoalEditor v-model:value="draft" :editor="editor" :disabled="busy" :saving="saving" @cancel="cancel" />
@@ -88,7 +92,7 @@
                   <a-button v-else-if="selected.enabled && selected.definition.requirement?.timing" :disabled="busy" @click="reuse">
                     {{ t('reuse') }}
                   </a-button>
-                  <a-button :disabled="busy" @click="edit(false)">{{ t(selected.enabled ? 'edit' : 'enable') }}</a-button>
+                  <a-button :disabled="busy || selected.handoverPending" @click="edit(false)">{{ t(selected.enabled ? 'edit' : 'enable') }}</a-button>
                   <a-popconfirm v-if="selected.enabled" :title="t('stopHint')" :ok-text="t('confirm')" :cancel-text="t('cancel')" @confirm="change(true)">
                     <a-button :loading="saving" :disabled="busy">{{ t('disable') }}</a-button>
                   </a-popconfirm>
@@ -99,11 +103,15 @@
             <p v-else-if="configuration && editor.summary">{{ editor.summary }}</p>
             <p v-else-if="!configuration">{{ t('readonly') }}</p>
             <p v-else-if="!editor.loading">{{ selected.definition.name }}</p>
+            <p v-if="selected.lifecycle">
+              <a-tag>{{ t('life_' + selected.lifecycle.stage) }}</a-tag>
+              <span>{{ t('liveRevision', { n: selected.lifecycle.activeRevision }) }}</span>
+            </p>
             <p v-if="editor.ownerName"><AIcon type="TeamOutlined" /> {{ t('followUp') }} · {{ editor.ownerName }}</p>
             <p v-if="selected.definition.commitment?.effectiveFrom">{{ t('effective') }} · {{ local(selected.definition.commitment.effectiveFrom) }}</p>
             <p v-if="selected.definition.commitment?.effectiveUntil">{{ t('until') }} · {{ local(selected.definition.commitment.effectiveUntil) }}</p>
-            <a-alert v-if="selected.scheduledAt" show-icon type="info" :message="t('scheduled', { when: local(selected.scheduledAt) })" />
-            <a-empty v-if="!selected.enabled" :description="t('disabled')" />
+            <a-alert v-if="selected.scheduledAt" show-icon type="info" :message="t(selected.handoverPending ? 'handoverPending' : 'scheduled', { when: local(selected.scheduledAt) })" />
+            <a-alert v-if="!selected.enabled" type="info" show-icon :message="t('disabledHistory')" />
           </template>
           <a-spin v-else-if="busy" />
           <Results :trial="editing" :timing="(editing ? draft : configuration)?.timing?.type || editor.original?.requirement?.timing?.type"
@@ -128,6 +136,7 @@
 <script setup lang="ts">
 import { colors, outcome, focusReasons } from './model'
 import GoalEditor from './GoalEditor.vue'
+import GoalHandover from './GoalHandover.vue'
 import Results from './Results.vue'
 import GoalFulfilment from './GoalFulfilment.vue'
 import GoalReviews from './GoalReviews.vue'
@@ -140,7 +149,7 @@ function deadline(value?: string | number) {
   void load()
 }
 const local = (n: number) => new Date(n).toLocaleString()
-const { t, filters, focus, toggle, stale, editingSchedule, impact, editor, operation, editable, busy, saving, error, drilldown, editing, trial, draft, selected, configuration, current,
+const { t, filters, focus, toggle, stale, editingSchedule, transfer, impact, editor, operation, editable, busy, saving, error, drilldown, editing, trial, draft, selected, configuration, current,
   items, next, definition, canSave, load, select, edit, reuse, cancel, preview, change, retry } = useBusinessGoals()
 </script>
 

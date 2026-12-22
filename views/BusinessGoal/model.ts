@@ -87,7 +87,12 @@ export type Occurrence = {
     fact?: { reason: string; status: State; deadline?: number; fulfilledAt?: number; assessed?: ObjectId
       witness?: ObjectId; candidates?: ObjectId[] } }
 }
+export type Lifecycle = {
+  stage: 'upcoming' | 'active' | 'switching' | 'expired' | 'disabled'
+  activeRevision: number; scheduledAt?: number
+}
 export type Summary = {
+  lifecycle?: Lifecycle
   attention?: Attention
   verdict?: Verdict
   reading?: Reading; gap?: number; phase?: Progress['phase']
@@ -95,9 +100,10 @@ export type Summary = {
   satisfied: number; violated: number; uncertain: number; problem?: Problem
 }
 export type Goal = {
+  lifecycle?: Lifecycle
   attention?: Attention
   outputLabel?: string
-  scheduledAt?: number; scheduledRevision?: number
+  scheduledAt?: number; scheduledRevision?: number; handoverPending?: boolean
   id: string; revision: number; enabled: boolean; activeReferences?: number
   definition: Definition; progress?: Progress
 }
