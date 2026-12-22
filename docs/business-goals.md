@@ -67,7 +67,7 @@
 
 ## G15 收尾与长期履约核对设计
 
-**独立树已实现。** 基线为[运行端 #199](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/199)（`3cb17d62`）及[后端 #335](https://github.com/jetlinks-v2/rule-engine-manager/pull/335)（`dabe90c0`）。后端 `docs/business-goal-verification.md` 的 R1–R6 与 F1–F16 维护业务判据。这里约定入口、返回与降级。沿用现有履约核对、原报告和收尾弹窗，不新增菜单、表单、业务必填项或独立图表。
+**联验版本。** 配套实现见[后端 #337](https://github.com/jetlinks-v2/rule-engine-manager/pull/337)（`ca879bba`）和[运行端 #200](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/200)（`4e41388b`）。基线为[运行端 #199](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/199)（`3cb17d62`）及[后端 #335](https://github.com/jetlinks-v2/rule-engine-manager/pull/335)（`dabe90c0`）。后端 `docs/business-goal-verification.md` 的 R1–R6 与 F1–F16 维护业务判据。这里约定入口、返回与降级。沿用现有履约核对、原报告和收尾弹窗，不新增菜单、表单、业务必填项或独立图表。
 
 ### 开发任务与交互审查
 
