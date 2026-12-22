@@ -342,6 +342,30 @@ test('progress opens without member queries and discards stale pages and names a
   }
   api.names = async rows => { calls.push(rows); return new Map() }
   assert.equal(calls.length, 0)
+  const upcoming = []
+  api.pending = async (id, query) => {
+    upcoming.push({ id, query })
+    return { items: [{ subject: { type: 'finding', id: 'f' }, startedAt: 10, deadline: 50, reason: 'notDue' }],
+      next: query.cursor ? undefined : 'due-page-2' }
+  }
+  await view.showPending(50)
+  assert.equal(upcoming.length, 0)
+  const indexed = { ...old, checkedAt: 30, outlook: { pendingReady: true, notDue: 33, nextDeadline: 50 } }
+  selected.value = { id: 'check', progress: indexed }
+  current.value = indexed
+  await view.showPending(30)
+  await view.showPending(50)
+  assert.equal(view.state.page.items[0].deadline, 50)
+  assert.equal(view.state.dueBefore, 50)
+  await view.showSubjects(undefined, 'next')
+  assert.deepEqual(upcoming[1], { id: 'check', query: { resultVersion: 'v1', dueBefore: 50, size: 20, cursor: 'due-page-2' } })
+  await view.showPending(70)
+  assert.equal(upcoming[2].query.cursor, undefined)
+  current.value = old
+  selected.value = { id: 'check', progress: old }
+  assert.equal(view.state.page, undefined)
+  assert.equal(view.state.dueBefore, undefined)
+  calls.length = 0
   const abandoned = view.showSubjects('missed')
   assert.equal(calls[0].query.resultVersion, 'v1')
   assert.equal(calls[0].query.filter, 'missed')
@@ -384,6 +408,25 @@ test('progress opens without member queries and discards stale pages and names a
   assert.equal(view.state.active, undefined)
   assert.equal(view.state.names.size, 0)
   assert.deepEqual(denied, [false, true, true])
+  const reload = async id => {
+    current.value = { ...old, resultVersion: 'fresh' }
+    selected.value = { id, revision: 1, progress: current.value }
+  }
+  await reload('again')
+  const recheckScope = effectScope()
+  const verify = recheckScope.run(() => useGoalResults(current, selected, () => assert.fail('unexpected denial'), reload))
+  let obligation = { key: 'original', status: 'pending' }
+  api.evidence = async () => ({ items: [], obligation })
+  await verify.showEvidence(subject)
+  obligation = { key: 'original', status: 'violated', reason: 'late', fulfilledAt: 101 }
+  await verify.recheck(true)
+  assert.equal(verify.state.rechecked.reason, 'late')
+  obligation = { key: 'different', status: 'satisfied' }
+  await verify.recheck(true)
+  assert.equal(verify.state.rechecked, null)
+  assert.equal(verify.state.evidence, undefined)
+  assert.equal(verify.state.active, undefined)
+  recheckScope.stop()
   const preview = { outlook: { examples: [{ subject }] } }
   current.value = preview
   await new Promise(resolve => setTimeout(resolve, 0))

@@ -20,11 +20,33 @@
         <span v-if="progress.outlook.subjectsNeeded">{{ t('subjectsNeeded', { n: progress.outlook.subjectsNeeded }) }}</span>
         <span v-if="progress.outlook.nextDeadline">{{ t('nextDue') }} · {{ date(progress.outlook.nextDeadline) }}</span>
         <span v-if="progress.outlook.notDue">{{ t('notDueCount', { n: progress.outlook.notDue }) }}</span>
+        <template v-if="!trial && pendingItems && progress.outlook.notDue && progress.resultVersion && !lastKnown">
+          <template v-if="progress.outlook.pendingReady && progress.outlook.nextDeadline != null">
+            <a-button type="link" :disabled="state.busy" @click="drilldown.showPending(limit!)">{{ t('seePending') }}</a-button>
+            <a-date-picker show-time value-format="x" :allow-clear="false" :aria-label="t('dueBefore')"
+                           :value="String(limit)" :disabled="state.busy" @change="chooseLimit" />
+          </template>
+          <small v-else>{{ t('pendingUnavailable') }}</small>
+        </template>
         <span v-if="progress.outlook.expected != null">{{ t('dayEstimate', { n: progress.outlook.expected }) }}</span>
-        <span v-if="progress.outlook.allowance != null">{{ t('allowance', { n: progress.outlook.allowance }) }}</span>
+        <span v-if="progress.outlook.allowance != null && !reach">{{ t('allowance', { n: progress.outlook.allowance }) }}</span>
         <span v-if="progress.outlook.firstFullPeriod">{{ t('firstFull', { when: date(progress.outlook.firstFullPeriod) }) }}</span>
         <span v-if="progress.gap != null && progress.gap > 0">{{ t('shortfall') }} {{ display(progress.gap) }}
           {{ (progress.percentageGap ?? ((progress.reading?.unit ?? '%') === '%')) ? t('points') : progress.reading?.unit }}</span>
+      </div>
+      <div v-if="reach && !lastKnown" class="period">
+        <strong>{{ t('reach_' + reach.state) }}</strong>
+        <span v-if="reach.reason">{{ t('basis_' + reach.reason) }}</span>
+        <span v-else-if="reach.required != null">{{ t('projectionCounts', { k: reach.required, r: reach.remaining, d: reach.needed }) }}</span>
+      </div>
+      <a-alert v-if="state.rechecked === null" show-icon type="info" :message="t('unmatchedOccurrence')" />
+      <div v-else-if="state.rechecked && state.active" class="period">
+        <strong>{{ t('currentObligation') }} · {{ nameOf(state.active) }}</strong>
+        <span>{{ date(state.rechecked.startedAt) }} → {{ t('deadline') }} {{ date(state.rechecked.deadline) }}</span>
+        <span v-if="state.rechecked.fulfilledAt != null">{{ t('fulfilled') }} {{ date(state.rechecked.fulfilledAt) }}</span>
+        <a-tag :color="color(state.rechecked.status)">{{ t(state.rechecked.status) }}</a-tag>
+        <span v-if="['late', 'awaitingReview', 'notDue'].includes(state.rechecked.reason)">{{ t(state.rechecked.reason) }}</span>
+        <a-button type="link" size="small" @click="drilldown.recheck(true)">{{ t('verifyAgain') }}</a-button>
       </div>
       <div v-if="declared && progress.resultVersion && progress.periodStart != null" class="period">
         <a-button v-if="state.priorResult === undefined" type="link" :loading="state.busy"
@@ -84,7 +106,7 @@
         <div v-if="!lastKnown && progress.subjects != null" class="choices">
           <span>{{ t('subjectCount', { n: progress.subjects }) }}</span>
           <a-button v-for="option in choices" :key="option.label" :disabled="!option.count || !progress.resultVersion"
-                    :type="state.page && state.filter === option.value ? 'primary' : 'default'"
+                    :type="state.page && state.dueBefore == null && state.filter === option.value ? 'primary' : 'default'"
                     @click="emit('subjects', option.value)">
             {{ t(option.label) }} {{ option.count }}
           </a-button>
@@ -103,6 +125,10 @@
                 </a-button>
                 <strong v-else>{{ nameOf(item.subject) }}</strong>
                 <a-tag :color="color(item.window?.verdict || item.status)">{{ t(item.window?.verdict || item.status) }}</a-tag>
+                <template v-if="item.deadline != null">
+                  <span>{{ date(item.startedAt!) }} → {{ t('deadline') }} {{ date(item.deadline) }}</span>
+                  <a-tag v-if="progress.periodEnd != null && item.deadline >= progress.periodEnd">{{ t('laterPeriod') }}</a-tag>
+                </template>
                 <template v-if="item.reading">
                   <span>{{ item.reading.amount == null ? t(item.reading.empty ? 'notApplicable' : 'missingOutput')
                     : display(item.reading.amount) + ' ' + item.reading.unit }}</span>
@@ -114,10 +140,18 @@
                 <span v-else-if="item.window">{{ rate(item.window.output) }} · {{ counts(item.window.output) }}</span>
                 <span v-else-if="item.reason && reason(item) !== t(item.status)">{{ reason(item) }}</span>
                 <a-button v-if="!item.reading" type="link" size="small" :aria-expanded="same(item.subject)" @click="emit('evidence', item.subject)">
-                  {{ t('showEvidence') }} <AIcon :type="same(item.subject) ? 'UpOutlined' : 'DownOutlined'" />
+                  {{ t(item.deadline == null ? 'showEvidence' : item.reason === 'awaitingReview' ? 'followReview' : 'seeHandling') }} <AIcon :type="same(item.subject) ? 'UpOutlined' : 'DownOutlined'" />
                 </a-button>
               </div>
               <div v-if="same(item.subject) && state.evidence" class="records">
+                <div v-if="state.evidence.whatIf && item.deadline != null" class="period">
+                  <small>{{ t('projectionAssumption', { at: date(progress.checkedAt) }) }}</small>
+                  <span v-for="s in outcomes" :key="s">{{ t('if_' + s) }} · {{ state.evidence.whatIf[s].satisfied }}/{{ state.evidence.whatIf[s].total }}
+                    <a-tag :color="color(state.evidence.whatIf[s].verdict)">{{ t(state.evidence.whatIf[s].verdict) }}</a-tag>
+                  </span>
+                </div>
+                <a-button v-if="state.evidence.obligation" type="link" size="small" :disabled="state.busy"
+                          @click="drilldown.recheck(true)">{{ t('verifyAgain') }}</a-button>
                 <div>{{ date(item.checkedAt) }}
                   <a-button v-if="state.evidence.witness && drilldown.canOpen(state.evidence.witness)" type="link" size="small"
                             @click="drilldown.open(state.evidence.witness)">{{ nameOf(state.evidence.witness) }} <AIcon type="ExportOutlined" /></a-button>
@@ -163,13 +197,20 @@ import type { GoalDrilldown } from './useGoalResults'
 import { rateText } from './reviews'
 import { messages } from './messages'
 
-const props = defineProps<{ trial?: boolean; timing?: 'perPeriod' | 'perOccurrence'; progress: Progress; drilldown: GoalDrilldown; operation?: Operation; details: Record<string, string>; minimum?: number; share?: number; zone?: string; declared?: boolean; singleOutput?: boolean; temporal?: boolean; boundary?: Boundary }>()
+const props = defineProps<{ pendingItems?: boolean; dueBefore?: number; trial?: boolean; timing?: 'perPeriod' | 'perOccurrence'; progress: Progress; drilldown: GoalDrilldown; operation?: Operation; details: Record<string, string>; minimum?: number; share?: number; zone?: string; declared?: boolean; singleOutput?: boolean; temporal?: boolean; boundary?: Boundary }>()
 const emit = defineEmits<{
   subjects: [filter?: Verdict, step?: 'next' | 'previous']
   evidence: [subject: ObjectId, step?: 'next' | 'previous']
 }>()
 const { t, locale } = useI18n({ useScope: 'local', messages })
 const state = computed(() => props.drilldown.state)
+const outcomes = ['onTime', 'late'] as const
+const reach = computed(() => props.progress.outlook?.reachability)
+const limit = computed(() => state.value.dueBefore ?? (props.dueBefore && props.dueBefore > props.progress.checkedAt
+  ? props.dueBefore : props.progress.outlook?.nextDeadline))
+function chooseLimit(value: unknown) {
+  if (value) void props.drilldown.showPending(Number(value))
+}
 const lastKnown = computed(() => props.progress.problem === 'sourceUnavailable' &&
   !!(props.progress.output || props.progress.reading || props.progress.distribution))
 const overall = computed(() => props.progress.level === 'root')
@@ -190,7 +231,7 @@ const same = (object: ObjectId) => !!state.value.active && keyOf(state.value.act
 const color = (key: string) => key === 'achieved' ? 'success' : key === 'missed' ? 'error' : colors[key]
 function reason(item: Subject) {
   const record = same(item.subject) ? state.value.evidence : undefined
-  if (record && !item.window && props.operation) {
+  if (record && !item.window && item.deadline == null && props.operation) {
     const key = explain({ ...item, candidates: record.candidates, witness: record.witness }, props.operation)
     return props.details[key] || t(key)
   }

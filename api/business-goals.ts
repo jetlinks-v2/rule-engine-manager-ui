@@ -2,7 +2,7 @@ import { request } from '@jetlinks-web/core'
 import { relationObjectsApi } from '@jetlinks-web-core/api/relation-objects'
 import type { RelationInfo } from '@jetlinks-web-core/types/relation'
 import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
-import type { Focus, Occurrence, Attribution, Definition, Output, Rate, Progress, Goal, FactRequest, Summary, SubjectPage, EvidencePage, PageRequest, ObjectId } from '../views/BusinessGoal/model'
+import type { Focus, Occurrence, Attribution, Definition, Output, Rate, Progress, Goal, FactRequest, Summary, SubjectPage, PendingPage, EvidencePage, PageRequest, ObjectId } from '../views/BusinessGoal/model'
 import type { Closure, Changes, FulfilmentQuery, FulfilmentPage, PeriodPage, Impact, Review, ReviewPage, ReviewRequest, ReviewSubjects } from '../views/BusinessGoal/reviews'
 import { typeOptions, type ScopeFacts } from '../views/BusinessGoal/catalog'
 
@@ -82,6 +82,8 @@ export const goalsApi = {
     `${base}/${encodeURIComponent(id)}/explanation/_query`, query, { ...options, signal })),
   subjects: (id: string, query: PageRequest, signal: AbortSignal) => read<SubjectPage>(request.post(
     `${base}/${encodeURIComponent(id)}/subjects/_query`, query, { ...options, signal })),
+  pending: (id: string, query: Pick<PageRequest, 'resultVersion' | 'size' | 'cursor'> & { dueBefore: number }, signal: AbortSignal) =>
+    read<PendingPage>(request.post(`${base}/${encodeURIComponent(id)}/pending/_query`, query, { ...options, signal })),
   evidence: (id: string, query: PageRequest, signal: AbortSignal) => read<EvidencePage>(request.post(
     `${base}/${encodeURIComponent(id)}/evidence/_query`, query, { ...options, signal })),
   preview: (definition: Definition, editing?: Goal, signal?: AbortSignal) => {
