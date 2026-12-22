@@ -5,13 +5,13 @@ import { goalsApi } from '../../api/business-goals'
 import { useChoices, useObjectSearch } from './useGoalEditor'
 import { accessChanged } from './goalAccess'
 import { type Goal, type Summary } from './model'
-import { type FulfilmentPage, type FulfilmentQuery, type OpenReason, type OriginalPeriod, type Proof } from './reviews'
+import { type FulfilmentPage, type FulfilmentQuery, type OpenReason, type HistoryMode, type OriginalPeriod, type Proof } from './reviews'
 import { messages } from './messages'
 
 export function useGoalFulfilment(props: { items: Summary[]; selected?: string; editable: boolean }, emit: (event: 'denied' | 'refresh') => void) {
   const { t, locale } = useI18n({ useScope: 'local', messages })
   const open = ref(false)
-  const mode = ref<'goals' | 'scope' | 'history' | 'assessed'>('goals')
+  const mode = ref<HistoryMode | 'goals' | 'scope' | 'history' | 'assessed'>('goals')
   const ids = ref<string[]>([])
   const type = ref<string>()
   const id = ref<string>()
@@ -25,11 +25,13 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
   const attention = ref<OpenReason>()
   let changed = false
   const summaryRequested = ref(false)
-  const types = useChoices(() => open.value && (mode.value !== 'goals' || filterUnit.value) ? mode.value : undefined, reload, () => goalsApi.types())
+  const types = useChoices(() => open.value && (mode.value !== 'goals' && mode.value !== 'openPeriods' || filterUnit.value) ? mode.value : undefined, reload, () => goalsApi.types())
   const objects = useObjectSearch(() => open.value ? type.value : undefined, reload)
   const busy = ref(false)
   const error = ref('')
   const page = shallowRef<FulfilmentPage>()
+  const continued = ref(false)
+  const owners = shallowRef(new Map<string, string>())
   const report = shallowRef<{ goal: Goal; id?: string; original?: OriginalPeriod }>()
   const query = computed<FulfilmentQuery | undefined>(() => {
     if (!open.value || !dates.value?.[0] || !dates.value[1]) return
@@ -37,13 +39,18 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
     const assessed = filterUnit.value ? { type: unitType.value!, id: unit.value! } : undefined
     const range = { assessed, verifyUnit: !!assessed && verifyUnit.value, attention: attention.value,
       from: dates.value[0].startOf('day').valueOf(), until: dates.value[1].add(1, 'day').startOf('day').valueOf() }
-    if (mode.value === 'goals') return ids.value.length ? { ...range, goalIds: [...ids.value] } : undefined
+    if (mode.value === 'goals') return ids.value.length && ids.value.length <= 100
+      ? { ...range, goalIds: [...ids.value], fullSelection: ids.value.length > 32 } : undefined
+    if (mode.value === 'openPeriods') return { ...range, selection: mode.value }
+    if (mode.value === 'currentOwner' || mode.value === 'originalOwner') return type.value && id.value
+      ? { ...range, selection: mode.value, responsible: { type: type.value, id: id.value } } : undefined
     if (type.value && id.value) return { ...range, role: mode.value === 'history' ? 'scope' : mode.value, historical: mode.value === 'history', object: { type: type.value, id: id.value } }
   })
   let controller: AbortController | undefined
   function clear() {
     controller?.abort()
     page.value = report.value = undefined
+    owners.value = new Map()
     busy.value = false
     error.value = ''
   }
@@ -90,10 +97,21 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
     const selected = query.value
     if (!selected) return
     page.value = undefined
+    continued.value = !!cursor
     summaryRequested.value = !cursor && !!selected.goalIds && (!selected.assessed || !!selected.verifyUnit)
     return request(async signal => {
       const result = await goalsApi.fulfilment({ ...selected, cursor, includeSummary: summaryRequested.value }, signal)
-      if (!signal.aborted) page.value = result
+      if (signal.aborted) return
+      const people = result.items.flatMap(item => item.parts.flatMap(part =>
+        part.responsible ? [{ subject: part.responsible }] : []))
+      const names = people.length ? await goalsApi.names(people).catch(failure => {
+        if (accessChanged(failure)) throw failure
+        return new Map<string, string>()
+      }) : new Map<string, string>()
+      if (!signal.aborted) {
+        owners.value = names
+        page.value = result
+      }
     })
   }
   function returned() {
@@ -121,7 +139,7 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
     return time ? new Date(value).toLocaleString(format, { timeZone }) : new Date(value).toLocaleDateString(format, { timeZone })
   }
   const proofs = (part: { latest?: Proof; confirmed?: Proof }) => [part.confirmed, part.latest].filter((p): p is Proof => !!p)
-  return { t, locale, open, mode, ids, type, id, dates,
+  return { t, locale, open, mode, ids, type, id, dates, owners, continued,
     filterUnit, unitType, unit, units, summaryRequested, verifyUnit, attention, original, returned, focus, types, objects, busy,
     error, page, report, query, show, close, deny,
     load, showReport, date, proofs }

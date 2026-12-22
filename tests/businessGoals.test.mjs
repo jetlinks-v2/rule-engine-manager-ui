@@ -1136,3 +1136,83 @@ test('opening a portfolio proof rechecks the exact report, rejects late response
   assert.deepEqual(view.items.value, [])
   scope.stop()
 })
+
+const fulfilmentBundle = await build({
+  alias: { '@jetlinks-web-core': resolve(import.meta.dirname, '../../../jetlinks-web-core/src') },
+  stdin: {
+    contents: "export {useGoalFulfilment} from './useGoalFulfilment'; export {effectScope} from 'vue'; export {goalsApi as api} from '../../api/business-goals'",
+    resolveDir: resolve(import.meta.dirname, '../views/BusinessGoal')
+  },
+  plugins: [{ name: 'goal-portfolio', setup(builder) {
+    builder.onResolve({ filter: /api\/business-goals$/ }, () => ({ path: 'goals', namespace: 'portfolio-test' }))
+    builder.onResolve({ filter: /^vue-i18n$/ }, () => ({ path: 'i18n', namespace: 'portfolio-test' }))
+    builder.onLoad({ filter: /.*/, namespace: 'portfolio-test' }, ({ path }) => ({ contents: path === 'i18n'
+      ? "export const useI18n = () => ({ t: key => key, locale: { value: 'en' } })"
+      : 'export const goalsApi = { types: async () => [], objects: async () => ({ options: [], more: false }) }' }))
+  } }],
+  bundle: true, format: 'esm', write: false, define: { 'process.env.NODE_ENV': '"production"' },
+})
+const portfolio = await import('data:text/javascript;base64,' + Buffer.from(fulfilmentBundle.outputFiles[0].contents).toString('base64'))
+
+test('historical searches use the selected typed owner, discard late names and never reuse a previous grant', async () => {
+  const scope = portfolio.effectScope()
+  const events = []
+  const panel = scope.run(() => portfolio.useGoalFulfilment({ items: [], editable: true }, event => events.push(event)))
+  const owner = { type: 'team', id: 'same-id' }
+  let query, deliver
+  portfolio.api.fulfilment = async input => {
+    query = input
+    return { items: [{ parts: [{ responsible: owner }] }], complete: true }
+  }
+  portfolio.api.names = () => new Promise(resolve => { deliver = resolve })
+  panel.show()
+  panel.mode.value = 'originalOwner'
+  panel.type.value = owner.type
+  panel.id.value = owner.id
+  const old = panel.load()
+  await Promise.resolve()
+  assert.deepEqual(query.responsible, owner)
+  assert.equal(query.selection, 'originalOwner')
+  panel.mode.value = 'openPeriods'
+  deliver(new Map([['team:same-id', 'Old owner']]))
+  await old
+  assert.equal(panel.page.value, undefined)
+  assert.equal(panel.owners.value.size, 0)
+  portfolio.api.names = async () => new Map([['team:same-id', 'Team']])
+  await panel.focus('missing')
+  assert.equal(query.selection, 'openPeriods')
+  assert.equal(query.responsible, undefined)
+  assert.equal(query.attention, 'missing')
+  assert.equal(panel.owners.value.get('team:same-id'), 'Team')
+  portfolio.api.names = async () => { throw { status: 403 } }
+  await panel.load('continue')
+  assert.deepEqual(events, ['denied'])
+  assert.equal(panel.page.value, undefined)
+  assert.equal(panel.owners.value.size, 0)
+  scope.stop()
+})
+
+test('a complete selection is explicit and returning from an action refreshes the original query without its old cursor', async () => {
+  const scope = portfolio.effectScope()
+  const panel = scope.run(() => portfolio.useGoalFulfilment({ items: [], editable: true }, () => {}))
+  const sent = []
+  portfolio.api.fulfilment = async input => {
+    sent.push(input)
+    return { items: [], complete: true, next: 'continue' }
+  }
+  panel.show()
+  panel.ids.value = Array.from({ length: 100 }, (_, n) => 'goal-' + n)
+  await panel.load()
+  await panel.load('continue')
+  assert.equal(panel.continued.value, true)
+  assert.equal(sent[1].includeSummary, false)
+  await panel.returned()
+  assert.equal(sent[2].cursor, undefined)
+  assert.deepEqual(sent[2].goalIds, sent[0].goalIds)
+  assert.equal(sent[2].fullSelection, true)
+  assert.equal(sent[2].includeSummary, true)
+  panel.ids.value = [...panel.ids.value, 'extra']
+  assert.equal(panel.query.value, undefined)
+  assert.equal(panel.page.value, undefined)
+  scope.stop()
+})
