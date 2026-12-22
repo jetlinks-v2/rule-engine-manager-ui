@@ -56,22 +56,35 @@ export type Attribution = {
   unresolved: number
   populationProof?: { complete: boolean }
 }
+export type Reachability = {
+  state: 'secured' | 'possible' | 'noMargin' | 'impossible' | 'unknown'
+  reason?: 'variableScope' | 'partialCoverage' | 'incompleteEvidence' | 'staleBasis' | 'unsupportedTiming'
+  required?: number; remaining?: number; needed?: number
+}
 export type Progress = {
   attribution?: Attribution
   reading?: Reading; gap?: number; percentageGap?: boolean; reason?: string; basisVersion?: string; publishable?: boolean
-  outlook?: { examples?: { subject: ObjectId; evidence: EvidencePage['items'][number] }[]; expected?: number; subjectsNeeded?: number; nextDeadline?: number; notDue?: number; firstFullPeriod?: number; allowance?: number }
+  outlook?: { reachability?: Reachability; pendingReady?: boolean; examples?: { subject: ObjectId; evidence: EvidencePage['items'][number] }[]; expected?: number; subjectsNeeded?: number; nextDeadline?: number; notDue?: number; firstFullPeriod?: number; allowance?: number }
   resultVersion?: string; checkedAt: number; level: 'subject' | 'root'
   phase: 'observing' | 'pending' | 'unavailable' | 'disabled'
   periodStart?: number; periodEnd?: number; coverageSince?: number
   problem?: Problem; complete: boolean; subjects?: number; verdict?: Verdict
   output?: Rate['output']; distribution?: Record<State, number>
 }
-export type Subject = Pick<Item, 'subject' | 'status' | 'checkedAt' | 'reason'> & { window?: Rate; reading?: Reading; gap?: number; percentageGap?: boolean }
+export type Subject = Pick<Item, 'subject' | 'status' | 'checkedAt' | 'reason'> & { startedAt?: number; deadline?: number; window?: Rate; reading?: Reading; gap?: number; percentageGap?: boolean }
 export type PageRequest = Pick<Progress, 'periodStart' | 'periodEnd'> & {
   resultVersion: string; cursor?: string; size: number; filter?: Verdict; subject?: ObjectId
 }
 export type SubjectPage = { items: Subject[]; next?: string }
-export type EvidencePage = { handlingUnavailable?: boolean; handling?: ObjectId[]; candidates: boolean; items: (NonNullable<Item['timeline']>['evidence'][number] & { witness?: ObjectId })[]
+export type PendingPage = {
+  items: { subject: ObjectId; startedAt: number; deadline: number; reason: 'notDue' | 'awaitingReview' }[]
+  next?: string
+}
+type Projection = { satisfied: number; total: number; verdict: Verdict }
+export type Obligation = {
+  key: string; startedAt: number; deadline: number; status: State; reason: string; fulfilledAt?: number
+}
+export type EvidencePage = { obligation?: Obligation; whatIf?: { onTime: Projection; late: Projection }; handlingUnavailable?: boolean; handling?: ObjectId[]; candidates: boolean; items: (NonNullable<Item['timeline']>['evidence'][number] & { witness?: ObjectId })[]
   witness?: ObjectId; next?: string }
 export const focusReasons = ['gap', 'risk', 'evidence', 'handling', 'recheck', 'confirm', 'unavailable', 'missing'] as const
 export type Focus = typeof focusReasons[number]

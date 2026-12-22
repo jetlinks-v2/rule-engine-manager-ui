@@ -1,5 +1,5 @@
 import { accessChanged } from './goalAccess'
-import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onActivated, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { message } from 'ant-design-vue'
 import { useRoute } from 'vue-router'
@@ -108,7 +108,11 @@ export function useBusinessGoals() {
     error.value = denied ? 'accessChanged' : 'refreshResults'
     retry = () => load(denied ? undefined : id)
   }
-  const drilldown = useGoalResults(current, selected, stale)
+  const drilldown = useGoalResults(current, selected, stale, id => load(id))
+  const returned = () => { if (!busy.value && !editing.value && !saving.value) void drilldown.recheck() }
+  onActivated(returned)
+  onMounted(() => window.addEventListener('focus', returned))
+  onScopeDispose(() => window.removeEventListener('focus', returned))
 
   async function run(action: (valid: () => boolean) => Promise<void>, again: () => Promise<void>, write = false) {
     if (saving.value) return

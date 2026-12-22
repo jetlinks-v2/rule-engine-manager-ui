@@ -117,7 +117,8 @@
             <a-alert v-if="!selected.enabled" type="info" show-icon :message="t('disabledHistory')" />
           </template>
           <a-spin v-else-if="busy" />
-          <Results :trial="editing" :timing="(editing ? draft : configuration)?.timing?.type || editor.original?.requirement?.timing?.type"
+          <Results :pending-items="capabilities.includes('pendingItems')" :due-before="filters.dueBefore"
+                   :trial="editing" :timing="(editing ? draft : configuration)?.timing?.type || editor.original?.requirement?.timing?.type"
                    v-if="current && current.phase !== 'disabled'" :progress="current" :drilldown="drilldown" :operation="operation" :details="editor.details"
                    :declared="Boolean((editing ? draft : configuration)?.metric?.source)"
                    :single-output="Boolean((editing ? draft : configuration)?.metric?.configId)"
