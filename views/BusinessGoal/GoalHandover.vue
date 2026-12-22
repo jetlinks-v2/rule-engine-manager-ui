@@ -9,7 +9,7 @@
                 :loading="busy" :disabled="saving" :options="choices" style="width: 100%" @change="select" />
       <a-button v-if="next" type="link" :disabled="busy || saving" @click="more">{{ t('continueFocus') }}</a-button>
       <a-alert v-if="error" type="warning" :message="t('refreshResults')">
-        <template #action><a-button type="link" @click="id ? select(id) : more()">{{ t('retry') }}</a-button></template>
+        <template #action><a-button type="link" @click="more">{{ t('retry') }}</a-button></template>
       </a-alert>
       <template v-if="plan">
         <div>{{ plan.name }} · {{ t('scheduled', { when: new Date(plan.at).toLocaleString() }) }}</div>
@@ -42,12 +42,15 @@ const plan = shallowRef<Acceptance>()
 const reason = ref('')
 let active: AbortController | undefined
 
-function close() {
-  if (saving.value) return
-  active?.abort()
+function clearSelection() {
   choices.value = []
   next.value = id.value = plan.value = undefined
   reason.value = ''
+}
+function close() {
+  if (saving.value) return
+  active?.abort()
+  clearSelection()
   open.value = error.value = busy.value = false
 }
 onScopeDispose(() => { active?.abort() })
@@ -60,9 +63,11 @@ async function run(action: (signal: AbortSignal) => Promise<void>) {
   try { await action(signal) }
   catch (failure) {
     if (signal.aborted) return
-    plan.value = undefined
     if (accessChanged(failure)) { close(); emit('denied') }
-    else error.value = true
+    else {
+      clearSelection()
+      error.value = true
+    }
   } finally { if (!signal.aborted) busy.value = false }
 }
 function show() {
