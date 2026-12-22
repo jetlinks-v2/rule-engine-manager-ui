@@ -109,7 +109,7 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
     const { periodStart, periodEnd } = value.progress
     if (locate && periodStart != null && periodEnd != null &&
         (value.definition.confirmation === 'automatic' || editable.value && goal.value.enabled &&
-         (value.definition.metric || value.coverage || value.revision !== goal.value.revision || goal.value.definition?.requirementRef))) {
+         (value.definition.metric || value.coverage || value.revision !== (goal.value.lifecycle?.activeRevision ?? goal.value.revision) || goal.value.definition?.requirementRef))) {
       const page = await goalsApi.periods(goal.value.id, periodStart, periodEnd, undefined, signal)
       if (signal.aborted || selected.value?.id !== value.id) return
       selectedPart.value = page.items.flatMap(row => row.parts).find(part => part.reviewId === value.id || part.confirmation === value.id)
@@ -163,7 +163,7 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
     return row && items.value.find(other => other.revision === row.revision &&
       other.progress.periodStart === row.progress.periodStart)?.id === row.id
   })
-  const writable = computed(() => !!(editable.value && goal.value.enabled && (selectedPart.value ? selectedPart.value.writable && selectedPart.value.reviewId === selected.value?.id : !selected.value?.coverage && latest.value && selected.value?.revision === goal.value.revision)))
+  const writable = computed(() => !!(editable.value && goal.value.enabled && (selectedPart.value ? selectedPart.value.writable && selectedPart.value.reviewId === selected.value?.id : !selected.value?.coverage && latest.value && selected.value?.revision === (goal.value.lifecycle?.activeRevision ?? goal.value.revision))))
   function request(action: ReviewRequest['action'], current = false) {
     if (!editable.value || !current && !writable.value) return
     if (action === 'confirm' && selected.value?.id === goal.value.attention?.recheck) return
@@ -289,6 +289,11 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
     })
   }
 
+  function openDeviations() {
+    open.value = true
+    return occurrences()
+  }
+
   function occurrences(history = false, cursor?: string) {
     const query = history ? { reviewId: selected.value?.id, cursor }
       : { resultVersion: goal.value.progress?.resultVersion, cursor }
@@ -405,6 +410,6 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
     })
   }
 
-  return { canPreview, openOriginal, openReport, calendar, range, byPeriod, selectedPart, openPart, fill, impact, previewChange, open, show, close, periods, pendingPeriods, openPeriod, events, eventQuery, eventNames, eventLinks, occurrences, targeted, recheck, openEvent, busy, saving, error, selected, previous, select, items, next, writable, request,
+  return { canPreview, openDeviations, openOriginal, openReport, calendar, range, byPeriod, selectedPart, openPart, fill, impact, previewChange, open, show, close, periods, pendingPeriods, openPeriod, events, eventQuery, eventNames, eventLinks, occurrences, targeted, recheck, openEvent, busy, saving, error, selected, previous, select, items, next, writable, request,
     correcting, reason, save, compare, changes, compareChanges, download, subjects, pages, names, namesError, showSubjects, canOpen, openItem }
 }

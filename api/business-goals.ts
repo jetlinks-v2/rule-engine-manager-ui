@@ -3,7 +3,7 @@ import { relationObjectsApi } from '@jetlinks-web-core/api/relation-objects'
 import type { RelationInfo } from '@jetlinks-web-core/types/relation'
 import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
 import type { Focus, Occurrence, Attribution, Definition, Output, Rate, Progress, Goal, FactRequest, Summary, SubjectPage, EvidencePage, PageRequest, ObjectId } from '../views/BusinessGoal/model'
-import type { Changes, FulfilmentQuery, FulfilmentPage, PeriodPage, Impact, Review, ReviewPage, ReviewRequest, ReviewSubjects } from '../views/BusinessGoal/reviews'
+import type { Closure, Changes, FulfilmentQuery, FulfilmentPage, PeriodPage, Impact, Review, ReviewPage, ReviewRequest, ReviewSubjects } from '../views/BusinessGoal/reviews'
 import { typeOptions, type ScopeFacts } from '../views/BusinessGoal/catalog'
 
 const base = '/rule-engine/business-goals'
@@ -18,17 +18,31 @@ async function read<T>(operation: Promise<unknown>): Promise<T> {
 
 export type Acceptance = { revision: number; at: number; name: string; basisVersion: string }
 
+export type ReservationAction = 'cancel' | 'replace'
+export type Reservation = {
+  revision: number; activeRevision: number; scheduledRevision?: number; plannedAt?: number; holdFrom?: number
+  handover: boolean; due: boolean; blocked: boolean; allowedActions: ReservationAction[]
+  at?: number; basisVersion?: string; abandoned?: Definition; current?: Definition
+  lapsed?: boolean; acceptedAt?: number; ownReason?: string
+}
+
 export const goalsApi = {
-  candidates: (cursor: string | undefined, signal: AbortSignal) =>
-    read<{ items: { id: string; name: string }[]; next?: string }>(request.get(
-      `${base}/handover/_candidates`, { cursor }, { ...options, signal })),
+  reservation: (id: string, expectedRevision: number, action: ReservationAction | undefined, signal: AbortSignal) =>
+    read<Reservation>(request.post(`${base}/${encodeURIComponent(id)}/reservation/_preview`,
+      { expectedRevision, action }, { ...options, signal })),
+  resolve: (id: string, plan: Reservation, action: ReservationAction, reason: string) =>
+    read<Reservation>(request.post(`${base}/${encodeURIComponent(id)}/reservation/_resolve`,
+      { expectedRevision: plan.revision, action, at: plan.at ?? undefined, basisVersion: plan.basisVersion, reason }, options)),
+  candidates: (cursor: string | undefined, signal: AbortSignal, pending = false) =>
+    read<{ items: { id: string; name: string; revision?: number }[]; next?: string }>(request.get(
+      `${base}/handover/_candidates`, { cursor, pending: pending || undefined }, { ...options, signal })),
   previewHandover: (id: string, signal: AbortSignal) => read<Acceptance>(request.post(
     `${base}/${encodeURIComponent(id)}/handover/_preview`, {}, { ...options, signal })),
   handover: (id: string, plan: Acceptance, reason: string) => read<Omit<Acceptance, 'basisVersion'>>(request.post(
     `${base}/${encodeURIComponent(id)}/_handover`,
     { expectedRevision: plan.revision, at: plan.at, basisVersion: plan.basisVersion, reason }, options)),
   list: (cursor?: string, initial = false, signal?: AbortSignal, filters?: { mine: boolean; gap: boolean; attention?: Focus; dueBefore?: number }) =>
-    read<{ items: Summary[]; next?: string; initial?: Goal }>(request.get(
+    read<{ items: Summary[]; next?: string; initial?: Goal; capabilities?: string[] }>(request.get(
       base, { ...filters, ...(initial && !cursor ? { view: 'progress' } : { cursor }) }, { ...options, signal }
     )),
   get: (id: string, signal?: AbortSignal, dueBefore?: number) => read<Goal>(request.get(
@@ -76,8 +90,10 @@ export const goalsApi = {
   },
   publish: (id: string, revision: number, definition: Definition, basisVersion?: string) => read<Goal>(request.post(
     `${base}/${encodeURIComponent(id)}/_publish?view=progress&expectedRevision=${revision}${basisVersion ? '&basisVersion=' + encodeURIComponent(basisVersion) : ''}`, definition, options)),
-  disable: (goal: Goal) => read<Goal>(request.post(
-    `${base}/${encodeURIComponent(goal.id)}/_disable?expectedRevision=${goal.revision}`, {}, options)),
+  closure: (id: string, purpose: 'summary' | 'disable', cursor: string | undefined, signal: AbortSignal) =>
+    read<Closure>(request.post(`${base}/${encodeURIComponent(id)}/closure/_query`, { purpose, cursor }, { ...options, signal })),
+  disable: (goal: Pick<Goal, 'id' | 'revision'>, impactVersion?: string) => read<Goal>(request.post(
+    `${base}/${encodeURIComponent(goal.id)}/_disable?expectedRevision=${goal.revision}${impactVersion ? `&impactVersion=${encodeURIComponent(impactVersion)}` : ''}`, {}, options)),
   types: async () => typeOptions(await objects.types()),
   relations: (type: string) => read<RelationInfo[]>(request.get(
     `/relation/${encodeURIComponent(type)}/relations/_all`, undefined, options)),

@@ -1,4 +1,4 @@
-import { limitText, type Attribution, type Reading, type Boundary, type Definition, type Goal, type ObjectId, type Progress, type State, type Rate } from './model'
+import { limitText, type Attribution, type Reading, type Boundary, type Definition, type Goal, type Lifecycle, type ObjectId, type Progress, type State, type Rate } from './model'
 
 export type ChangeFact = {
   reason: string; assessed?: ObjectId; witness?: ObjectId; deadline?: number
@@ -54,6 +54,24 @@ export type PeriodPage = {
   items: { start: number; end: number; zone?: string; state: string; settled?: boolean; parts: PeriodPart[] }[]
   next?: string; complete: boolean; expected?: number; evaluated?: number
 }
+export type Closure = {
+  stage?: Lifecycle['stage']
+  revision: number; activeRevision: number; asOf: number; through: number
+  state?: 'open' | 'settled' | 'unknown'; applicable?: boolean; complete: boolean
+  periods?: { expected: number; evaluated: number; settled: number; unsettled: number }
+  openDeviations?: boolean; tails?: number; restrictions: string[]; items: PeriodPage['items']; next?: string
+  impact?: { referenced: boolean; cancelReservation: boolean; impactVersion?: string }
+}
+export function closureLabel(value: Closure) {
+  if (value.state === 'open') return 'unsettled'
+  if (!value.complete || value.next || value.restrictions.length) return 'closureUnknown'
+  if (value.applicable === false && value.state == null) return 'closureNone'
+  return value.state === 'settled' && value.applicable === true ? 'settled' : 'closureUnknown'
+}
+export function disableProof(value: Closure | undefined, revision: number) {
+  return value?.revision === revision && value.impact?.referenced === false ? value.impact.impactVersion : undefined
+}
+
 export type Impact = {
   rangeChanged?: boolean; changes?: Difference[]; hasMoreChanges?: boolean
   populationChanges?: { assessed?: ObjectId; kind: 'joined' | 'left' | 'revised' | 'unknown' }[]
@@ -79,7 +97,7 @@ export function reviewRequest(goal: Goal, action: ReviewRequest['action'], selec
     return action === 'check' && resultVersion ? { action, expectedRevision, resultVersion } : undefined
   }
   if (part && (!part.writable || part.reviewId !== selected.id || part.revision !== selected.revision)) return
-  if ((selected.coverage || selected.revision !== goal.revision) && !part?.periodKey) return
+  if ((selected.coverage || selected.revision !== (goal.lifecycle?.activeRevision ?? goal.revision)) && !part?.periodKey) return
   const location = part?.periodKey ? { periodKey: part.periodKey } : {}
   const { id: previousId, progress, confirmed } = selected
   const { periodStart, periodEnd, distribution } = progress
@@ -100,7 +118,7 @@ export function reviewRequest(goal: Goal, action: ReviewRequest['action'], selec
       ((selected.basis || selected.definition).requirement?.assessedBy && !groups) || groups?.unresolved || groups?.populationProof?.complete === false ||
       groups?.groups.some(group => group.verdict === 'undecided') || progress.problem || !progress.complete || progress.verdict === 'undecided' ||
       (!progress.verdict && (!distribution || distribution.pending || distribution.unknown))) return
-  if (part && !(part.canConfirm ?? part.reasons.includes('confirm'))) return
+  if (part && !(part.canConfirm ?? (!goal.lifecycle && part.reasons.includes('confirm')))) return
   return { action, expectedRevision, previousId, ...location }
 }
 

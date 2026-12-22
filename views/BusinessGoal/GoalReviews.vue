@@ -1,8 +1,8 @@
 <template>
-  <a-button v-if="!original && !report && missingPeriod" :disabled="busy" @click="openMissing">
+  <a-button v-if="!deviations && !original && !report && missingPeriod" :disabled="busy" @click="openMissing">
     {{ t('focus_missing') }} · {{ periodDate(missingPeriod.start, missingPeriod.zone) }}
   </a-button>
-  <a-button v-if="!original && !report" :disabled="busy" @click="view.show()">
+  <a-button v-if="!deviations && !original && !report" :disabled="busy" @click="view.show()">
     <template #icon><AIcon type="HistoryOutlined" /></template>{{ t('reviews') }}
   </a-button>
   <a-drawer :title="t('reviews')" :open="view.open" width="min(100%, 720px)" :closable="!view.saving"
@@ -25,7 +25,7 @@
         <a-button v-if="goal.progress?.resultVersion && !goal.definition.metric && (goal.definition.requirementRef
           || !goal.definition.requirement?.timing || goal.definition.requirement.timing.type === 'perOccurrence')"
                   @click="view.occurrences()">{{ t('currentEvents') }}</a-button>
-        <a-button v-if="view.selected?.progress.periodStart != null && (view.selected.revision === goal.revision || view.selectedPart?.writable)"
+        <a-button v-if="view.selected?.progress.periodStart != null && (view.selected.revision === (goal.lifecycle?.activeRevision ?? goal.revision) || view.selectedPart?.writable)"
                   @click="view.occurrences(true)">{{ t('periodEvents') }}</a-button>
       </a-space>
       <section v-if="view.calendar">
@@ -218,11 +218,11 @@ import { reviewRows, reviewTime, reviewText, reviewReason, type Review, type Ori
 import { useGoalReviews } from './useGoalReviews'
 import GoalAttribution from './GoalAttribution.vue'
 
-const props = defineProps<{ goal: Goal; editable: boolean; busy: boolean; report?: string; original?: OriginalPeriod; missing?: Attention['missingPeriod'] }>()
+const props = defineProps<{ goal: Goal; editable: boolean; busy: boolean; report?: string; deviations?: boolean; original?: OriginalPeriod; missing?: Attention['missingPeriod'] }>()
 const emit = defineEmits<{ denied: []; refresh: [] }>()
 const { t, locale } = useI18n({ useScope: 'local', messages })
 const view = reactive(useGoalReviews(toRef(props, 'goal'), toRef(props, 'editable'), () => emit('denied'), () => emit('refresh')))
-onMounted(() => props.original ? view.openOriginal(props.original) : props.report && view.openReport(props.report))
+onMounted(() => props.deviations ? view.openDeviations() : props.original ? view.openOriginal(props.original) : props.report && view.openReport(props.report))
 const dates = shallowRef<[Dayjs, Dayjs]>([dayjs().subtract(11, 'month').startOf('month'), dayjs().endOf('day')])
 // 列表可能从更早的受限页续查。定位只用于按原窗口重新取权，不携带处理凭据。
 const missingPeriod = computed(() => props.goal.attention?.missingPeriod || props.missing)
