@@ -14,7 +14,8 @@
                          :disabled="busy" @change="deadline" />
         </a-space>
         <a-space>
-          <GoalHandover v-if="editable && !editing" :disabled="busy" @refresh="load()" @denied="stale(true)" />
+          <GoalHandover v-if="editable && !editing" :disabled="busy"
+                        :recovery="capabilities.includes('reservationRecovery')" :closure="capabilities.includes('closurePreview')" :selected="selected" @refresh="load()" @denied="stale(true)" />
           <a-button v-if="!editing" :loading="busy" @click="load(selected?.id)">
             <template #icon><AIcon type="ReloadOutlined" /></template>{{ t('refresh') }}
           </a-button>
@@ -85,6 +86,8 @@
               <a-space wrap>
                 <GoalReviews :goal="selected" :missing="items.find(item => item.id === selected?.id)?.attention?.missingPeriod"
                              :editable="editable" :busy="busy" @denied="stale(true)" @refresh="load(selected?.id)" />
+                <GoalClosure v-if="capabilities.includes('closurePreview')" :id="selected.id" :revision="selected.revision"
+                             :goal="selected" :editable="editable" :disabled="busy" @refresh="load(selected?.id)" @denied="stale(true)" />
                 <template v-if="editable && configuration">
                   <a-button v-if="selected.enabled && configuration?.metric?.source" :disabled="busy" @click="reuse">
                     {{ t('sameScope') }}
@@ -93,7 +96,7 @@
                     {{ t('reuse') }}
                   </a-button>
                   <a-button :disabled="busy || selected.handoverPending" @click="edit(false)">{{ t(selected.enabled ? 'edit' : 'enable') }}</a-button>
-                  <a-popconfirm v-if="selected.enabled" :title="t('stopHint')" :ok-text="t('confirm')" :cancel-text="t('cancel')" @confirm="change(true)">
+                  <a-popconfirm v-if="selected.enabled && !capabilities.includes('closurePreview')" :title="t('stopHint')" :ok-text="t('confirm')" :cancel-text="t('cancel')" @confirm="change(true)">
                     <a-button :loading="saving" :disabled="busy">{{ t('disable') }}</a-button>
                   </a-popconfirm>
                 </template>
@@ -137,6 +140,7 @@
 import { colors, outcome, focusReasons } from './model'
 import GoalEditor from './GoalEditor.vue'
 import GoalHandover from './GoalHandover.vue'
+import GoalClosure from './GoalClosure.vue'
 import Results from './Results.vue'
 import GoalFulfilment from './GoalFulfilment.vue'
 import GoalReviews from './GoalReviews.vue'
@@ -149,7 +153,7 @@ function deadline(value?: string | number) {
   void load()
 }
 const local = (n: number) => new Date(n).toLocaleString()
-const { t, filters, focus, toggle, stale, editingSchedule, transfer, impact, editor, operation, editable, busy, saving, error, drilldown, editing, trial, draft, selected, configuration, current,
+const { t, capabilities, filters, focus, toggle, stale, editingSchedule, transfer, impact, editor, operation, editable, busy, saving, error, drilldown, editing, trial, draft, selected, configuration, current,
   items, next, definition, canSave, load, select, edit, reuse, cancel, preview, change, retry } = useBusinessGoals()
 </script>
 
