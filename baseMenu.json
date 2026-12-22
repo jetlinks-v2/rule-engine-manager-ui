@@ -666,6 +666,30 @@
         "assetType": "ruleInstance"
       },
       {
+        "code": "rule-engine/BusinessGoal",
+        "id": "business-goal",
+        "name": "业务目标",
+        "i18nMessages": {
+          "name": { "zh_CN": "业务目标", "en_US": "Business goals", "en": "Business goals", "ja_JP": "業務目標", "ja": "業務目標" }
+        },
+        "url": "/rule-engine/business-goals",
+        "icon": "AimOutlined",
+        "sortIndex": 29,
+        "showPage": ["business-goal"],
+        "buttons": [
+          {
+            "id": "view",
+            "name": "查看",
+            "permissions": [{ "permission": "business-goal", "actions": ["query"] }]
+          },
+          {
+            "id": "save",
+            "name": "配置",
+            "permissions": [{ "permission": "business-goal", "actions": ["query", "save"] }]
+          }
+        ]
+      },
+      {
         "code": "rule-engine/Metric",
         "id": "device-metric",
         "name": "指标管理",
