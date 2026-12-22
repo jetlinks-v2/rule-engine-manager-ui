@@ -1216,3 +1216,34 @@ test('a complete selection is explicit and returning from an action refreshes th
   assert.equal(panel.page.value, undefined)
   scope.stop()
 })
+
+test('cancelling a reservation preserves the report revision and advances the optimistic edit fence', () => {
+  const goal = { ...reviewGoal, revision: 7, lifecycle: { activeRevision: 5 } }
+  const current = reviews.reviewRequest(goal, 'confirm', due)
+  assert.deepEqual(current, { action: 'confirm', expectedRevision: 7, previousId: 'due' })
+  const old = { ...due, revision: 3 }
+  assert.equal(reviews.reviewRequest(goal, 'confirm', old), undefined)
+  const part = { revision: 3, periodKey: 'original', writable: true, reviewId: 'due', reasons: ['confirm'], canConfirm: true }
+  assert.equal(reviews.reviewRequest(goal, 'confirm', old, undefined, { ...part, canConfirm: undefined }), undefined)
+  assert.deepEqual(reviews.reviewRequest(goal, 'confirm', old, undefined, part),
+    { action: 'confirm', expectedRevision: 7, previousId: 'due', periodKey: 'original' })
+  assert.deepEqual(reviews.reviewRequest(goal, 'check', old, undefined, part),
+    { action: 'check', expectedRevision: 7, previousId: 'due', periodKey: 'original', periodAt: due.progress.periodStart })
+})
+
+test('only a complete applicable closure has a settled label and partial findings remain visible', () => {
+  const complete = { state: 'settled', applicable: true, complete: true, restrictions: [] }
+  assert.equal(reviews.closureLabel(complete), 'settled')
+  for (const patch of [{ next: 'cursor' }, { complete: false }, { restrictions: ['pending'] }, { applicable: undefined }])
+    assert.equal(reviews.closureLabel({ ...complete, ...patch }), 'closureUnknown')
+  assert.equal(reviews.closureLabel({ ...complete, state: 'open', complete: false }), 'unsettled')
+  assert.equal(reviews.closureLabel({ ...complete, state: null, applicable: false }), 'closureNone')
+})
+
+test('disable requires current revision and explicit absence of live references even for restricted evidence', () => {
+  const value = { revision: 12, complete: false, impact: { referenced: false, impactVersion: 'proof' } }
+  assert.equal(reviews.disableProof(value, 12), 'proof')
+  assert.equal(reviews.disableProof(value, 11), undefined)
+  for (const impact of [undefined, { impactVersion: 'proof' }, { referenced: true, impactVersion: 'proof' }])
+    assert.equal(reviews.disableProof({ ...value, impact }, 12), undefined)
+})

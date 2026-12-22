@@ -15,6 +15,7 @@ import { useGoalEditor } from './useGoalEditor'
 export function useBusinessGoals() {
   const { t } = useI18n({ useScope: 'local', messages })
   const auth = useAuthStore()
+  const capabilities = shallowRef<string[]>([])
   const editable = computed(() => auth.hasPermission('rule-engine/BusinessGoal:save'))
   const filters = reactive<{ mine: boolean; gap: boolean; attention?: import('./model').Focus; dueBefore?: number }>({ mine: false, gap: false })
   function focus(value?: import('./model').Focus) {
@@ -151,6 +152,7 @@ export function useBusinessGoals() {
     await run(async valid => {
       const page = await goalsApi.list(append ? next.value : undefined, !append && !id, detail?.signal, filters)
       if (!valid()) return
+      capabilities.value = page.capabilities ?? []
       items.value = append ? [...items.value, ...page.items] : page.items
       next.value = page.next
       if (append) return
@@ -241,6 +243,7 @@ export function useBusinessGoals() {
         : t(disable ? 'stopped' : 'saved'))
       const page = await goalsApi.list(undefined, false, undefined, filters)
       if (valid()) {
+        capabilities.value = page.capabilities ?? []
         items.value = page.items
         next.value = page.next
       }
@@ -261,6 +264,7 @@ export function useBusinessGoals() {
       await run(async valid => {
         const page = await goalsApi.list(undefined, false, undefined, filters)
         if (valid()) {
+          capabilities.value = page.capabilities ?? []
           items.value = page.items
           next.value = page.next
         }
@@ -273,6 +277,6 @@ export function useBusinessGoals() {
   watch(() => [route?.query.goalId, route?.query.scopeType, route?.query.scopeId], () => {
     if (route?.query.goalId || route?.query.scopeType) void enter()
   })
-  return { t, filters, focus, toggle, stale, editingSchedule, transfer, impact, drilldown, editor, operation, editable, busy, saving, error, editing, trial, draft, selected, configuration, current,
+  return { t, capabilities, filters, focus, toggle, stale, editingSchedule, transfer, impact, drilldown, editor, operation, editable, busy, saving, error, editing, trial, draft, selected, configuration, current,
     items, next, definition, canSave, load, select, edit, reuse, cancel, preview, change, retry: () => retry() }
 }
