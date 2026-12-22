@@ -1290,3 +1290,104 @@ test('disable requires current revision and explicit absence of live references 
   for (const impact of [undefined, { impactVersion: 'proof' }, { referenced: true, impactVersion: 'proof' }])
     assert.equal(reviews.disableProof({ ...value, impact }, 12), undefined)
 })
+
+test('comparison drops filtered cursors and totals, retains the assessed identity and links only the effective pair', () => {
+  const unit = { type: 'team', id: 'a' }
+  const request = reviews.comparisonRequest({ role: 'assessed', object: unit, from: 10, until: 30,
+    fullSelection: true, includeSummary: true, attention: 'handling', cursor: 'partial' }, 'g')
+  assert.deepEqual(request, { goalIds: ['g'], from: 10, until: 30, assessed: unit, verifyUnit: true, compare: true })
+  const pair = { state: 'comparable', beforeStart: 10, afterStart: 20, delta: 5 }
+  const page = { complete: true, comparison: { pairs: [pair], limited: false },
+    items: [10, 20].map(start => ({ goalId: 'g', start, end: start + 10, parts: [
+      { effectiveReviewId: 'r' + start, latest: { reviewId: 'draft' } }] })) }
+  assert.deepEqual(reviews.comparedRows(page).get(20), { pair, previous: 'r10', current: 'r20' })
+  pair.state = 'partial'
+  assert.equal(reviews.comparedRows(page).get(20).previous, undefined)
+  page.comparison.limited = true
+  assert.equal(reviews.comparedRows(page).size, 0)
+  assert.equal(reviews.comparedRows({ items: page.items }).size, 0)
+})
+
+test('comparison is opt-in, ignores slow responses and discards the original page on loss of access', async () => {
+  const scope = portfolio.effectScope()
+  const events = []
+  const panel = scope.run(() => portfolio.useGoalFulfilment({ items: [{ id: 'g' }], selected: 'g',
+    capabilities: ['periodComparison'], editable: true }, event => events.push(event)))
+  let deliver, calls = 0
+  const page = { complete: true, items: [{ goalId: 'g', parts: [] }] }
+  portfolio.api.fulfilment = async query => {
+    calls++
+    if (!query.compare) return page
+    return new Promise(resolve => { deliver = resolve })
+  }
+  panel.show()
+  await panel.load()
+  assert.equal(calls, 1)
+  const first = panel.compare('g')
+  panel.attention.value = 'missing'
+  deliver({ ...page, comparison: { pairs: [] } })
+  await first
+  assert.equal(panel.comparison.value, undefined)
+  portfolio.api.fulfilment = async () => page
+  await panel.load()
+  await panel.compare('g')
+  assert.equal(panel.comparison.value, undefined)
+  assert.equal(panel.page.value, page)
+  portfolio.api.fulfilment = async () => { throw { status: 403 } }
+  await panel.compare('g')
+  assert.deepEqual(events, ['denied'])
+  assert.equal(panel.page.value, undefined)
+  scope.stop()
+})
+
+test('object trace is read-only and scoped to the selected report, without continuation or action tokens', async () => {
+  const { api, useGoalReviews, shallowRef, effectScope } = reviews
+  const scope = effectScope()
+  const view = scope.run(() => useGoalReviews(shallowRef(reviewGoal), shallowRef(false), () => {}, () => {}))
+  const subject = { type: 'meter', id: 'm' }, assessed = { type: 'team', id: 't' }
+  const item = { id: 'action-token', episode: 'open', event: { subject } }
+  api.report = async () => ({ ...due, id: 'b' })
+  api.occurrences = async () => ({ items: [item] })
+  api.names = async () => new Map()
+  await view.openReport('b')
+  await view.occurrences(true, 'page')
+  let sent
+  api.trace = async (_id, query) => { sent = encode(query); return { items: [], trace: { state: 'unknown', reasons: [] } } }
+  await view.showTrace(item, assessed, 'a')
+  assert.deepEqual(sent, { subject, assessed, reviewId: 'b', previousReviewId: 'a' })
+  assert.equal(view.trace.value.page.trace.state, 'unknown')
+  api.trace = async () => ({ items: [item] })
+  await view.showTrace(item, assessed)
+  assert.equal(view.trace.value, undefined)
+  view.close()
+  assert.equal(view.events.value, undefined)
+  scope.stop()
+})
+
+test('a stale trace refreshes its parent on close while revocation clears the selection immediately', async () => {
+  const { api, useGoalReviews, shallowRef, effectScope } = reviews
+  const scope = effectScope()
+  const events = []
+  const view = scope.run(() => useGoalReviews(shallowRef(reviewGoal), shallowRef(false),
+    () => events.push('denied'), () => events.push('refresh')))
+  const entry = { id: 'old', episode: 'one', event: { subject: { type: 'meter', id: 'm' } } }
+  api.report = async () => ({ ...due, id: 'b' })
+  api.occurrences = async () => ({ items: [entry] })
+  api.names = async () => new Map()
+  for (const failure of [{ status: 400, code: 'error.business_goal_conflict' }, { response: { status: 403 } }]) {
+    await view.openReport('b')
+    await view.occurrences(true)
+    api.trace = async () => { throw failure }
+    await view.showTrace(entry)
+    assert.equal(view.trace.value, undefined)
+    assert.equal(view.events.value, undefined)
+    assert.equal(view.selected.value, undefined)
+    if (failure.status === 400) {
+      assert.equal(view.error.value, 'refreshResults')
+      assert.deepEqual(events, [])
+    } else assert.deepEqual(events, ['refresh', 'denied'])
+    view.close()
+  }
+  assert.deepEqual(events, ['refresh', 'denied'])
+  scope.stop()
+})

@@ -29,7 +29,39 @@
 
 联调使用真实进展组件及模拟业务响应，覆盖首屏无明细请求、临期翻页、19/20 与 18/20 两种条件结果、迟办仍超期和翻页失权清空。[后端 #330](https://github.com/jetlinks-v2/rule-engine-manager/pull/330) 已在独立节点验证重连补查、真实规则执行与隔离命令幂等。页面不依赖订阅开关，不根据回执直接改判。没有可靠回执的外部动作仍由人工核实。
 
-后续 G15 先在[履约核对](../views/BusinessGoal/GoalFulfilment.vue)并列展示可比期间。降为不可比时显示范围、版本或证据原因。复用原对象及目标要求减少重复录入，不增设独立配置中心。
+## G15.4 运行端履约复盘
+
+**实现边界。** 沿用 [2.21 运行端 #197](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/197) 和 [后端 #330](https://github.com/jetlinks-v2/rule-engine-manager/pull/330)。业务判据和 A–E 组用例统一维护在后端 `docs/business-goal-verification.md` 的「G15 履约复盘」。在现有履约核对抽屉和原报告中完成，不另建菜单、看板、趋势图或配置入口。
+
+### 从核对到回验
+
+1. **选择一个目标。** 在 [GoalFulfilment.vue](../views/BusinessGoal/GoalFulfilment.vue) 的原行进入「比较期间」，明确显示目标、时间范围、时区及考核单位。原选区、游标、筛选和汇总保留。多目标逐个查看。负责人、对象、关注原因筛过的行不能直接连线。明确告知将核对该目标的完整应评日历，再发起独立只读请求。单位筛选保留已验证的单位，不静默改为整体。
+2. **读变化。** 优先展示原期与后期的有效判定、实际值/标准、差距、未结和可比原因。按期排列，差异紧邻后一期展示，窄屏自动换行。分布保留各类数量，比例保留分子分母。逐对象考核同时展示单对象标准和约定的整体达标占比，差距沿用服务端返回值。有名单证据时区分进入和退出。连续期数注明“所选范围内”。仅可比且服务端返回差值时显示增减，比例标百分点。旧确认、待更正和已生效分开。缺评留空位和原有办理入口，不用最近有结果的一期顶替。
+3. **查具体偏差。** 只在用户选择一个有权查看的对象后加载轨迹。区分持续未办、已恢复、恢复后复发和依据不足。显示各次起算、截止、履行时点和原报告来源。新轮次单列。固定时格回原报告看缺格，未提供偏差轨迹时不展示“零复发”。
+4. **核实办理结果。** 沿 [GoalReviews.vue](../views/BusinessGoal/GoalReviews.vue) 和 [Results.vue](../views/BusinessGoal/Results.vue) 返回原事项。将“是否办理、是否按时、原期是否结清、后续表现”分开。办理后已超期仍显示违反，补证待确认保留原结论。若原记录有退回或返工，可并列查看。未取到事实时不计次、不归因。没有后续完整期显示待观察。
+5. **返回。** 从原业务返回先按 [useGoalResults](../views/BusinessGoal/useGoalResults.ts) 重取授权和 `obligation.key`，跨期或换版回原期核对。报告补评、保留、更正、确认后刷新原选区与当前比较。旧轨迹作废，按新有效报告重新定位。查看、返回和重试均不得隐式提交或重发动作。
+
+### 运行端开发任务
+
+| 任务 | 实现落点与接口依赖 | 可验收结果 |
+|---|---|---|
+| U15-1 · T15-1 | [business-goals.ts](../api/business-goals.ts)、[model.ts](../views/BusinessGoal/model.ts)、[useBusinessGoals](../views/BusinessGoal/useBusinessGoals.ts) 透传 `capabilities` 给核对页。按 `periodComparison` 启用 `POST /periods/_query` 的 `compare=true`。只传一个 `goalIds`、`from/until`，选定考核单位时附 `assessed + verifyUnit=true` | 普通查询负载不变，比较不携带原分页、关注或汇总请求。读取 `items` 和 `comparison.asOf/pairs/limited`，无响应扩展时保持原核对 |
+| U15-2 · T15-1/2 | [useGoalFulfilment](../views/BusinessGoal/useGoalFulfilment.ts) 将比较与原列表状态分开，沿用请求取消和过期响应防护。按 `beforeStart/afterStart` 关联同一响应原行。`messages.ts` 覆盖 `comparable/partial/incompatible/unknown` 及原因 | 展示服务端 `delta/gapDelta/missedRun`。不拼页、不平均百分比、不按当前标准重算。仅一期、范围不全或超预算时提供明确说明。`limited=true` 不展示比较结论 |
+| U15-3 · T15-2/3 | 按 `deviationTrace` 启用 `POST /{id}/attention/_query?view=trace`，提交 `size`、`subject{type,id}` 和 `reviewId` 或 `resultVersion` 之一。按单位进入保留 `assessed`，仅历史跨期带相邻 `previousReviewId`。不带原页游标或状态筛选。沿用 [useGoalReviews](../views/BusinessGoal/useGoalReviews.ts) 的原报告、差异、偏差与复核动作 | 展示 `trace.state/reasons`，`unknown` 只列可见事实。`trace` 缺失不把普通事件页当轨迹。`previousReviewId` 不替换同期 `previousId/compareTo`。按原操作重新取凭据，不复用历史游标执行 |
+| U15-4 · T15-4 | [index.vue](../views/BusinessGoal/index.vue) 复用现有 `denied/stale` 处理。切目标、单位、区间、报告或关闭时取消请求，并清空对应比较、轨迹、名称及操作凭据 | 旧服务无能力声明时隐藏新入口。换节点未返回扩展字段时清除旧结论，保留合法原页。冲突重新读取，撤权清除受影响的列表、汇总、报告和跳转链接 |
+
+### E1 运行端验收矩阵
+
+| 用例 | 操作与预期 |
+|---|---|
+| E1a · A/B | 95% 门槛下 90/100 → 95/100 → 19/20。只在首对显示 +5 个百分点，末对提示分母变化。插入缺评、变更门槛或筛选未结均不跨断点计算连续期数。单个目标多路径不重复。 |
+| E1b · B/C | 电表缺格回到原窗。设备负责人补齐后再次缺失，只有完整证据才显示复发。整改已提交、待复核、迟办、补证和下一轮分别核实。原业务不可导航时仍可查原报告，不发送替代命令。 |
+| E1c · C/D | A、B、C 三期打开比较，B 更正并切换单位。A→B 与 B→C 不显示旧结论。换单位不沿用原轨迹，不能核实两期归属时不显示单位内复发。迟到响应、跨节点旧游标、撤一路保留读、撤末路清空、历史报告部分无权均覆盖。 |
+| E1d · D | 100 个引用、32/33 期、空页有下一页、混合版本及旧响应。首屏无比较和轨迹请求，点击比较才查一个目标，选中对象才查轨迹。超预算缩小范围，不自动拉完历史。窄屏、键盘和不依赖颜色的状态说明可用。 |
+
+[businessGoals.test.mjs](../tests/businessGoals.test.mjs) 覆盖旧响应、有效报告关联、取消请求、失权清理及只读轨迹。平台将结果版本过期映射为 HTTP 400 和 `error.business_goal_conflict`。事件读取失败后清除旧轨迹及办理凭据，关闭时刷新原选区和比较。401、403、404 沿用原失权处理，立即清空受影响视图。重读不重发办理命令。
+
+业务目标类型检查和宿主构建已通过。浏览器使用真实组件与模拟响应，双节点及更正另经服务端联验。真实业务跳转仍需在部署环境核对。先上线后端读能力，运行端按能力声明开放入口。
 
 ## 接口与验证
 

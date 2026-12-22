@@ -42,6 +42,17 @@
       <a-alert v-if="error || types.failed.value || objects.searchFailed.value || units.searchFailed.value" type="warning" show-icon
                :message="t(error || 'catalogError')" />
       <template v-if="page">
+        <a-space v-if="comparison?.comparison" direction="vertical" class="wide">
+          <a-space wrap>
+            <a-button type="link" :disabled="busy" @click="comparison = undefined">{{ t('returnRange') }}</a-button>
+            <strong>{{ t('comparisonRange') }}</strong>
+            <span v-if="assessed">{{ t('unitPicker') }} · {{ assessed.id }}</span>
+            <small>{{ t('proofCutoff', { date: new Date(comparison.comparison.asOf).toLocaleString(locale) }) }}</small>
+          </a-space>
+          <a-alert v-if="comparison.comparison.limited || !pairs.size" type="info" show-icon
+                   :message="t(comparison.comparison.limited ? 'comparisonLimit' : 'comparisonShort')" />
+        </a-space>
+        <template v-else>
         <a-alert v-if="!page.complete" type="warning" show-icon :message="t('unknownPeriods')" />
         <div v-if="page.selection === 'currentScope'">{{ t('currentScope') }}</div>
         <div v-if="page.selection === 'recordedGroups'">{{ t('recordedRange') }}</div>
@@ -63,13 +74,28 @@
         <strong v-if="page.expected != null">{{ t('pageCoverage', { total: page.expected, done: page.evaluated }) }}</strong>
         <a-empty v-if="page.complete && !page.items.length && !page.next && !continued" :description="t(attention ? 'noReason' : 'noPeriods')" />
         <small v-if="continued && !page.items.length && !page.next">{{ t('endOfHistory') }}</small>
-        <article v-for="row in page.items" :key="JSON.stringify([row.goalId, row.start, row.end])">
+        </template>
+        <article v-for="{ row, pair } in rows" :key="JSON.stringify([row.goalId, row.start, row.end])">
           <a-space wrap>
             <a-tag v-if="row.settled != null" :color="row.settled ? 'success' : 'warning'">{{ t(row.settled ? 'settled' : 'unsettled') }}</a-tag>
             <strong>{{ row.name }}</strong>
+            <a-button v-if="!comparison && capabilities?.includes('periodComparison')" type="link" size="small"
+                      :disabled="busy" @click="compare(row.goalId)">{{ t('comparePeriods') }}</a-button>
             <span>{{ date(row.start, row.zone) }} – {{ date(row.end - 1, row.zone) }} · {{ row.zone }}</span>
             <a-tag v-if="!row.parts.some(p => p.unitScope && p.unitScope !== 'expected')" :color="row.state === 'missing' ? 'warning' : 'default'">{{ t('period_' + row.state) }}</a-tag>
           </a-space>
+          <div v-if="pair" class="comparison">
+            <a-space wrap>
+              <a-tag :color="pair.state === 'comparable' ? 'blue' : 'default'">{{ t('comparison_' + pair.state) }}</a-tag>
+              <span>{{ t('versusPeriod', { date: date(pair.beforeStart, row.zone) }) }}</span>
+              <span v-for="why in pair.reasons" :key="why">{{ t('compare_' + why) }}</span>
+              <template v-if="pair.state === 'comparable'">
+                <span v-if="pair.delta != null">{{ t('valueChange') }} {{ signed(pair.delta, row) }}</span>
+                <span v-if="pair.gapDelta != null">{{ t('gapChange') }} {{ signed(pair.gapDelta, row) }}</span>
+              </template>
+              <strong v-if="pair.missedRun">{{ t('missedRun', { n: pair.missedRun }) }}</strong>
+            </a-space>
+          </div>
           <section v-for="part in row.parts" :key="[part.revision, part.sourceRevision, part.from, part.until].join('/')">
             <a-space wrap>
               <span>{{ t('periodVersion', { target: part.revision, source: part.sourceRevision }) }}</span>
@@ -82,7 +108,8 @@
                 {{ t('originalOwner') }} · {{ owners.get(`${part.responsible.type}:${part.responsible.id}`) }}
               </span>
               <span v-if="part.restriction">{{ t('restriction_' + part.restriction) }}</span>
-              <span v-if="part.standard?.minimum != null">≥ {{ part.standard.minimum }}%</span>
+              <span v-if="part.standard?.minimum != null">{{ t('targetMinimum', { n: part.standard.minimum }) }}</span>
+              <span v-if="part.standard?.subjectMinimum != null">{{ t('shareLabel', { n: part.standard.subjectMinimum }) }}</span>
               <span v-if="part.standard && 'unit' in part.standard">{{ limitText(part.standard as Boundary) }}</span>
               <span v-for="reason in part.reasons" :key="reason">{{ t('focus_' + reason) }}</span>
               <span v-if="part.retained">{{ t('retainReview') }} · {{ part.retained.reason }}</span>
@@ -93,36 +120,51 @@
               </a-button>
               <span v-if="proof.verdict">{{ t(proof.verdict === 'achieved' ? 'satisfied' : proof.verdict === 'missed' ? 'violated' : proof.verdict) }}</span>
               <span v-if="proof.output"> · {{ proof.output.satisfied }}/{{ proof.output.total }} · {{ rateText(proof.output, locale, t) }}</span>
-              <span v-else-if="proof.reading?.amount != null"> · {{ proof.reading.amount }} {{ proof.reading.unit }}</span>
+              <span v-else-if="proof.reading?.amount != null">
+                · {{ proof.reading.amount }} {{ proof.reading.unit }}
+                <template v-if="proof.reading.numerator != null && proof.reading.denominator != null">
+                  ({{ proof.reading.numerator }}/{{ proof.reading.denominator }})
+                </template>
+              </span>
+              <template v-if="proof.distribution">
+                <span v-for="(count, status) in proof.distribution" :key="status"> · {{ t(status) }} {{ count }}</span>
+              </template>
               <small>{{ t('proofCutoff', { date: date(proof.cutoff, row.zone, true) }) }}</small>
             </div>
             <small v-if="!part.effectiveReviewId && !part.confirmed && !part.latest?.confirmed">{{ t('noFormal') }}</small>
           </section>
         </article>
-        <a-button v-if="page.next" :loading="busy" @click="load(page.next)">{{ t('more') }}</a-button>
+        <a-button v-if="!comparison && page.next" :loading="busy" @click="load(page.next)">{{ t('more') }}</a-button>
       </template>
     </a-space>
     <GoalReviews v-if="report" :goal="report.goal" :report="report.id" :original="report.original"
-                 :busy="false" :editable="!!report.original && editable" @denied="deny" @refresh="returned" />
+                 :trace-enabled="capabilities?.includes('deviationTrace')" :assessed="assessed"
+                 :previous-review-id="report.previousReviewId" :busy="false" :editable="!!report.original && editable" @denied="deny" @refresh="returned" />
   </a-drawer>
 </template>
 
 <script setup lang="ts">
 import GoalReviews from './GoalReviews.vue'
 import { limitText, type Boundary, type Summary } from './model'
-import { rateText, openReasons } from './reviews'
+import { rateText, openReasons, type FulfilmentPage } from './reviews'
 import { useGoalFulfilment } from './useGoalFulfilment'
 
-const props = defineProps<{ items: Summary[]; selected?: string; disabled: boolean; editable: boolean }>()
+const props = defineProps<{ items: Summary[]; selected?: string; disabled: boolean; editable: boolean; capabilities?: string[] }>()
 const emit = defineEmits<{ (event: 'denied' | 'refresh'): void }>()
 const { t, locale, open, mode, ids, type, id, dates, owners, continued,
     filterUnit, unitType, unit, units, summaryRequested, verifyUnit, attention, original, returned, focus, types, objects, busy,
-    error, page, report, query, show, close, deny,
+    error, page, report, query, show, close, deny, rows, pairs, compare, comparison, assessed,
     load, showReport, date, proofs } = useGoalFulfilment(props, emit)
+function signed(value: number, row: FulfilmentPage['items'][number]) {
+  const reading = row.parts.find(part => part.latest?.reading)?.latest?.reading
+  const unit = !reading || ['%', 'percent'].includes(reading.unit?.trim()) ? t('percentagePoints') : reading.unit
+  return value.toLocaleString(locale.value.replace('_', '-'), { signDisplay: 'exceptZero', maximumSignificantDigits: 8 }) + ' ' + unit
+}
 </script>
 
 <style scoped>
 .wide { width: 100% }
+.comparison { margin-block: 8px; padding: 10px 12px; background: var(--ant-color-fill-quaternary, #f7f8fa); border-radius: 6px }
 article { border-top: 1px solid var(--ant-color-border-secondary, #e8e8e8); padding-top: 14px }
 section { margin: 8px 0 0 12px }
 small { margin-inline-start: 8px; color: var(--ant-color-text-secondary, #606973) }

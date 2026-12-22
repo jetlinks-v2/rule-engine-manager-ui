@@ -22,7 +22,7 @@
         <a-button :disabled="view.busy" @click="openCalendar">{{ t('byPeriod') }}</a-button>
         <a-button v-if="goal.attention?.evidence || goal.attention?.confirmation || goal.attention?.recheck || goal.attention?.handlingPeriod != null"
                   @click="view.pendingPeriods()">{{ t('openPeriods') }}</a-button>
-        <a-button v-if="goal.progress?.resultVersion && !goal.definition.metric && (goal.definition.requirementRef
+        <a-button v-if="!assessed && goal.progress?.resultVersion && !goal.definition.metric && (goal.definition.requirementRef
           || !goal.definition.requirement?.timing || goal.definition.requirement.timing.type === 'perOccurrence')"
                   @click="view.occurrences()">{{ t('currentEvents') }}</a-button>
         <a-button v-if="view.selected?.progress.periodStart != null && (view.selected.revision === (goal.lifecycle?.activeRevision ?? goal.revision) || view.selectedPart?.writable)"
@@ -81,13 +81,43 @@
                       @click="view.openEvent(item)">{{ subjectName(item.event.subject) }} ↗</a-button>
             <span v-else>{{ subjectName(item.event.subject) }}</span>
             <span>{{ new Date(item.event.observedAt).toLocaleString(locale) }}</span>
+            <a-button v-if="traceEnabled && (!assessed || view.eventQuery?.reviewId)" type="link" size="small"
+                      :disabled="view.busy" @click="view.showTrace(item, assessed)">{{ t('showTrace') }}</a-button>
+            <a-button v-if="traceEnabled && previousReviewId && report && view.eventQuery?.reviewId === report"
+                      type="link" size="small" :disabled="view.busy" @click="view.showTrace(item, assessed, previousReviewId)">
+              {{ t('includePrevious') }}
+            </a-button>
             <a-popconfirm v-if="view.targeted(item)" :title="t('checkNowHint')" @confirm="view.recheck(item)">
               <a-button size="small" :disabled="view.busy">{{ t('checkItem') }}</a-button>
             </a-popconfirm>
           </div>
-          <span v-if="item.event.fact">{{ factReason(item.event.fact.reason) }}</span>
-          <span v-if="item.event.periodStart != null"> · {{ t('originalPeriod') }} {{ new Date(item.event.periodStart).toLocaleString(locale) }}</span>
-          <span v-if="item.event.fact?.fulfilledAt != null"> · {{ t('fulfilled') }} {{ new Date(item.event.fact.fulfilledAt).toLocaleString(locale) }}</span>
+          <section v-if="view.trace?.id === item.id && view.trace.page.trace" class="trace" aria-live="polite">
+            <strong>{{ t('trace_' + view.trace.page.trace.state) }}</strong>
+            <span v-for="why in view.trace.page.trace.reasons" :key="why">
+              <template v-if="why !== 'late' || !view.trace.page.items[0]?.followUp"> · {{ t('trace_' + why) }}</template>
+            </span>
+            <div v-for="(step, index) in view.trace.page.items" :key="index" class="line">
+              <a-tag>{{ t('change_' + step.event.change) }}</a-tag>
+              <span v-if="step.reviewId && step.reviewId === previousReviewId">{{ t('tracePrevious') }}</span>
+              <span>{{ new Date(step.event.observedAt).toLocaleString(locale) }}</span>
+              <template v-if="step.event.fact">
+                <span>{{ factReason(step.event.fact.reason) }}</span>
+                <span v-if="step.event.fact.startedAt != null">{{ t('traceStart') }} {{ new Date(step.event.fact.startedAt).toLocaleString(locale) }}</span>
+                <span v-if="step.event.fact.deadline != null">{{ t('deadline') }} {{ new Date(step.event.fact.deadline).toLocaleString(locale) }}</span>
+                <span v-if="step.event.fact.fulfilledAt != null">{{ t('fulfilled') }} {{ new Date(step.event.fact.fulfilledAt).toLocaleString(locale) }}</span>
+                <a-tag v-if="step.handling" color="warning">{{ t('focus_handling') }}</a-tag>
+                <template v-if="step.followUp">
+                  <a-tag :color="step.followUp.late ? 'warning' : 'success'">{{ t(step.followUp.late ? 'trace_late' : 'traceTimely') }}</a-tag>
+                  <span v-if="step.followUp.window">{{ t('actionWindow_' + step.followUp.window) }}</span>
+                </template>
+              </template>
+            </div>
+          </section>
+          <template v-else>
+            <span v-if="item.event.fact">{{ factReason(item.event.fact.reason) }}</span>
+            <span v-if="item.event.periodStart != null"> · {{ t('originalPeriod') }} {{ new Date(item.event.periodStart).toLocaleString(locale) }}</span>
+            <span v-if="item.event.fact?.fulfilledAt != null"> · {{ t('fulfilled') }} {{ new Date(item.event.fact.fulfilledAt).toLocaleString(locale) }}</span>
+          </template>
         </article>
         <a-button v-if="view.events.next" type="link" @click="view.occurrences(!!view.eventQuery?.reviewId, view.events.next)">{{ t('nextPage') }}</a-button>
       </section>
@@ -218,7 +248,7 @@ import { reviewRows, reviewTime, reviewText, reviewReason, type Review, type Ori
 import { useGoalReviews } from './useGoalReviews'
 import GoalAttribution from './GoalAttribution.vue'
 
-const props = defineProps<{ goal: Goal; editable: boolean; busy: boolean; report?: string; deviations?: boolean; original?: OriginalPeriod; missing?: Attention['missingPeriod'] }>()
+const props = defineProps<{ goal: Goal; editable: boolean; busy: boolean; report?: string; traceEnabled?: boolean; assessed?: ObjectId; previousReviewId?: string; deviations?: boolean; original?: OriginalPeriod; missing?: Attention['missingPeriod'] }>()
 const emit = defineEmits<{ denied: []; refresh: [] }>()
 const { t, locale } = useI18n({ useScope: 'local', messages })
 const view = reactive(useGoalReviews(toRef(props, 'goal'), toRef(props, 'editable'), () => emit('denied'), () => emit('refresh')))
@@ -301,6 +331,7 @@ function exportReport(row: Review) {
 }
 </script>
 <style scoped>
+.trace { margin-block: 10px; padding: 12px; background: var(--ant-color-fill-quaternary, #f7f8fa); border-radius: 6px }
 .line { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 16px 0; overflow-wrap: anywhere; }
 .versions { min-width: 180px; flex: 1; }
 article { padding-bottom: 12px; border-bottom: 1px solid var(--ant-color-border-secondary, #eee); line-height: 1.8; }

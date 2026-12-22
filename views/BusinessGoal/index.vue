@@ -4,7 +4,7 @@
       <header class="toolbar">
         <h2>{{ t('title') }}</h2>
         <a-space v-if="!editing" wrap>
-          <GoalFulfilment :editable="editable" @refresh="load(selected?.id)" :items="items" :selected="selected?.id" :disabled="busy" @denied="stale(true)" />
+          <GoalFulfilment :capabilities="capabilities" :editable="editable" @refresh="load(selected?.id)" :items="items" :selected="selected?.id" :disabled="busy" @denied="stale(true)" />
           <a-button v-for="key in filterKeys" :key="key" :type="filters[key] ? 'primary' : 'default'"
                     :aria-pressed="filters[key]" :disabled="busy" @click="toggle(key)">{{ t(key) }}</a-button>
           <a-select :value="filters.attention" allow-clear :placeholder="t('focus')" :disabled="busy"
@@ -84,7 +84,7 @@
             <header class="heading">
               <h3>{{ selected.definition.name }}</h3>
               <a-space wrap>
-                <GoalReviews :goal="selected" :missing="items.find(item => item.id === selected?.id)?.attention?.missingPeriod"
+                <GoalReviews :trace-enabled="capabilities.includes('deviationTrace')" :goal="selected" :missing="items.find(item => item.id === selected?.id)?.attention?.missingPeriod"
                              :editable="editable" :busy="busy" @denied="stale(true)" @refresh="load(selected?.id)" />
                 <GoalClosure v-if="capabilities.includes('closurePreview')" :id="selected.id" :revision="selected.revision"
                              :goal="selected" :editable="editable" :disabled="busy" @refresh="load(selected?.id)" @denied="stale(true)" />

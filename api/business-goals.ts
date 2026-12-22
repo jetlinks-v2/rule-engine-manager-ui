@@ -3,7 +3,7 @@ import { relationObjectsApi } from '@jetlinks-web-core/api/relation-objects'
 import type { RelationInfo } from '@jetlinks-web-core/types/relation'
 import { objectCapabilitiesApi } from '@jetlinks-web-core/object-capability/api'
 import type { Focus, Occurrence, Attribution, Definition, Output, Rate, Progress, Goal, FactRequest, Summary, SubjectPage, PendingPage, EvidencePage, PageRequest, ObjectId } from '../views/BusinessGoal/model'
-import type { Closure, Changes, FulfilmentQuery, FulfilmentPage, PeriodPage, Impact, Review, ReviewPage, ReviewRequest, ReviewSubjects } from '../views/BusinessGoal/reviews'
+import type { TracePage, TraceRequest, Closure, Changes, FulfilmentQuery, FulfilmentPage, PeriodPage, Impact, Review, ReviewPage, ReviewRequest, ReviewSubjects } from '../views/BusinessGoal/reviews'
 import { typeOptions, type ScopeFacts } from '../views/BusinessGoal/catalog'
 
 const base = '/rule-engine/business-goals'
@@ -55,6 +55,9 @@ export const goalsApi = {
   occurrences: (id: string, query: { resultVersion?: string; reviewId?: string; cursor?: string; openOnly?: boolean }, signal: AbortSignal) =>
     read<{ items: Occurrence[]; next?: string }>(request.post(
       `${base}/${encodeURIComponent(id)}/attention/_query`, { ...query, size: 20 }, { ...options, signal })),
+  trace: (id: string, query: TraceRequest, signal: AbortSignal) =>
+    read<TracePage>(request.post(`${base}/${encodeURIComponent(id)}/attention/_query?view=trace`,
+      { ...query, size: 32 }, { ...options, signal })),
   fulfilment: (query: FulfilmentQuery, signal: AbortSignal) =>
     read<FulfilmentPage>(request.post(`${base}/periods/${query.selection ? '_history' : '_query'}`, query.selection
       ? { from: query.from, until: query.until, selection: query.selection, responsible: query.responsible,
