@@ -5,7 +5,7 @@ import { goalsApi } from '../../api/business-goals'
 import { useChoices, useObjectSearch } from './useGoalEditor'
 import { accessChanged } from './goalAccess'
 import { type Goal, type Summary } from './model'
-import { comparisonRequest, comparedRows, type FulfilmentPage, type FulfilmentQuery, type OpenReason, type HistoryMode, type OriginalPeriod, type Proof } from './reviews'
+import { comparisonRequest, comparedRows, type FulfilmentPage, type FulfilmentQuery, type OpenReason, type HistoryMode, type OriginalPeriod, type ReviewReturn, type ActionReview, type Proof } from './reviews'
 import { messages } from './messages'
 
 export function useGoalFulfilment(props: { items: Summary[]; selected?: string; editable: boolean; capabilities?: string[] }, emit: (event: 'denied' | 'refresh') => void) {
@@ -31,13 +31,15 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
   const error = ref('')
   const page = shallowRef<FulfilmentPage>()
   const comparison = shallowRef<FulfilmentPage>()
+  const action = computed(() => comparison.value?.complete && !comparison.value.comparison?.limited
+    ? comparison.value.comparison?.followUp : undefined)
   const pairs = computed(() => comparedRows(comparison.value))
   const rows = computed(() => (comparison.value?.items ?? page.value?.items ?? []).map(row => ({
-    row, pair: pairs.value.get(row.start)?.pair
+    row, pair: pairs.value.get(row.start)?.pair, observation: action.value?.windows?.find(w => w.start === row.start)
   })))
   const continued = ref(false)
   const owners = shallowRef(new Map<string, string>())
-  const report = shallowRef<{ goal: Goal; id?: string; original?: OriginalPeriod; previousReviewId?: string }>()
+  const report = shallowRef<{ goal: Goal; id?: string; original?: OriginalPeriod; previousReviewId?: string; resume?: ReviewReturn }>()
   const query = computed<FulfilmentQuery | undefined>(() => {
     if (!open.value || !dates.value?.[0] || !dates.value[1]) return
     if (filterUnit.value && (!unitType.value || !unit.value)) return
@@ -99,15 +101,56 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
     } finally { if (!signal.aborted) busy.value = false }
   }
   const assessed = computed(() => query.value?.role === 'assessed' ? query.value.object : query.value?.assessed)
-  function compare(goalId: string) {
+  async function follow(input: ActionReview) {
+    if (!props.capabilities?.includes('actionFollowUp') || !props.capabilities.includes('periodComparison')) return
+    if (!open.value) {
+      mode.value = 'goals'
+      ids.value = [input.goalId]
+      dates.value = [dayjs(input.start), dayjs(Math.max(input.end - 1, Date.now()))]
+      open.value = true
+      const loading = load()
+      const prior = controller
+      await loading
+      if (!page.value || controller !== prior) return
+    }
+    const selected = query.value
+    if (!selected || input.start < selected.from || input.end > selected.until) {
+      error.value = 'actionRange'
+      report.value = undefined
+      return
+    }
+    return compare(input.goalId, input.selection)
+  }
+
+  async function ownerNames(result: FulfilmentPage) {
+    const people = new Map(result.items.flatMap(item => item.parts.flatMap(part =>
+      part.responsible ? [[part.responsible.type + ':' + part.responsible.id, { subject: part.responsible }] as const] : [])))
+    if (!people.size) return new Map<string, string>()
+    return goalsApi.names([...people.values()]).catch(failure => {
+      if (accessChanged(failure)) throw failure
+      return new Map<string, string>()
+    })
+  }
+  function compare(goalId: string, followUp?: ActionReview['selection']) {
     const selected = query.value
     if (!selected || !props.capabilities?.includes('periodComparison')) return
     comparison.value = undefined
     return request(async signal => {
-      const result = await goalsApi.fulfilment(comparisonRequest(selected, goalId), signal)
+      const input = comparisonRequest(selected, goalId)
+      if (followUp) input.followUp = followUp
+      const result = await goalsApi.fulfilment(input, signal)
       if (signal.aborted) return
-      if (!result.comparison) error.value = 'refreshResults'
-      else comparison.value = result
+      if (!result.comparison) { error.value = 'refreshResults'; return }
+      const names = await ownerNames(result)
+      if (signal.aborted) return
+      owners.value = new Map([...owners.value, ...names])
+      if (result.comparison.followUp && (result.comparison.followUp.reviewId !== followUp?.reviewId ||
+          result.comparison.followUp.fulfilledAt != null && !result.comparison.followUp.windows?.length)) {
+        error.value = 'refreshResults'
+        return
+      }
+      if (followUp && !result.comparison.limited && !result.comparison.followUp) error.value = 'actionUnavailable'
+      comparison.value = result
     })
   }
   function load(cursor?: string) {
@@ -115,28 +158,35 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
     const selected = query.value
     if (!selected) return
     page.value = undefined
+    owners.value = new Map()
     continued.value = !!cursor
     summaryRequested.value = !cursor && !!selected.goalIds && (!selected.assessed || !!selected.verifyUnit)
     return request(async signal => {
       const result = await goalsApi.fulfilment({ ...selected, cursor, includeSummary: summaryRequested.value }, signal)
       if (signal.aborted) return
-      const people = result.items.flatMap(item => item.parts.flatMap(part =>
-        part.responsible ? [{ subject: part.responsible }] : []))
-      const names = people.length ? await goalsApi.names(people).catch(failure => {
-        if (accessChanged(failure)) throw failure
-        return new Map<string, string>()
-      }) : new Map<string, string>()
+      const names = await ownerNames(result)
       if (!signal.aborted) {
         owners.value = names
         page.value = result
       }
     })
   }
-  async function returned() {
+  async function returned(location?: ReviewReturn) {
     changed = true
     const target = comparison.value?.items[0]?.goalId
-    await load()
-    if (target && page.value && open.value) await compare(target)
+    const original = report.value?.original
+    const scope = query.value
+    const loading = load()
+    const first = controller
+    await loading
+    if (!page.value || !open.value || first !== controller || query.value !== scope) return
+    if (target) {
+      const comparing = compare(target)
+      const pending = controller
+      await comparing
+      if (pending !== controller || !page.value || !open.value || query.value !== scope) return
+    }
+    if (location) await showReport(location.goalId, location.report, original, location)
   }
   function focus(reason: OpenReason | undefined) {
     attention.value = reason
@@ -148,12 +198,12 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
     return showReport(row.goalId, undefined, { revision, sourceRevision, from, until,
       start: row.start, end: row.end, reviewId: part.latest?.reviewId })
   }
-  function showReport(goalId: string, reviewId?: string, original?: OriginalPeriod) {
+  function showReport(goalId: string, reviewId?: string, original?: OriginalPeriod, resume?: ReviewReturn) {
     return request(async signal => {
       const goal = await goalsApi.get(goalId, signal)
       if (signal.aborted || goal.id !== goalId) return
       const previousReviewId = reviewId ? [...pairs.value.values()].find(p => p.current === reviewId)?.previous : undefined
-      report.value = { goal, id: reviewId, original, previousReviewId }
+      report.value = { goal, id: reviewId, original, previousReviewId, resume }
     })
   }
   function date(value: number, timeZone: string, time = false) {
@@ -163,6 +213,6 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
   const proofs = (part: { latest?: Proof; confirmed?: Proof }) => [part.confirmed, part.latest].filter((p): p is Proof => !!p)
   return { t, locale, open, mode, ids, type, id, dates, owners, continued,
     filterUnit, unitType, unit, units, summaryRequested, verifyUnit, attention, original, returned, focus, types, objects, busy,
-    error, page, report, query, show, close, deny, rows, pairs, compare, comparison, assessed,
+    error, page, report, query, show, close, deny, rows, pairs, compare, comparison, assessed, follow, action,
     load, showReport, date, proofs }
 }

@@ -1,5 +1,5 @@
 import { accessChanged } from './goalAccess'
-import { computed, onActivated, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { message } from 'ant-design-vue'
 import { useRoute } from 'vue-router'
@@ -9,7 +9,7 @@ import { goalsApi } from '../../api/business-goals'
 import { initialSelection } from './initialSelection'
 import { messages } from './messages'
 import { newDraft, readDraft, type Draft, type Progress, type Goal, type Summary } from './model'
-import { useGoalResults } from './useGoalResults'
+import { onGoalReturn, useGoalResults } from './useGoalResults'
 import { useGoalEditor } from './useGoalEditor'
 
 export function useBusinessGoals() {
@@ -109,10 +109,14 @@ export function useBusinessGoals() {
     retry = () => load(denied ? undefined : id)
   }
   const drilldown = useGoalResults(current, selected, stale, id => load(id))
-  const returned = () => { if (!busy.value && !editing.value && !saving.value) void drilldown.recheck() }
-  onActivated(returned)
-  onMounted(() => window.addEventListener('focus', returned))
-  onScopeDispose(() => window.removeEventListener('focus', returned))
+  let returnPending = false
+  const locked = computed(() => busy.value || editing.value || saving.value || drilldown.state.busy)
+  function returned() {
+    returnPending = locked.value
+    if (!returnPending) void drilldown.recheck()
+  }
+  watch(locked, value => { if (!value && returnPending) returned() })
+  onGoalReturn(returned)
 
   async function run(action: (valid: () => boolean) => Promise<void>, again: () => Promise<void>, write = false) {
     if (saving.value) return

@@ -95,8 +95,8 @@ export const goalsApi = {
   },
   publish: (id: string, revision: number, definition: Definition, basisVersion?: string) => read<Goal>(request.post(
     `${base}/${encodeURIComponent(id)}/_publish?view=progress&expectedRevision=${revision}${basisVersion ? '&basisVersion=' + encodeURIComponent(basisVersion) : ''}`, definition, options)),
-  closure: (id: string, purpose: 'summary' | 'disable', cursor: string | undefined, signal: AbortSignal) =>
-    read<Closure>(request.post(`${base}/${encodeURIComponent(id)}/closure/_query`, { purpose, cursor }, { ...options, signal })),
+  closure: (id: string, purpose: 'summary' | 'disable', cursor: string | undefined, signal: AbortSignal, full = false) =>
+    read<Closure>(request.post(`${base}/${encodeURIComponent(id)}/closure/_query`, full ? { purpose, full } : { purpose, cursor }, { ...options, signal })),
   disable: (goal: Pick<Goal, 'id' | 'revision'>, impactVersion?: string) => read<Goal>(request.post(
     `${base}/${encodeURIComponent(goal.id)}/_disable?expectedRevision=${goal.revision}${impactVersion ? `&impactVersion=${encodeURIComponent(impactVersion)}` : ''}`, {}, options)),
   types: async () => typeOptions(await objects.types()),
