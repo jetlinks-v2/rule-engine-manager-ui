@@ -108,7 +108,8 @@
                 {{ t('originalOwner') }} · {{ owners.get(`${part.responsible.type}:${part.responsible.id}`) }}
               </span>
               <span v-if="part.restriction">{{ t('restriction_' + part.restriction) }}</span>
-              <span v-if="part.standard?.minimum != null">≥ {{ part.standard.minimum }}%</span>
+              <span v-if="part.standard?.minimum != null">{{ t('targetMinimum', { n: part.standard.minimum }) }}</span>
+              <span v-if="part.standard?.subjectMinimum != null">{{ t('shareLabel', { n: part.standard.subjectMinimum }) }}</span>
               <span v-if="part.standard && 'unit' in part.standard">{{ limitText(part.standard as Boundary) }}</span>
               <span v-for="reason in part.reasons" :key="reason">{{ t('focus_' + reason) }}</span>
               <span v-if="part.retained">{{ t('retainReview') }} · {{ part.retained.reason }}</span>
