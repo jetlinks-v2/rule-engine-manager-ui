@@ -3,7 +3,7 @@ import { goalsApi } from '../../api/business-goals'
 import { accessChanged } from './goalAccess'
 import { useGoalObjectLinks } from './useGoalResults'
 import type { Goal, ObjectId, Occurrence } from './model'
-import { originalPart, type OriginalPeriod, reviewRequest, type Review, type ReviewRequest, type ReviewSubjects, type Changes, type Impact, type PeriodPage, type PeriodPart } from './reviews'
+import { originalPart, type OriginalPeriod, type TracePage, reviewRequest, type Review, type ReviewRequest, type ReviewSubjects, type Changes, type Impact, type PeriodPage, type PeriodPart } from './reviews'
 
 export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: () => void, refresh: () => void) {
   const calendar = shallowRef<PeriodPage>()
@@ -23,9 +23,11 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
   const periods = shallowRef<Awaited<ReturnType<typeof goalsApi.pendingPeriods>>>()
   const events = shallowRef<{ items: Occurrence[]; next?: string }>()
   const eventQuery = shallowRef<{ resultVersion?: string; reviewId?: string; cursor?: string }>()
+  const trace = shallowRef<{ id: string; page: TracePage }>()
   const eventNames = shallowRef(new Map<string, string>())
   const eventLinks = useGoalObjectLinks(() => eventNames.value)
   function clearEvents() {
+    trace.value = undefined
     events.value = eventQuery.value = undefined
     eventNames.value = new Map()
   }
@@ -83,6 +85,8 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
     } catch (failure) {
       if (signal.aborted) return
       periods.value = calendar.value = impact.value = selectedPart.value = undefined
+      // 事件所绑定的报告或结果可能已变，关闭后由上层按原选区重新核对。
+      reload ||= !!eventQuery.value
       clearEvents()
       if (accessChanged(failure)) {
         reset()
@@ -314,6 +318,19 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
     })
   }
 
+  function showTrace(item: Occurrence, assessed?: ObjectId, previousReviewId?: string) {
+    const anchor = eventQuery.value
+    if (!anchor || !events.value?.items.includes(item) || (assessed || previousReviewId) && !anchor.reviewId) return
+    trace.value = undefined
+    return run(async signal => {
+      const page = await goalsApi.trace(goal.value.id, { subject: item.event.subject, assessed,
+        resultVersion: anchor.resultVersion, reviewId: anchor.reviewId, previousReviewId }, signal)
+      if (signal.aborted || eventQuery.value !== anchor) return
+      if (!page.trace) error.value = 'refreshResults'
+      else trace.value = { id: item.id, page }
+    })
+  }
+
   function openEvent(item: Occurrence) {
     const query = eventQuery.value
     if (!query || !eventLinks.canOpen(item.event.subject)) return
@@ -410,6 +427,6 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
     })
   }
 
-  return { canPreview, openDeviations, openOriginal, openReport, calendar, range, byPeriod, selectedPart, openPart, fill, impact, previewChange, open, show, close, periods, pendingPeriods, openPeriod, events, eventQuery, eventNames, eventLinks, occurrences, targeted, recheck, openEvent, busy, saving, error, selected, previous, select, items, next, writable, request,
+  return { canPreview, openDeviations, openOriginal, openReport, calendar, range, byPeriod, selectedPart, openPart, fill, impact, previewChange, open, show, close, periods, pendingPeriods, openPeriod, events, eventQuery, eventNames, eventLinks, occurrences, trace, showTrace, targeted, recheck, openEvent, busy, saving, error, selected, previous, select, items, next, writable, request,
     correcting, reason, save, compare, changes, compareChanges, download, subjects, pages, names, namesError, showSubjects, canOpen, openItem }
 }

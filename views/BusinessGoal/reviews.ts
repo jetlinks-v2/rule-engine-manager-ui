@@ -1,4 +1,4 @@
-import { limitText, type Attribution, type Reading, type Boundary, type Definition, type Goal, type Lifecycle, type ObjectId, type Progress, type State, type Rate } from './model'
+import { limitText, type Attribution, type Reading, type Boundary, type Definition, type Goal, type Lifecycle, type ObjectId, type Progress, type State, type Rate, type Occurrence } from './model'
 
 export type ChangeFact = {
   reason: string; assessed?: ObjectId; witness?: ObjectId; deadline?: number
@@ -37,19 +37,52 @@ export function originalPart(page: PeriodPage, original: OriginalPeriod) {
 export type HistoryMode = 'openPeriods' | 'currentOwner' | 'originalOwner'
 export type FulfilmentQuery = {
   selection?: HistoryMode; responsible?: ObjectId; fullSelection?: boolean
-  verifyUnit?: boolean; attention?: OpenReason
+  verifyUnit?: boolean; attention?: OpenReason; compare?: boolean
   from: number; until: number; cursor?: string; goalIds?: string[]; role?: 'scope' | 'assessed'
   object?: ObjectId; assessed?: ObjectId; historical?: boolean; includeSummary?: boolean
 }
 export type Proof = Pick<Progress, 'output' | 'verdict' | 'reading' | 'distribution'> &
   { reviewId: string; checkedAt: number; cutoff: number; confirmed: boolean }
+export type ComparisonPair = {
+  beforeStart: number; afterStart: number; state: 'comparable' | 'partial' | 'incompatible' | 'unknown'
+  reasons: string[]; delta?: number; gapDelta?: number; missedRun?: number
+}
+export type TraceRequest = { subject: ObjectId; assessed?: ObjectId; resultVersion?: string; reviewId?: string; previousReviewId?: string }
+export type TracePage = {
+  items: (Pick<Occurrence, 'event' | 'episode'> & { reviewId?: string; handling: boolean
+    followUp?: { fulfilledAt: number; late: boolean; window?: 'before' | 'mixed' | 'after' } })[]
+  trace?: { state: 'ongoing' | 'recovered' | 'recurred' | 'unknown'; reasons: string[] }
+}
+export function comparisonRequest(query: FulfilmentQuery, goalId: string): FulfilmentQuery {
+  const assessed = query.role === 'assessed' ? query.object : query.assessed
+  return { from: query.from, until: query.until, goalIds: [goalId], compare: true,
+    ...(assessed ? { assessed, verifyUnit: true } : {}) }
+}
+
 export type FulfilmentPage = {
+  comparison?: { asOf: number; limited: boolean; pairs: ComparisonPair[] }
   summary?: { expected: number; evaluated: number; settled: number; unsettled: number; split: number
     reasons: Record<string, number>; verdicts: Record<string, number> }
   selection: HistoryMode | 'selected' | 'historicalScope' | 'currentScope' | 'recordedGroups'; complete: boolean; expected?: number; evaluated?: number; next?: string
   items: { goalId: string; name: string; start: number; end: number; state: string; settled?: boolean; zone: string
     parts: (Omit<PeriodPart, 'periodKey' | 'writable' | 'canCheck'> & { responsible?: ObjectId; latest?: Proof; confirmed?: Proof; unitScope?: 'expected' | 'recordedOnly' | 'unverified' })[] }[]
 }
+// 仅关联本次响应中的原行。禁止从当前列表位置、旧确认版或另一页推断前期。
+export function comparedRows(page?: FulfilmentPage) {
+  const result = new Map<number, { pair: ComparisonPair; previous?: string; current?: string }>()
+  if (!page?.complete || !page.comparison || page.comparison.limited) return result
+  const rows = new Map(page.items.map(row => [row.start, row]))
+  for (const pair of page.comparison.pairs) {
+    const before = rows.get(pair.beforeStart), after = rows.get(pair.afterStart)
+    if (!before || !after || before.goalId !== after.goalId) continue
+    const linked = pair.state === 'comparable' && before.end === after.start
+    result.set(after.start, { pair,
+      previous: linked ? before.parts.find(p => p.effectiveReviewId)?.effectiveReviewId : undefined,
+      current: linked ? after.parts.find(p => p.effectiveReviewId)?.effectiveReviewId : undefined })
+  }
+  return result
+}
+
 export type PeriodPage = {
   items: { start: number; end: number; zone?: string; state: string; settled?: boolean; parts: PeriodPart[] }[]
   next?: string; complete: boolean; expected?: number; evaluated?: number

@@ -5,10 +5,10 @@ import { goalsApi } from '../../api/business-goals'
 import { useChoices, useObjectSearch } from './useGoalEditor'
 import { accessChanged } from './goalAccess'
 import { type Goal, type Summary } from './model'
-import { type FulfilmentPage, type FulfilmentQuery, type OpenReason, type HistoryMode, type OriginalPeriod, type Proof } from './reviews'
+import { comparisonRequest, comparedRows, type FulfilmentPage, type FulfilmentQuery, type OpenReason, type HistoryMode, type OriginalPeriod, type Proof } from './reviews'
 import { messages } from './messages'
 
-export function useGoalFulfilment(props: { items: Summary[]; selected?: string; editable: boolean }, emit: (event: 'denied' | 'refresh') => void) {
+export function useGoalFulfilment(props: { items: Summary[]; selected?: string; editable: boolean; capabilities?: string[] }, emit: (event: 'denied' | 'refresh') => void) {
   const { t, locale } = useI18n({ useScope: 'local', messages })
   const open = ref(false)
   const mode = ref<HistoryMode | 'goals' | 'scope' | 'history' | 'assessed'>('goals')
@@ -30,9 +30,14 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
   const busy = ref(false)
   const error = ref('')
   const page = shallowRef<FulfilmentPage>()
+  const comparison = shallowRef<FulfilmentPage>()
+  const pairs = computed(() => comparedRows(comparison.value))
+  const rows = computed(() => (comparison.value?.items ?? page.value?.items ?? []).map(row => ({
+    row, pair: pairs.value.get(row.start)?.pair
+  })))
   const continued = ref(false)
   const owners = shallowRef(new Map<string, string>())
-  const report = shallowRef<{ goal: Goal; id?: string; original?: OriginalPeriod }>()
+  const report = shallowRef<{ goal: Goal; id?: string; original?: OriginalPeriod; previousReviewId?: string }>()
   const query = computed<FulfilmentQuery | undefined>(() => {
     if (!open.value || !dates.value?.[0] || !dates.value[1]) return
     if (filterUnit.value && (!unitType.value || !unit.value)) return
@@ -49,7 +54,7 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
   let controller: AbortController | undefined
   function clear() {
     controller?.abort()
-    page.value = report.value = undefined
+    comparison.value = page.value = report.value = undefined
     owners.value = new Map()
     busy.value = false
     error.value = ''
@@ -63,7 +68,7 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
     if (denied) deny()
     else if (failed || unitError) clear()
   })
-  watch(() => props.editable, clear, { flush: 'sync' })
+  watch([() => props.editable, () => props.capabilities], clear, { flush: 'sync' })
   watch(() => props.items, () => { if (open.value) close() })
   onScopeDispose(clear)
   function show() {
@@ -93,7 +98,20 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
       else error.value = 'refreshResults'
     } finally { if (!signal.aborted) busy.value = false }
   }
+  const assessed = computed(() => query.value?.role === 'assessed' ? query.value.object : query.value?.assessed)
+  function compare(goalId: string) {
+    const selected = query.value
+    if (!selected || !props.capabilities?.includes('periodComparison')) return
+    comparison.value = undefined
+    return request(async signal => {
+      const result = await goalsApi.fulfilment(comparisonRequest(selected, goalId), signal)
+      if (signal.aborted) return
+      if (!result.comparison) error.value = 'refreshResults'
+      else comparison.value = result
+    })
+  }
   function load(cursor?: string) {
+    comparison.value = undefined
     const selected = query.value
     if (!selected) return
     page.value = undefined
@@ -114,9 +132,11 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
       }
     })
   }
-  function returned() {
+  async function returned() {
     changed = true
-    return load()
+    const target = comparison.value?.items[0]?.goalId
+    await load()
+    if (target && page.value && open.value) await compare(target)
   }
   function focus(reason: OpenReason | undefined) {
     attention.value = reason
@@ -131,7 +151,9 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
   function showReport(goalId: string, reviewId?: string, original?: OriginalPeriod) {
     return request(async signal => {
       const goal = await goalsApi.get(goalId, signal)
-      if (!signal.aborted && goal.id === goalId) report.value = { goal, id: reviewId, original }
+      if (signal.aborted || goal.id !== goalId) return
+      const previousReviewId = reviewId ? [...pairs.value.values()].find(p => p.current === reviewId)?.previous : undefined
+      report.value = { goal, id: reviewId, original, previousReviewId }
     })
   }
   function date(value: number, timeZone: string, time = false) {
@@ -141,6 +163,6 @@ export function useGoalFulfilment(props: { items: Summary[]; selected?: string; 
   const proofs = (part: { latest?: Proof; confirmed?: Proof }) => [part.confirmed, part.latest].filter((p): p is Proof => !!p)
   return { t, locale, open, mode, ids, type, id, dates, owners, continued,
     filterUnit, unitType, unit, units, summaryRequested, verifyUnit, attention, original, returned, focus, types, objects, busy,
-    error, page, report, query, show, close, deny,
+    error, page, report, query, show, close, deny, rows, pairs, compare, comparison, assessed,
     load, showReport, date, proofs }
 }

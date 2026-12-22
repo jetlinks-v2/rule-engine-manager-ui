@@ -97,7 +97,7 @@ export type Attention = {
 export type Occurrence = {
   id: string; episode: string
   event: { subject: ObjectId; change: 'opened' | 'changed' | 'recovered' | 'ended'; periodStart?: number; observedAt: number
-    fact?: { reason: string; status: State; deadline?: number; fulfilledAt?: number; assessed?: ObjectId
+    fact?: { reason: string; status: State; startedAt?: number; deadline?: number; fulfilledAt?: number; assessed?: ObjectId
       witness?: ObjectId; candidates?: ObjectId[] } }
 }
 export type Lifecycle = {
