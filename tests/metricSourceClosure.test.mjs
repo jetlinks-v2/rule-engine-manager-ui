@@ -620,7 +620,7 @@ test('default recipe selects its type first, discovers the exact query, and pres
   }finally{state.cancel();scope.stop();catalogReply=undefined}
 })
 
-test('default recipe applies to a dynamic relation and type-scope fixed instances without resolving a sample object',async()=>{
+test('default recipes keep scoped inputs relative and allow fixed instances for individual objects',async()=>{
   const {scope,state}=fixture(),instances=[]
   const source={provider:'objects',sourceType:'property',configuration:{providerId:'readings',property:'amount',valuePath:'$'}}
   const capability={id:'readings/amount',name:'Amount',kind:'property',capabilities:['current'],reference:source,metadata:{valueType:{type:'double'}}}
@@ -630,13 +630,22 @@ test('default recipe applies to a dynamic relation and type-scope fixed instance
   const path={objectType:'device',related:{objectType:'region',relation:'locatedIn',options:{reverse:true}}}
   try{
     const pending=state.pickSource(request);await flush()
-    assert.equal(state.canChangeObject.value,true)
+    assert.equal(state.canChangeObject.value,false)
+    assert.equal(state.currentMember.value,true)
+    await state.selectObject('R2','Region two');await flush()
+    assert.equal(state.currentMember.value,true)
     state.selectRelation(path);await flush();await flush()
     const selected=await pending
     assert.equal(selected.mapping.thingType,'device');assert.equal(selected.mapping.thingId,undefined)
     assert.deepEqual(selected.mapping.providerSource.configuration.object,path)
     assert.deepEqual(instances,[])
-    const fixed=state.pickSource(request);await flush()
+    typeCatalogReply=async type=>type==='device' ? [capability] : []
+    const current=await state.pickSource({...request,input:{...request.input,defaultSource:{objectType:'device',source}}})
+    assert.equal(current.mapping.thingType,'device');assert.equal(current.mapping.thingId,undefined)
+    assert.equal(current.mapping.providerSource.configuration.object,undefined)
+    assert.deepEqual(instances,[])
+    const fixed=state.pickSource({...request,context});await flush()
+    assert.equal(state.canChangeObject.value,true)
     await state.selectObject('R2','Region two');await flush();await flush()
     const result=await fixed
     assert.equal(result.mapping.thingType,'region');assert.equal(result.mapping.thingId,'R2')

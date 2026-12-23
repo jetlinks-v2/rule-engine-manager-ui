@@ -59,7 +59,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   let lastDeclaration:{session:string;type:string;id:string;name:string} | undefined
   const open = computed(()=>!!request.value), inherited = computed(()=>request.value?.purpose !== 'reference' && ['children','type'].includes(request.value?.context.scope || ''))
   const currentMember = computed(()=>objectType.value === 'member')
-  const canChangeObject = computed(()=>!!request.value && (request.value.context.scope !== 'type' || !!defaultRecipe.value))
+  const canChangeObject = computed(()=>!!request.value && request.value.context.scope !== 'type')
   const targetType = computed(()=>request.value?.context.targetType || request.value?.context.ownerType || objectType.value)
   const historyInput = computed(()=>request.value?.purpose !== 'declaration' && !!request.value?.input.source?.lookback)
   const deviceId = computed(()=>objectType.value === 'device' ? objectId.value : '')
@@ -188,7 +188,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
       objectType.value = mapping.providerSource.subject.type; objectId.value = mapping.providerSource.subject.id
     }
     objectName.value = remembered?.name || (objectId.value === context.ownerId ? context.label || objectId.value : objectId.value)
-    if(!mapping && defaultRecipe.value){
+    if(!mapping && defaultRecipe.value && (!inherited.value || next.purpose === 'declaration')){
       objectType.value=defaultRecipe.value.objectType;objectId.value='';objectName.value=''
     }
     includeChildren.value = !!mapping?.includeChildren
