@@ -1,6 +1,6 @@
 import type { BusinessCommand, BusinessEvent, ObjectSourceCapability } from '../../../../api/metricBusinessSources'
 import type { MetricPropertyOption } from '../metricSources'
-import type { MetricInputMapping, MetricTemplate, MetricTemplateOutput, MetricValue } from '../../types'
+import type { MetricInputMapping, MetricTemplate, MetricTemplateOutput, MetricValue, MetricSourceReference } from '../../types'
 
 export type SourceKind = 'property'|'event'|'builtin'|'metric'|'businessEvent'|'businessQuery'
 /** 来源目录与建议来源使用同一套图标，只影响展示。 */
@@ -94,4 +94,75 @@ export function sourceGroups(items:SourceItem[], keyword:string, suggestions:str
     groups.get(key)!.push(item)
   }
   return [...groups].map(([name,items])=>({name,items}))
+}
+
+export interface SourceTreeNode {
+  key:string
+  title:string
+  selectable:boolean
+  item?:SourceItem
+  fieldPath?:string[]
+  unit?:string
+  aliases?:{itemKey:string;fieldPath:string[]}[]
+  children?:SourceTreeNode[]
+}
+export const sourceTreeKey = (itemKey:string,path:readonly string[] = []) => JSON.stringify([itemKey,path])
+const sameCapability=(left:SourceMethod,right:SourceMethod)=>!!left.capability && !!right.capability && left.kind === right.kind
+  && left.capability.id === right.capability.id
+  && left.capability.reference.provider === right.capability.reference.provider
+  && left.capability.reference.sourceType === right.capability.reference.sourceType
+
+/** Fields follow metadata IDs, including literal dots/slashes; labels never define hierarchy. */
+export function sourceTree(groups:{name:string;items:SourceItem[]}[], accepts:(schema:Record<string,unknown>)=>boolean):SourceTreeNode[] {
+  const items=groups.flatMap(group=>group.items), methods=items.flatMap(item=>item.methods)
+  const hasRoot=(method:SourceMethod)=>method.valuePath !== '$' && methods.some(root=>sameCapability(root,method) && root.valuePath === '$')
+  function field(item:SourceItem,schema:Record<string,unknown> | undefined,path:string[],title:string):SourceTreeNode | undefined {
+    const children:SourceTreeNode[]=schema?.type === 'object' && Array.isArray(schema.properties) ? schema.properties
+      .filter(value=>typeof value.id === 'string' && value.id)
+      .flatMap(value=>{const node=field(item,value.valueType,[...path,value.id],String(value.name || value.id));return node ? [node] : []}) : []
+    const selectable=!schema || accepts(schema)
+    if(!selectable && !children.length)return
+    const aliases=[{itemKey:item.key,fieldPath:path}]
+    // Alias only declared metadata prefixes. Old provider paths are never rewritten for display.
+    for(const candidate of items)for(const method of candidate.methods){
+      if(!item.methods.some(root=>sameCapability(root,method) && root.valuePath === '$') || !method.valuePath || method.valuePath === '$')continue
+      for(let length=1;length<=path.length;length++)if(path.slice(0,length).join('.')===method.valuePath)
+        aliases.push({itemKey:candidate.key,fieldPath:path.slice(length)})
+    }
+    return {key:sourceTreeKey(item.key,path),title,item,fieldPath:path,selectable,aliases,
+      ...(typeof schema?.unit === 'string' ? {unit:schema.unit} : {}),...(children.length ? {children} : {})}
+  }
+  return groups.flatMap(group=>{
+    const children=group.items.filter(item=>!item.methods.every(hasRoot)).flatMap(item=>{const node=field(item,item.methods[0].valueType,[],item.name);return node ? [node] : []})
+    if(children.length===1 && group.name===children[0].title)return children
+    return children.length ? [{key:JSON.stringify(['group',group.name]),title:group.name,selectable:false,children}] : []
+  })
+}
+export function sourceTreeSelectedKey(nodes:SourceTreeNode[],itemKey:string,fieldPath:readonly string[]):string | undefined {
+  for(const node of nodes){
+    if(node.aliases?.some(alias=>alias.itemKey===itemKey && JSON.stringify(alias.fieldPath)===JSON.stringify(fieldPath)))return node.key
+    const child=node.children && sourceTreeSelectedKey(node.children,itemKey,fieldPath)
+    if(child)return child
+  }
+}
+export const sourceTreeSearchText=(node:{title?:unknown;item?:SourceItem;fieldPath?:string[]})=>
+  [node.title,...(node.fieldPath || []),...(node.item?.methods.map(method=>`${method.id} ${method.description || ''}`) || [])].join(' ')
+
+/** Fallback identifiers are useful for identity/search, not explanatory copy. */
+export function sourceMethodDescription(method?:SourceMethod):string | undefined {
+  const description=method?.description?.trim()
+  if(!description || !method)return
+  const identifiers=[method.id,method.name,method.command?.id,method.capability?.metadata.id,
+    method.capability?.reference.configuration.commandId]
+  return identifiers.some(value=>value===description) ? undefined : description
+}
+
+/** Match published source identity only; parameters and object bindings are configuration, not identity. */
+export function sourceReferenceMatches(left:MetricSourceReference | undefined,right:MetricSourceReference | undefined):boolean {
+  return !!left && !!right && left.provider===right.provider && left.sourceType===right.sourceType
+    && ['providerId','commandId','commandService','property'].every(key=>left.configuration[key]===right.configuration[key])
+}
+export function sourceMethodMatches(method:SourceMethod,reference:MetricSourceReference):boolean {
+  return sourceReferenceMatches(method.capability?.reference,reference)
+    && (method.valuePath || '$')===(reference.configuration.valuePath || '$')
 }
