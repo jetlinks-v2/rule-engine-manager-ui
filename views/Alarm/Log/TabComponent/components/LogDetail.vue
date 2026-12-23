@@ -49,7 +49,7 @@
       >
         <div style="max-height: 500px; overflow-y: auto">
         <div style="display: flex; flex-direction: column; gap: 10px" v-if="isIncludeMedia">
-          <a-image v-if="runningWater?.image" :width="200" :src="runningWater.image"/>
+          <a-image v-if="runningWater?.image" :width="200" :src="getFileReadUrl(runningWater.image)"/>
           <div v-if="runningWater?.video" style="height: 300px">
             <Player :url="runningWater.video" autoplay :live="false" />
           </div>
@@ -66,6 +66,7 @@
 </template>
 
 <script setup>
+import { getFileReadUrl } from '@jetlinks-web-core/services/file-address';
 import dayjs from "dayjs";
 import { JsonViewer } from "vue3-json-viewer";
 import { useMenuStore } from "@jetlinks-web-core/store/menu";

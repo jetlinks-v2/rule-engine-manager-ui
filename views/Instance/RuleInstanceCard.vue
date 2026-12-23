@@ -27,7 +27,7 @@
     <j-permission-button class="rule-card__preview" type="text" :hasPermission="`${permissionKey}:view`" :disabled="busy"
       :aria-label="`${t('RuleInstanceList.preview')} ${rule.name}`" @click.stop="emit('open')">
       <a-skeleton-image v-if="!preview || preview.status === 'loading'" active />
-      <img v-else-if="preview.url" :src="preview.url" :alt="rule.name" decoding="async" loading="lazy" />
+      <img v-else-if="preview.url" :src="getFileReadUrl(preview.url)" :alt="rule.name" decoding="async" loading="lazy" />
       <span v-else class="rule-card__no-preview"><AIcon type="BranchesOutlined" />{{ t(preview.status === 'failed' ? 'RuleInstanceList.previewFailed' : 'RuleInstanceList.noPreview') }}</span>
     </j-permission-button>
     <footer class="rule-card__footer">
@@ -48,6 +48,7 @@
   </article>
 </template>
 <script setup lang="ts">
+import { getFileReadUrl } from '@jetlinks-web-core/services/file-address'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { theme } from 'ant-design-vue'

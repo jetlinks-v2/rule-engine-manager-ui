@@ -28,7 +28,7 @@
       </div>
       <div class="content-right">
         <img
-          :src="config.img || imgLoadFail"
+          :src="getFileReadUrl(config.img || imgLoadFail)"
           alt=""
           draggable="false"
         />
@@ -75,6 +75,7 @@
 </template>
 
 <script setup lang="ts">
+import { getFileReadUrl } from '@jetlinks-web-core/services/file-address'
 import { cloneDeep } from 'lodash-es'
 import imgLoadFail from '@rule-engine-manager-ui/assets/rule-engine/dashboard/imgLoadFail.svg'
 
