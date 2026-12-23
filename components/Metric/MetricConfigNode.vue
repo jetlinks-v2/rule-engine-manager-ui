@@ -2,16 +2,16 @@
   <section v-if="node" class="config-node">
     <header><AIcon :type="summary.icon" /><b>{{ nodeLabel(template, node) }}</b><span>{{ t(node.kind === 'input' ? 'inputs' : node.kind === 'rule' ? 'calculation' : 'outputs') }}</span></header>
     <template v-if="input">
-      <button type="button" class="config-node__source" :disabled="disabled || !picker" @click="emit('choose', input)"><AIcon :type="description?.error ? 'ExclamationCircleOutlined' : mapping?.kind === 'metric' ? 'NodeIndexOutlined' : mapping?.kind === 'builtin' ? 'ThunderboltOutlined' : mapping?.id === '$online' ? 'PoweroffOutlined' : mapping ? 'DatabaseOutlined' : 'PlusOutlined'" /><span class="config-node__source-copy"><span>{{ description?.error || sourceLabel || t(mapping ? 'configBound' : 'chooseSource') }}</span><small v-if="mapping">{{ t('configChangeSource') }}</small></span><AIcon type="RightOutlined" /></button>
-      <p v-if="description?.detail">{{ description.detail }}</p>
-      <p v-if="description?.capabilities?.length">{{ description.capabilities.map(capability=>t(`sourceCapability_${capability}`)).join(t('sentenceList')) }}</p>
+      <button type="button" class="config-node__source" :disabled="disabled || !picker" @click="emit('choose', input)"><AIcon :type="description?.error ? 'ExclamationCircleOutlined' : mapping?.kind === 'metric' ? 'NodeIndexOutlined' : mapping?.kind === 'builtin' ? 'ThunderboltOutlined' : mapping?.id === '$online' ? 'PoweroffOutlined' : mapping ? 'DatabaseOutlined' : 'PlusOutlined'" /><span class="config-node__source-copy"><span>{{ description?.error || sourceLabel || t(mapping ? 'configBound' : 'chooseSource') }}</span><small v-if="mapping">{{ related ? description?.detail : t('configChangeSource') }}</small></span><AIcon type="RightOutlined" /></button>
+      <p v-if="!related && description?.detail">{{ description.detail }}</p>
+      <p v-if="!related && description?.capabilities?.length">{{ description.capabilities.map(capability=>t(`sourceCapability_${capability}`)).join(t('sentenceList')) }}</p>
       <p v-if="mapping?.statistics" class="config-node__fixed">{{ t('statisticsSimulationHint') }}</p>
       <p v-if="sourceScheduleMissing(template, input, mapping)" role="alert" class="config-node__warning"><AIcon type="ClockCircleOutlined" />{{ t('sourceScheduleRequired') }}</p>
       <p>{{ input.source?.lookback ? t('configReadHistory', { duration:simulationDuration(input.source.lookback, t) }) : t('latestReadingHint') }}</p>
       <p v-if="input.maxAge"><AIcon type="ClockCircleOutlined" />{{ t('configFreshness', { duration:simulationDuration(input.maxAge, t) }) }}</p>
       <p v-if="input.minSamples">{{ t('configMinSamples', { count:input.minSamples }) }}</p>
       <p v-if="input.maxGap">{{ t('maxGap') }} · {{ simulationDuration(input.maxGap, t) }}</p>
-      <p><AIcon type="SafetyOutlined" />{{ t(input.presence === 'optional' ? 'inputOptionalHint' : input.presence === 'defaultValue' ? 'inputDefaultHint' : 'inputRequiredHint') }}<template v-if="input.presence === 'defaultValue'"> · {{ metricValueText(input.defaultValue) }}</template></p>
+      <p><AIcon type="SafetyOutlined" />{{ t(input.presence === 'optional' ? (mapping ? 'inputOptional' : 'inputOptionalHint') : input.presence === 'defaultValue' ? (mapping ? 'inputDefault' : 'inputDefaultHint') : 'inputRequiredHint') }}<template v-if="input.presence === 'defaultValue'"> · {{ metricValueText(input.defaultValue) }}</template></p>
       <p v-if="input.unit || description?.unit"><template v-if="input.unit">{{ t('inputUnit') }} · {{ input.unit }}</template><template v-if="description?.unit">{{ input.unit ? ' / ' : '' }}{{ t('configSourceUnit') }} · {{ description.unit }}</template></p>
       <details v-if="mapping"><summary>{{ t('dataDetails') }}</summary><code>{{ mapping.thingType || configuration.targetType }} / {{ mapping.thingId || (configuration.scope === 'children' ? t('currentMember') : configuration.targetId) }} / {{ mapping.id }}</code></details>
     </template>
@@ -57,6 +57,7 @@ const emit = defineEmits<{ (event:'choose', input:MetricTemplateInput):void; (ev
 const { t, locale } = useI18n({ useScope:'local', messages:metricMessages })
 const input = computed(() => props.node?.kind === 'input' ? props.template.inputDefinitions[props.node.index] : undefined)
 const mapping = computed(() => input.value && props.configuration.inputMappings[input.value.id])
+const related = computed(()=>!!mapping.value?.providerSource?.configuration.object?.related)
 const rule = computed(() => props.node?.kind === 'rule' ? props.template.definitions[props.node.index] as TemplateRule : undefined)
 const output = computed(() => props.node?.kind === 'output' ? props.template.outputs[props.node.index] : undefined)
 const calculators=inject(metricCalculatorsKey,computed(()=>[]))
@@ -81,7 +82,7 @@ const stateLabels = computed(() => Array.isArray(rule.value?.options) ? [] : (ru
 .config-node__source>.anticon { flex:none; width:16px; font-size:14px }
 .config-node__source-copy { flex:1; min-width:0; overflow-wrap:anywhere }
 .config-node__source-copy>span { display:block }
-.config-node__source small { display:block; color:var(--ink-3); margin-top:4px }
+.config-node__source small { display:block; color:var(--ink-3); margin-top:4px; white-space:pre-line; line-height:1.6 }
 .config-node__source:focus-visible { outline:2px solid var(--accent) }
 .config-node__source:disabled { cursor:default }
 .config-node .config-node__meaning { color:var(--ink-1); font-size:15px }

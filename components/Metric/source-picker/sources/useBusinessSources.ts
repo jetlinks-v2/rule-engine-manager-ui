@@ -114,7 +114,7 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
       providerSource:{...config,...(subject ? {subject} : member ? {subject:{type:object.value.type,id:object.value.id}} : {})}},
       label:`${object.value.name} / ${method.name}`,declaration:{id:method.id,name:method.name,unit:method.unit,valueType:method.valueType,semantics:metricSourceSemantics(method.expands),defaultSource:{objectType:object.value.type,source:recipeSource}}}
   }
-  watch([()=>request.value,()=>object.value.type,()=>object.value.id,()=>relation.value,visible],()=>{void load()},{immediate:true})
+  watch([()=>request.value,()=>object.value.type,()=>object.value.id,relationScope,visible],()=>{void load()},{immediate:true})
   onScopeDispose(()=>{generation++})
   return {methods,loading,failed,selected,parameters,canConfirm,load,select,selection,relation}
 }

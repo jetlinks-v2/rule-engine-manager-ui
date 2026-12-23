@@ -101,16 +101,40 @@ test('picker selects a dynamic relation by terminal type and restores query para
     assert.deepEqual(state.business.parameters.value,{days:3})
     assert.equal(state.canConfirm.value,true)
     assert.deepEqual(instances,[])
-    state.cancel();assert.equal(await reopened,undefined)
+    const reads=types.length
+    const other={objectType:'root',related:{...path.related,next:{objectType:'endpoint',options:{reference:{providerId:'site',property:'station'}}}}}
+    state.business.parameters.value={days:7}
+    state.selectRelation(other);await flush()
+    assert.equal(state.canConfirm.value,true)
+    assert.equal(types.length,reads)
+    assert.deepEqual(state.business.parameters.value,{days:7})
+    state.confirm()
+    const updated=await reopened
+    assert.deepEqual(updated.mapping.providerSource.configuration.object,other)
+    assert.deepEqual(updated.mapping.providerSource.configuration.parameters,{days:7})
   } finally {state.cancel();scope.stop()}
 })
 
 
 test('source fields wire one public relation selector and preserve reverse paths without fixed origins',async()=>{
   const types=[], currentReads=[]
+  const directory={
+    '/relation/types':[{id:'middle',name:'场地'},{id:'endpoint',name:'站点'}],
+    '/relation/root/relations/_all':[
+      {targetType:'middle',relation:'first',name:'管辖'},
+      {targetType:'middle',relation:'first',name:'管辖',reverseName:'所属',reverse:true},
+    ],
+    '/relation/objects/middle/providers':[{providerId:'places',name:'位置',metadata:{properties:[
+      {id:'team',name:'负责团队',expands:{reference:{targetType:'team'}}},
+      {id:'stationId',name:'负责站点',expands:{reference:{targetType:'endpoint'}}},
+      {id:'parentStation',name:'上级站点',expands:{reference:{targetType:'endpoint'}}},
+    ]}}],
+  }
   const capability={id:'related/value',name:'Value',kind:'property',capabilities:['current'],
     reference:{provider:'objects',sourceType:'property',configuration:{providerId:'values',property:'value'}},
     metadata:{valueType:{type:'double'}}}
+  let denied=false
+  const available=[capability]
   const selector=defineComponent({
     props:['value','options'],emits:['update:value'],
     setup:(props,{emit})=>()=>h('relation-selector-contract',{
@@ -121,6 +145,11 @@ test('source fields wire one public relation selector and preserve reverse paths
   const shell={__esModule:true,default:passthrough('shell')}
   const load=createMetricLoader({
     'vue-i18n':{useI18n:({messages})=>({locale:ref('zh'),t:key=>messages.zh[key] || key})},
+    '@jetlinks-web/core':{request:{get:async url=>{
+      if (denied && url==='/relation/objects/middle/providers') throw Error('Access denied')
+      return {status:200,result:directory[url]}
+    }}},
+    '../utils/ndjson':{},
     '@jetlinks-web-core/components/RelationSelector/index.vue':{__esModule:true,default:selector},
     '@jetlinks-web-core/components/NavigationTree':{__esModule:true,default:defineComponent({
       props:{treeData:Array,selectedKeys:Array,searchable:Boolean,defaultExpandDepth:Number,getSearchText:Function},emits:['select'],
@@ -140,7 +169,7 @@ test('source fields wire one public relation selector and preserve reverse paths
       describeMetricProvider:async()=>{throw Error('must not describe event')},
     },
     [fileURLToPath(new URL('../api/metricBusinessSources.ts',import.meta.url))]:{
-      loadTypeSourceCapabilities:async type=>{types.push(type);return type==='endpoint' ? [capability] : []},
+      loadTypeSourceCapabilities:async type=>{types.push(type);return type==='endpoint' ? available : []},
       loadObjectSourceCapabilities:async()=>{throw Error('must not resolve relation instance')},
       loadMetricObjectTypes:async()=>[],queryMetricBusinessObjects:async()=>{throw Error('must not query relation instances')},
     },
@@ -154,7 +183,10 @@ test('source fields wire one public relation selector and preserve reverse paths
   const pending=state.pickSource(request)
   const {renderer,root}=createMetricRenderer()
   const app=renderer.createApp({setup:()=>()=>h(Fields,{state})})
-  for(const name of ['a-input','a-button','a-spin','a-empty','a-alert','a-select','a-select-option','a-skeleton','a-checkbox','a-radio-group','a-radio-button','AIcon']) app.component(name,passthrough(name))
+  app.component('a-select',defineComponent({setup:(_,{slots})=>()=>h('a-select',[
+    slots.default?.(),slots.dropdownRender?.({menuNode:h('options')}),
+  ])}))
+  for(const name of ['a-input','a-button','a-spin','a-empty','a-alert','a-select-option','a-skeleton','a-checkbox','a-radio-group','a-radio-button','AIcon']) app.component(name,passthrough(name))
   app.mount(root)
   const selectors=()=>walk(root,node=>node.type==='relation-selector-contract')
   try {
@@ -177,14 +209,50 @@ test('source fields wire one public relation selector and preserve reverse paths
     selectors()[0].props.choose(path);await flush();await flush()
     const method=state.items.value.flatMap(item=>item.methods).find(item=>item.id===capability.id)
     assert.ok(method)
-    const tree=walk(root,node=>node.type==='navigation-tree-contract')[0]
+    const catalogs=()=>walk(root,node=>node.type==='navigation-tree-contract')
+    assert.equal(catalogs().length,0,'one matching option does not open a search tree')
+    assert.ok(walk(root,node=>node.type==='button' && textContent(node).includes('Value')).length)
+    available.push({...capability,id:'related/power',name:'Power',reference:{...capability.reference,configuration:{providerId:'values',property:'power'}}})
+    await state.business.load();await flush()
+    const tree=catalogs()[0]
     assert.equal(tree.props.searchable,true)
     assert.equal(tree.props.defaultExpandDepth,2)
-    tree.props.choose([JSON.stringify([state.items.value.find(item=>item.methods.includes(method)).key,[]])])
+    tree.props.choose([JSON.stringify([state.items.value.find(item=>item.methods.some(entry=>entry.key===method.key)).key,[]])])
     if(state.open.value) state.confirm()
     const selected=await pending
     assert.deepEqual(selected.mapping.providerSource.configuration.object,path)
     assert.equal(selected.mapping.thingId,undefined)
+    available.pop()
+    const mixed={objectType:'root',related:{...path.related,next:{objectType:'endpoint',options:{reference:{providerId:'places',property:'stationId'}}}}}
+    const binding={...selected.mapping,providerSource:{...selected.mapping.providerSource,configuration:{...selected.mapping.providerSource.configuration,object:mixed}}}
+    const original=JSON.stringify(binding)
+    const reopen=state.pickSource({...request,mapping:binding})
+    await flush();await flush()
+    assert.equal(selectors().length,1,'the saved relation stays editable')
+    assert.deepEqual(selectors()[0].props.value.related,{objectType:'middle',relation:'first',options:{reverse:true}})
+    const field=walk(root,node=>node.type==='a-select' && node.props['aria-label']==='引用属性')[0]
+    assert.deepEqual(field.props.options.map(option=>option.label),['负责站点','上级站点'])
+    assert.equal(field.props.options.find(option=>option.value===field.props.value).label,'负责站点')
+    assert.doesNotMatch(textContent(root),/stationId|first →|endpoint/)
+    assert.equal(catalogs().length,0)
+    assert.doesNotMatch(textContent(root),/继续关联|选择其他数据来源/)
+    assert.equal((textContent(root).match(/Value/g) || []).length,1)
+    walk(root,node=>node.type==='a-button' && textContent(node).includes('更多方式'))[0].props.onClick()
+    await flush()
+    assert.ok(field.props.options.some(item=>item.label==='负责团队'))
+    const extra=field.props.options.find(item=>item.value==='extend')
+    assert.ok(extra)
+    field.props.onChange(extra.value);await flush();await flush()
+    assert.equal(selectors().length,2)
+    assert.equal(selectors()[1].props.options.origins[0].root.objectType,'endpoint')
+    assert.deepEqual(state.relation.value,mixed,'opening another level must not edit the binding')
+    walk(root,node=>node.type==='a-button' && textContent(node).includes('取消'))[0].props.onClick()
+    await flush();await flush()
+    assert.equal(selectors().length,1)
+    field.props.onChange(undefined);await flush()
+    assert.deepEqual(state.relation.value.related,{objectType:'middle',relation:'first',options:{reverse:true}})
+    state.cancel();assert.equal(await reopen,undefined)
+    assert.equal(JSON.stringify(binding),original)
     const fixed=state.pickSource({...request,purpose:'declaration',context:{ownerType:'root',ownerId:'',targetType:'root'}})
     state.changeObjectType('customType');await flush();await flush()
     const navigator=walk(root,node=>node.type==='object-navigator-contract')[0]
@@ -200,7 +268,7 @@ test('source fields wire one public relation selector and preserve reverse paths
     const single=state.pickSource({context:{ownerType:'root',ownerId:'one',targetType:'root',targetId:'one'},input})
     await flush();await flush()
     assert.equal(selectors().length,1)
-    assert.deepEqual(selectors()[0].props.options.targetTypes,['endpoint'])
+    assert.equal(selectors()[0].props.options.targetTypes,undefined,'reference navigation can start from an intermediate type')
     const defaultNavigator=walk(root,node=>node.type==='object-navigator-contract')[0]
     assert.equal(defaultNavigator.props.type,'endpoint')
     assert.equal(defaultNavigator.props.source,undefined)
@@ -211,9 +279,59 @@ test('source fields wire one public relation selector and preserve reverse paths
     state.cancel();await single
     const recipe=state.pickSource({...request,input});await flush();await flush()
     assert.equal(walk(root,node=>node.type==='object-navigator-contract').length,0)
-    assert.deepEqual(selectors()[0].props.options.targetTypes,['endpoint'])
+    assert.equal(selectors()[0].props.options.targetTypes,undefined)
+    selectors()[0].props.choose({objectType:'root',related:{relation:'first',options:{reverse:true},objectType:'middle'}})
+    await flush();await flush()
+    assert.equal(state.needsTarget.value,true)
+    assert.equal(state.open.value,true)
+    assert.equal(state.canConfirm.value,false)
+    assert.equal(state.business.methods.value.length,0)
     selectors()[0].props.choose(path);await flush();await flush()
     const defaultSelection=await recipe
     assert.deepEqual(defaultSelection.mapping.providerSource.configuration.object,path)
+    const directorySource=directory['/relation/objects/middle/providers'][0]
+    const [,originalLink,preferredLink]=directorySource.metadata.properties
+    preferredLink.expands.reference.defaultNavigation=true
+    const start={objectType:'root',related:{objectType:'middle',relation:'first',options:{reverse:true}}}
+    const preferred={...start,related:{...start.related,next:{objectType:'endpoint',options:{reference:{providerId:'places',property:'parentStation'}}}}}
+    const automatic=state.pickSource({...request,input});await flush()
+    selectors()[0].props.choose(start);await flush();await flush()
+    assert.deepEqual(state.relation.value,preferred,'a new route follows the unique default to the requested type')
+    if(state.open.value) state.confirm()
+    assert.deepEqual((await automatic).mapping.providerSource.configuration.object,preferred)
+    const existing=state.pickSource({...request,input,mapping:binding});await flush();await flush()
+    assert.deepEqual(state.relation.value,mixed,'a saved alternative takes precedence')
+    const referenceControl=()=>walk(root,node=>node.type==='a-select' && node.props['aria-label']==='引用属性')[0]
+    assert.equal(referenceControl().props.options.find(item=>item.value===referenceControl().props.value).label,'负责站点')
+    referenceControl().props.onChange(undefined);await flush();await flush()
+    assert.deepEqual(state.relation.value,start,'clearing a saved reference does not reapply the default')
+    assert.equal(referenceControl().props.options.length,1)
+    walk(root,node=>node.type==='a-button' && textContent(node).includes('更多方式'))[0].props.onClick();await flush()
+    const explicit=referenceControl().props.options.find(item=>item.label==='负责站点')
+    referenceControl().props.onChange(explicit.value);await flush();await flush()
+    assert.deepEqual(state.relation.value,mixed)
+    state.cancel();await existing
+    assert.equal(JSON.stringify(binding),original)
+    for(const incomplete of [false,true]){
+      originalLink.expands.reference.defaultNavigation=!incomplete
+      directorySource.status=incomplete ? 'unavailable' : 'available'
+      const manual=state.pickSource({...request,input});await flush()
+      selectors()[0].props.choose(start);await flush();await flush()
+      assert.deepEqual(state.relation.value,start,incomplete ? 'incomplete models require a choice' : 'ambiguous defaults require a choice')
+      assert.equal(state.canConfirm.value,false)
+      state.cancel();await manual
+    }
+    directorySource.status='available'
+    denied=true
+    const restricted=state.pickSource({...request,input});await flush()
+    selectors()[0].props.choose(start);await flush();await flush()
+    assert.deepEqual(state.relation.value,start)
+    assert.equal(state.canConfirm.value,false)
+    assert.match(textContent(root),/加载失败/)
+    state.cancel();await restricted
+    denied=false
+    const event=state.pickSource({...request,input,scheduled:false});await flush()
+    assert.deepEqual(selectors()[0].props.options.targetTypes,['endpoint'],'direct relations still respect the template when references are unavailable')
+    state.cancel();await event
   } finally {app.unmount();state.cancel();scope.stop()}
 })

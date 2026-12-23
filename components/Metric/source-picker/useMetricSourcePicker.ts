@@ -13,6 +13,7 @@ import { metricSourceTerms, type MetricPropertyOption } from './metricSources'
 import { useMetricOutputSources } from './useMetricOutputSources'
 import { useMetricMemberStatistics } from './useMetricMemberStatistics'
 import { useBusinessSources } from './sources/useBusinessSources'
+import { editRelation } from './sources/metricRelation'
 import { metricHostMessages } from './messages'
 import { mappingSourceKind, sourceMethodMatches, sourceReferenceMatches, propertyMethod, sourceItems, sourceGroups, type SourceItem, type SourceMethod } from './sources/catalog'
 
@@ -67,14 +68,15 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const suggestedSources = computed(()=>request.value?.hint?.sources || [])
   const businessObject = computed(()=>{
     if (relation.value) {
-      let endpoint = relation.value.objectType
-      for (let next = relation.value.related; next; next = next.next) endpoint = next.objectType
+      const {endpoint} = editRelation(relation.value.objectType, relation.value)
       return {type:endpoint,id:'',name:object.value.name}
     }
     return currentMember.value && request.value ? {type:request.value.context.ownerType,id:request.value.context.scope === 'type' ? '' : request.value.context.ownerId,name:object.value.name} : object.value
   })
   const queriesVisible = computed(()=>request.value?.purpose !== 'reference' && (!!relation.value || recipeActive.value || showAllSources.value || !suggestedSources.value.length || suggestedSources.value.some(kind=>['businessQuery','businessEvent'].includes(kind)) || ['businessQuery','businessEvent'].includes(category.value)))
-  const business = useBusinessSources(request,businessObject,queriesVisible,relation)
+  const needsTarget = computed(()=>recipeActive.value && (relation.value ? businessObject.value.type !== defaultRecipe.value?.objectType
+    : currentMember.value && request.value?.context.scope==='children' && defaultRecipe.value?.objectType!==request.value.context.ownerType))
+  const business = useBusinessSources(request,businessObject,computed(()=>queriesVisible.value && !needsTarget.value),relation)
   const metricSources = useMetricOutputSources(request,deviceId,computed(()=>open.value && !choosingObject.value && !relation.value && !inherited.value),object)
   const statistics = useMetricMemberStatistics(request,builtinScope,includeChildren,finish)
   const methods = computed<SourceMethod[]>(()=>(relation.value ? business.methods.value : [
@@ -232,7 +234,10 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   }
   function selectRelation(value?:MetricRelation) {
     if (!request.value) return
+    const previousType = relation.value && businessObject.value.type
     relation.value = value?.related ? {objectType:targetType.value,related:value.related} : undefined
+    // 同类型的关联终点共享来源目录。只更新路径，保留当前查询、字段和未确认的参数。
+    if (previousType && relation.value && previousType === businessObject.value.type) return
     if(value && !value.related){
       const context=request.value.context
       objectType.value=inherited.value ? 'member' : context.targetType || context.ownerType
@@ -341,6 +346,6 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     deviceId,propertyId,category,scoped,propertyLoading,builtinLoading,builtinError,propertyError,
     choosingObject,canChangeObject,showAllSources,suggestedSources,historyInput,hasOwnerBuiltins,ownerBuiltin,canConfirm,requiresConfirmation,statistics,metricSources,business,
     items,groups,isRecommended,selected,method,selectedKey,methodKey,valuePath,fieldOptions,selectedField,issue,selectMethod,chooseMethod,pickSource,selectObject,selectDevice:selectObject,changeObjectType,changeObject,useOwner,objectTypesError,loadObjectTypes,
-    relation,selectRelation,targetType,defaultRecipe,recipeActive,browseSources,loadObject,loadProduct:loadObject,loadBuiltins,confirmMetric,confirm,cancel,finish}
+    relation,selectRelation,targetType,defaultRecipe,recipeActive,needsTarget,browseSources,loadObject,loadProduct:loadObject,loadBuiltins,confirmMetric,confirm,cancel,finish}
 }
 export type MetricSourcePickerState = ReturnType<typeof useMetricSourcePicker>

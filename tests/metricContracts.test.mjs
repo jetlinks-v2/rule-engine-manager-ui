@@ -28,6 +28,28 @@ const template = () => ({
   outputs: [{ metricId: 'hourEnergy', property: 'stored_energy', label: '小时电量', unit: 'kWh' }]
 })
 
+test('重选同一来源只改变字段顺序或缺省值时保留原绑定，实际的引用变化仍需保存', async () => {
+  const scope=effectScope(),raw=template(),initial=config()
+  const original={objectType:'space',related:{objectType:'meter',options:{reference:{providerId:'location',property:'primary'}}}}
+  const mapping={kind:'provider',id:'$',providerSource:{provider:'objects',sourceType:'property',configuration:{object:original,property:'energy'}}}
+  initial.inputMappings.meter={...structuredClone(mapping),includeChildren:false}
+  const picker=Object.assign(async()=>({mapping,label:'旧名称'}),{describe:async()=>({meter:{label:'位置 → 主表 / 电量'}})})
+  const editor=scope.run(()=>useMetricEditor(ref({ownerType:'space',ownerId:'floor2',editable:true}),ref(initial),ref(picker),{
+    getConfig:async()=>initial,selectable:async()=>[],configTemplate:async()=>raw,
+  }))
+  try {
+    await flush()
+    mapping.providerSource.configuration={property:'energy',object:{related:original.related,objectType:'space'}}
+    await editor.choose(raw.inputDefinitions[0]);await flush()
+    assert.equal(editor.dirty.value,false)
+    assert.equal(editor.sourceLabels.value.meter,'位置 → 主表 / 电量')
+    mapping.providerSource.configuration.object={...original,related:{...original.related,options:{reference:{providerId:'location',property:'backup'}}}}
+    await editor.choose(raw.inputDefinitions[0]);await flush()
+    assert.equal(editor.dirty.value,true)
+    assert.equal(editor.draft.value.inputMappings.meter.providerSource.configuration.object.related.options.reference.property,'backup')
+  } finally {scope.stop()}
+})
+
 test('来源全部绑定并解析成功后清除旧绑定错误，解析失败和独立保存错误保留', async () => {
   const scope=effectScope(),raw=template(),initial={...config(),inputMappings:{}}
   let finishDescription
