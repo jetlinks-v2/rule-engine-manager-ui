@@ -1,10 +1,9 @@
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
-import type { MetricSourceReference, MetricSourceRequest, MetricSourceSelection } from '../../types'
+import type { MetricRelation, MetricSourceReference, MetricSourceRequest, MetricSourceSelection } from '../../types'
 import { metricSourceSchema, metricSourceSemantics } from '../../sourceSchema'
 import { loadObjectSourceCapabilities, loadTypeSourceCapabilities, type BusinessCommand, type ObjectSourceCapability } from '../../../../api/metricBusinessSources'
 import { describeMetricProvider } from '../../../../api/metricSources'
 import { queryOutputs, sourceFieldGroup, sourceReferenceMatches, type SourceMethod } from './catalog'
-import type { VariableObjectSpec } from '@jetlinks-web-core/types/relation'
 
 function copySource(source:MetricSourceReference):MetricSourceReference {
   const configuration={...source.configuration}
@@ -13,7 +12,7 @@ function copySource(source:MetricSourceReference):MetricSourceReference {
 }
 
 /** 来源只消费指标管理返回的桥接声明；元数据发现不执行查询。 */
-export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>, object:Ref<{type:string;id:string;name:string}>, visible:Ref<boolean>, relation:Ref<VariableObjectSpec | undefined> = ref()) {
+export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>, object:Ref<{type:string;id:string;name:string}>, visible:Ref<boolean>, relation:Ref<MetricRelation | undefined> = ref()) {
   const methods = ref<SourceMethod[]>([]), loading = ref(false), failed = ref(false)
   const selected = ref<SourceMethod>(), parameters = ref<Record<string,unknown>>({})
   let generation = 0
@@ -37,7 +36,7 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
   async function describe(capability:ObjectSourceCapability, target:{type:string;id:string}):Promise<SourceMethod[]> {
     // 原生物消息已按实例物模型投影为属性/事件，不重复展示同一个订阅入口。
     if (relationScope.value && (capability.reference.provider !== 'objects' || !['property','query'].includes(capability.kind) || !capability.capabilities?.includes('current'))) return []
-    if (capability.kind === 'action' || capability.event?.transport === 'thingMessage' || request.value?.context.scope === 'children') return []
+    if (capability.kind === 'action' || capability.event?.transport === 'thingMessage') return []
     const event = capability.kind === 'event'
     const property = capability.kind === 'property'
     let command:BusinessCommand | undefined, schema:Record<string,unknown>
@@ -67,7 +66,7 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
   async function load() {
     const token = ++generation, target = {...object.value}
     methods.value = []; selected.value = undefined; parameters.value = {}; failed.value = false
-    loading.value = !!request.value && (!!target.id || typeScope.value || relationScope.value) && visible.value
+    loading.value = !!request.value && (relationScope.value || request.value.context.scope !== 'children' && (!!target.id || typeScope.value)) && visible.value
     if (!loading.value) return
     try {
       const capabilities = await (typeScope.value || relationScope.value ? loadTypeSourceCapabilities(target.type) : loadObjectSourceCapabilities(target.type,target.id))
@@ -98,7 +97,7 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
     if (original && sourceReferenceMatches(original,config)
       && original.configuration.valuePath === config.configuration.valuePath) config.configuration = {...original.configuration,...config.configuration}
     if (!relationScope.value && original?.configuration.object) delete config.configuration.object
-    const member = request.value?.context.scope === 'children'
+    const member = !relation.value && request.value?.context.scope === 'children'
     const subject = typeScope.value || relationScope.value ? undefined : request.value?.mapping?.providerSource?.subject
     if(typeScope.value){delete config.configuration.thingId;delete config.configuration.subject}
     if (relation.value) {

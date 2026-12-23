@@ -8,14 +8,13 @@ import { resolveMetricResultType } from '../template/resultTypes'
 import { metricSourceFields, metricSourceMatchesInput, metricSourceSemantics } from '../sourceSchema'
 import { loadMetricObjectSources, loadMetricTypeSources, loadMetricBuiltins, type MetricOutputSource } from '../../../api/metricSources'
 import { loadMetricObjectTypes, queryMetricNavigationObjects, type SourceObjectType } from '../../../api/metricBusinessSources'
-import type { MetricInputMapping, MetricSourcePicker, MetricSourceSelection } from '../types'
+import type { MetricInputMapping, MetricRelation, MetricSourcePicker, MetricSourceSelection } from '../types'
 import { metricSourceTerms, type MetricPropertyOption } from './metricSources'
 import { useMetricOutputSources } from './useMetricOutputSources'
 import { useMetricMemberStatistics } from './useMetricMemberStatistics'
 import { useBusinessSources } from './sources/useBusinessSources'
 import { metricHostMessages } from './messages'
 import { mappingSourceKind, sourceMethodMatches, sourceReferenceMatches, propertyMethod, sourceItems, sourceGroups, type SourceItem, type SourceMethod } from './sources/catalog'
-import type { VariableObjectSpec } from '@jetlinks-web-core/types/relation'
 
 /** 一个宿主只有一个选择生命周期；对象、目录、参数与迟到响应在同一代内归属。 */
 export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
@@ -27,7 +26,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
       ? messages[targetType.value === 'device' ? 'currentDevice' : 'currentObject'] : objectName.value || objectId.value}
   })
   const objectTypes = ref<SourceObjectType[]>([])
-  const relation = ref<VariableObjectSpec>()
+  const relation = ref<MetricRelation>()
   const browseSources=ref(false)
   const defaultRecipe=computed(()=>request.value?.initialSource || (request.value && !['declaration','reference'].includes(request.value.purpose || '') ? request.value.input.defaultSource : undefined))
   const recipeActive=computed(()=>!!defaultRecipe.value && !browseSources.value && (!request.value?.mapping
@@ -177,8 +176,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     propertyError.value = false; builtinError.value = false
     const mapping = next.mapping, context = next.context
     const savedObject = mapping?.providerSource?.configuration.object
-    relation.value = savedObject && typeof savedObject === 'object' && (savedObject as VariableObjectSpec).related
-      ? {objectType:context.targetType || context.ownerType,related:(savedObject as VariableObjectSpec).related} : undefined
+    relation.value = savedObject?.related ? {objectType:context.targetType || context.ownerType,related:savedObject.related} : undefined
     const remembered = !mapping && next.purpose === 'declaration' && next.session === lastDeclaration?.session ? lastDeclaration : undefined
     const mappedId = mapping?.thingId || String(mapping?.providerSource?.configuration.thingId || '')
     objectType.value = inherited.value && !mappedId && (!mapping?.thingType || mapping.thingType === targetType.value) ? 'member' : mapping?.thingType || remembered?.type || (next.purpose === 'declaration' ? 'device' : targetType.value)
@@ -232,8 +230,8 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     choosingObject.value = false; selectedKey.value = ''; methodKey.value = ''; propertyId.value = ''; restore = false; business.selected.value = undefined
     statistics.close(); await loadObject()
   }
-  function selectRelation(value?:VariableObjectSpec) {
-    if (!request.value || request.value.context.scope === 'children') return
+  function selectRelation(value?:MetricRelation) {
+    if (!request.value) return
     relation.value = value?.related ? {objectType:targetType.value,related:value.related} : undefined
     if(value && !value.related){
       const context=request.value.context
