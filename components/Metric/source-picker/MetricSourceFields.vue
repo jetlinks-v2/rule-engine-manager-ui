@@ -4,11 +4,10 @@
     <p v-if="state.request.value?.purpose === 'declaration'" class="source-note">{{ t('referenceHelp') }}</p>
     <template v-if="state.request.value">
       <div v-if="!state.statistics.active.value && state.request.value.purpose !== 'reference' && (state.request.value.context.scope !== 'children' || currentNavigation || state.relation.value)" class="source-related">
-        <span>{{ t('relatedObject') }}</span>
         <MetricRelationPath :root="state.targetType.value" :value="state.relation.value" :references="currentNavigation"
           :target="state.recipeActive.value ? state.defaultRecipe.value?.objectType : undefined" @change="state.selectRelation" />
       </div>
-      <component :is="state.canChangeObject.value ? 'button' : 'div'" v-if="!state.relation.value && !state.statistics.active.value && !state.choosingObject.value" class="source-object" :type="state.canChangeObject.value ? 'button' : undefined" @click="state.changeObject">
+      <component :is="state.canChangeObject.value ? 'button' : 'div'" v-if="!state.relation.value && !state.needsTarget.value && !state.statistics.active.value && !state.choosingObject.value" class="source-object" :type="state.canChangeObject.value ? 'button' : undefined" @click="state.changeObject">
         <AIcon :type="objectIcon" /><span class="source-object__copy"><b>{{ state.object.value.name || t('chooseObject') }}</b><small>{{ state.request.value.context.scope === 'type' && state.currentMember.value ? t('relativeTypeHint',{type:state.request.value.context.label}) : state.currentMember.value ? t('currentDeviceHint') : state.canChangeObject.value ? `${objectTypeLabel} · ${t('changeObject')}` : t('boundObjectHint',{type:objectTypeLabel}) }}</small></span><AIcon v-if="state.canChangeObject.value" type="SwapOutlined" />
       </component>
       <a-button v-if="state.recipeActive.value && state.choosingObject.value" type="link" size="small" @click="state.browseSources.value=true">{{ t('chooseOtherSource') }}</a-button>
@@ -27,29 +26,33 @@
       <MetricMemberStatistics v-else-if="state.statistics.active.value" class="source-statistics" :state="state.statistics" :scope-label="state.object.value.name" :include-children="state.includeChildren.value" />
       <template v-else>
         <p v-if="state.request.value.purpose==='reference'" class="source-note">{{ t('existingMetricHelp') }}</p>
-        <a-button v-if="state.request.value.purpose!=='reference' && state.suggestedSources.value.length" type="link" size="small" @click="state.showAllSources.value = !state.showAllSources.value">{{ t(state.showAllSources.value ? 'suggestedSources' : 'allSources') }}</a-button>
-        <p v-if="state.request.value.purpose !== 'declaration' && state.request.value.purpose !== 'reference'" class="source-note">{{ t(state.historyInput.value ? 'readingHistory' : 'readingCurrent') }}</p>
+        <a-button v-if="!state.relation.value && !state.recipeActive.value && state.request.value.purpose!=='reference' && state.suggestedSources.value.length" type="link" size="small" @click="state.showAllSources.value = !state.showAllSources.value">{{ t(state.showAllSources.value ? 'suggestedSources' : 'allSources') }}</a-button>
+        <p v-if="!state.relation.value && !state.needsTarget.value && state.request.value.purpose !== 'declaration' && state.request.value.purpose !== 'reference'" class="source-note">{{ t(state.historyInput.value ? 'readingHistory' : 'readingCurrent') }}</p>
         <MetricRequestFailure v-if="state.propertyError.value" :message="t('failed')"><template #action><a-button type="link" size="small" @click="state.loadObject">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <MetricRequestFailure v-if="state.builtinError.value" :message="t('builtinFailed')"><template #action><a-button type="link" size="small" @click="state.loadBuiltins">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <MetricRequestFailure v-if="state.business.failed.value" :message="t('businessFailed')"><template #action><a-button type="link" size="small" @click="state.business.load">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <MetricRequestFailure v-if="state.metricSources.error.value" :message="t('metricsFailed')"><template #action><a-button type="link" size="small" @click="state.metricSources.load">{{ t('retry') }}</a-button></template></MetricRequestFailure>
         <div v-if="catalogLoading" class="source-note" role="status"><a-spin size="small" /> {{ t('sourceLoading') }}</div>
-        <section v-if="state.recipeActive.value" class="source-recipe">
+        <section v-if="state.recipeActive.value || singleSource" class="source-recipe">
+          <span v-if="state.relation.value && !state.needsTarget.value" class="source-recipe__label">{{ t('readData') }}</span>
           <p v-if="state.method.value && (!state.method.value.valueType || state.selectedField.value)"><b>{{ state.selected.value?.name }}</b><span v-if="state.selectedField.value?.label"> / {{ state.selectedField.value.label }}</span></p>
-          <p v-else-if="!catalogLoading" class="source-note">{{ t('defaultSourceUnavailable') }}</p>
-          <a-button type="link" size="small" @click="state.browseSources.value=true">{{ t('chooseOtherSource') }}</a-button>
+          <button v-else-if="singleSource" type="button" class="source-object" @click="selectNode([singleSource.key])">
+            <span class="source-object__copy">{{ singleSource.title }}</span><AIcon type="RightOutlined" />
+          </button>
+          <p v-else-if="!catalogLoading && !state.needsTarget.value" class="source-note">{{ t('defaultSourceUnavailable') }}</p>
+          <a-button v-if="!singleSource && !catalogLoading" type="link" size="small" @click="state.browseSources.value=true">{{ t('chooseOtherSource') }}</a-button>
         </section>
         <NavigationTree v-else class="source-catalog" :tree-data="tree" searchable :search-placeholder="t(state.request.value.purpose==='reference' ? 'searchMetric' : 'searchData')" :search-label="t(state.request.value.purpose==='reference' ? 'searchMetric' : 'searchData')" :default-expand-depth="2" :selected-keys="selectedTreeKeys" :get-search-text="treeSearchText" @select="selectNode">
           <template #title="node">
             <SourceItemRow v-if="node.item && !node.fieldPath.length" :item="node.item" :selected="selectedTreeKeys.includes(node.key)" :recommended="state.isRecommended(node.item)" :declaration="state.request.value.purpose==='declaration'" :reference="state.request.value.purpose==='reference'" />
             <span v-else>{{ node.title || t('ungrouped') }}</span>
           </template>
-          <template #node-meta="node"><span class="source-meta"><small v-if="node.unit || !node.fieldPath?.length && node.item?.methods[0].unit">{{ node.unit || node.item?.methods[0].unit }}</small><small v-if="node.item && !node.fieldPath?.length && state.request.value.purpose!=='declaration'">{{ [...new Set(node.item.methods.flatMap(method=>method.capabilities))].map(value=>t(`capability_${value}`)).join(' · ') }}</small></span></template>
+          <template #node-meta="node"><span class="source-meta"><small v-if="node.unit || !node.fieldPath?.length && node.item?.methods[0].unit">{{ node.unit || node.item?.methods[0].unit }}</small><small v-if="node.item && !node.fieldPath?.length && state.request.value.purpose!=='declaration'">{{ capabilityText(node) }}</small></span></template>
           <template #empty><a-empty v-if="!catalogLoading" :description="t(state.request.value.purpose==='reference' ? 'noExistingMetrics' : 'noData')" :image-style="{height:'36px'}" /></template>
         </NavigationTree>
         <a-alert v-if="state.category.value === 'unsupported'" type="info" show-icon :message="t('unsupported')" />
-        <div v-if="(state.request.value.purpose !== 'declaration' || state.method.value?.valueType?.type === 'object' || !!state.method.value?.command?.inputs?.length) && state.selected.value && state.method.value" class="source-selection">
-          <b>{{ state.selected.value.name }}</b>
+        <div v-if="(state.request.value.purpose !== 'declaration' || state.method.value?.valueType?.type === 'object' || !!state.method.value?.command?.inputs?.length) && state.selected.value && state.method.value" class="source-selection" :class="{'source-selection--compact':singleSource}">
+          <b v-if="!state.recipeActive.value && !singleSource">{{ state.selected.value.name }}</b>
           <a-radio-group v-if="state.selected.value.methods.length > 1" :value="state.methodKey.value" size="small" @change="state.selectMethod(state.selected.value!.methods.find(method=>method.key === $event.target.value)!)"><a-radio-button v-for="method in state.selected.value.methods" :key="method.key" :value="method.key">{{ t(method.kind === 'businessEvent' ? 'readOnReport' : 'readOnQuery') }}</a-radio-button></a-radio-group>
           <p v-if="selectedDescription" class="source-note">{{ selectedDescription }}</p>
           <p v-if="state.issue(state.method.value)" class="source-note" role="status">{{ t(state.issue(state.method.value)!) }}</p>
@@ -99,7 +102,17 @@ const selectedTreeKeys=computed(()=>{
   const key=sourceTreeSelectedKey(tree.value,props.state.selectedKey.value,props.state.valuePath.value)
   return key ? [key] : []
 })
+// 只折叠关联目录里唯一可选的完整数据项。字段树和多项选择保持原有导航。
+const singleSource=computed(()=>{
+  if(!props.state.relation.value || catalogLoading.value || tree.value.length!==1)return
+  const root=tree.value[0]
+  const node=root.item ? root : root.children?.length===1 ? root.children[0] : undefined
+  if(node?.selectable && !node.children?.length && (!props.state.method.value || selectedTreeKeys.value.includes(node.key)))return node
+})
 const treeSearchText=sourceTreeSearchText
+function capabilityText(node:SourceTreeNode) {
+  return [...new Set(node.item?.methods.flatMap(method=>method.capabilities))].map(value=>t(`capability_${value}`)).join(' · ')
+}
 function selectNode(keys:(string | number)[]) {
   function find(nodes:SourceTreeNode[]):SourceTreeNode | undefined {
     for(const node of nodes){if(node.key===keys[0])return node;const child=node.children && find(node.children);if(child)return child}
@@ -122,11 +135,19 @@ function selectNode(keys:(string | number)[]) {
 .source-object small,.source-note { color:var(--ink-3); line-height:1.5 }.source-note { margin:0 }
 .source-related,.source-object-query,.source-scope { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0 }
 .source-scope .active { color:var(--accent) }.source-object-query :deep(.ant-select) { min-width:132px }
+.source-recipe { display:flex; align-items:center; flex-wrap:wrap; gap:4px; justify-content:space-between }
+.source-recipe__label { flex-basis:100%; font-weight:500 }
+.source-recipe p { margin:0; min-width:0; overflow-wrap:anywhere }
+.source-recipe__label+p { font-size:14px; color:var(--ink-1) }
+.source-recipe .source-object { font-size:14px; text-align:start }
+.source-recipe .source-object__copy { overflow-wrap:anywhere }
+.source-recipe .ant-btn-link { padding:0; height:auto; font-size:inherit }
 .source-catalog,.source-object-directory { min-height:160px; height:360px; flex:1 }
-.metric-source-fields--inline { height:100%; min-height:0; overflow:hidden }.metric-source-fields--inline>* { flex:none }
+.metric-source-fields--inline { height:100%; min-height:0; overflow:auto }.metric-source-fields--inline>* { flex:none }
 .metric-source-fields--inline>.source-catalog,.metric-source-fields--inline>.source-object-directory,.metric-source-fields--inline>.source-statistics { flex:1; min-height:0; height:auto }
 .metric-source-fields--inline>.source-statistics { overflow:auto }
 .source-selection { display:grid; gap:8px; border-top:1px solid var(--line); padding-top:10px; min-width:0 }.source-selection>b { font-weight:500 }
+.source-selection--compact { border:0; padding-top:0 }
 .source-meta { display:flex; align-items:center; gap:8px; color:var(--ink-3) }
 footer { display:flex; justify-content:flex-end }
 </style>

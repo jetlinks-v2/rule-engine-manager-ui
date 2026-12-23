@@ -19,8 +19,8 @@ export interface MetricInputMapping {
 }
 /** 普通关系保留 ObjectSpec 原结构。引用步只保存模型声明的来源、属性和目标类型。 */
 export type ReferenceStep = {objectType:string;options:{reference:{providerId:string;property:string}}}
-export type MetricRelationStep = (ReferenceStep | Omit<RelationSpec,'next'>) & {next?:MetricRelationStep}
-export type MetricRelation = Omit<ObjectSpec,'related'> & {related?:MetricRelationStep}
+export type MetricRelationStep = RelationSpec
+export type MetricRelation = ObjectSpec
 
 /** 业务选择器引用原事件/对象能力；公共组件只传递固定配置，不解释业务字段或执行查询。 */
 export interface MetricSourceReference {

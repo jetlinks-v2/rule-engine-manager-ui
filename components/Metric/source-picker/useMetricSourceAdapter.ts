@@ -14,6 +14,8 @@ import MetricSourceFields from './MetricSourceFields.vue'
 import { useMetricSourcePicker } from './useMetricSourcePicker'
 import { metricHostMessages } from './messages'
 import { sourceKindIcon } from './sources/catalog'
+import { editRelation } from './sources/metricRelation'
+import type { metricPathCatalog } from '../../../api/metricReferences'
 
 /** 公开来源适配：调用者仅消费 picker 与 host，不依赖设备模块私有弹窗状态。 */
 export function useMetricSourceAdapter(context: Ref<MetricContext>) {
@@ -31,6 +33,7 @@ export function useMetricSourceAdapter(context: Ref<MetricContext>) {
   const editor = defineComponent({ name:'MetricDeviceSourceEditor', setup:() => () => h(MetricSourceFields, { state, inline:true }) })
   /** 一次编辑按对象去重取元数据；失败逐输入反馈，不复用其他会话的授权结果。 */
   async function describe(owner:MetricContext, mappings:Record<string, MetricInputMapping>) {
+    let paths:Promise<ReturnType<typeof metricPathCatalog>> | undefined
     const reads = new Map<string, ReturnType<typeof loadMetricDevice>>()
     const metrics = new Map<string, ReturnType<typeof loadMetricOutput>>()
     const builtins = new Map<string, ReturnType<typeof loadMetricBuiltins>>()
@@ -55,7 +58,18 @@ export function useMetricSourceAdapter(context: Ref<MetricContext>) {
           }
           const result = await describeMetricProvider({id:mapping.id,provider:reference.provider,thingType:mapping.thingType || owner.targetType || owner.ownerType,sourceType:reference.sourceType,configuration:{...reference.configuration,thingId}})
           const schema = metricSourceSchema(result.schema)
-          return [id,{label:result.name,detail:member ? memberLabel : thingId,valueType:reference.provider === 'events' ? metricSourceField(schema,String(reference.configuration.valuePath || mapping.id)) : schema,capabilities:result.capabilities}]
+          let detail = member ? memberLabel : thingId
+          const object = reference.configuration.object
+          if (reference.provider === 'objects' && object?.related) {
+            const {steps,endpoint} = editRelation(object.objectType,object)
+            paths ??= import('../../../api/metricReferences').then(module=>module.metricPathCatalog())
+            const [path,parameters] = await Promise.all([
+              paths.then(catalog=>catalog.path(object.objectType,steps)).catch(()=>undefined),
+              paths.then(catalog=>catalog.queryDetail(endpoint,reference.configuration)).catch(()=>undefined),
+            ])
+            detail = [path ? `${memberLabel} → ${path}` : t('pathUnavailable'),parameters].filter(Boolean).join('\n')
+          }
+          return [id,{label:result.name,detail,valueType:reference.provider === 'events' ? metricSourceField(schema,String(reference.configuration.valuePath || mapping.id)) : schema,capabilities:result.capabilities}]
         }
         if (mapping.kind === 'builtin') {
           const type = mapping.thingType || owner.targetType || owner.ownerType
