@@ -929,7 +929,7 @@ export const metricJapaneseMessages = {
   resultsLimit:'読み取り上限内の最近の記録のみ表示しています。以前の記録は取得されていません。',
   selectRequired:'先にテンプレートを選択してください',
   confirmDisable:'無効化すると新しい計算を停止し、履歴は保持します',
-  runtimeSourceIncompatible:'参照元はこの集計方法または値の時点に対応していません。入力設定を確認してください。', runtimeSourceFailed:'参照元を読み取れません。確認して再試行してください。', runtimeSourceDenied:'参照元へのアクセス権を確認してください。', runtimeLoadFailed:'設定を読み込めません。設定内容を確認してください。', runtimeExecutionFailed:'計算に失敗しました。実行診断を確認してください。',
+  runtimeSourceIncompatible:'参照元はこの集計方法または値の時点に対応していません。入力設定を確認してください。', runtimeSourceFailed:'参照元を読み取れません。確認して再試行してください。', runtimeSourceDenied:'参照元へのアクセス権を確認してください。', runtimeLoadFailed:'設定を読み込めません。設定内容を確認してください。', sourceDetailUnavailable:'データソースの詳細を読み取れません。', runtimeExecutionFailed:'計算に失敗しました。実行診断を確認してください。',
   runtimePending:'稼働中のレプリカなし',
   runtimeLoaded:'準備完了',
   runtimeFailed:'実行時エラー',

@@ -73,7 +73,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     }
     return currentMember.value && request.value ? {type:request.value.context.ownerType,id:request.value.context.scope === 'type' ? '' : request.value.context.ownerId,name:object.value.name} : object.value
   })
-  const queriesVisible = computed(()=>request.value?.purpose !== 'reference' && (!!relation.value || recipeActive.value || showAllSources.value || !suggestedSources.value.length || suggestedSources.value.some(kind=>['businessQuery','businessEvent'].includes(kind)) || ['businessQuery','businessEvent'].includes(category.value)))
+  const queriesVisible = computed(()=>request.value?.purpose !== 'reference' && (!!relation.value || recipeActive.value || showAllSources.value || !suggestedSources.value.length || suggestedSources.value.some(kind=>['property','businessQuery','businessEvent'].includes(kind)) || ['businessQuery','businessEvent'].includes(category.value)))
   const business = useBusinessSources(request,businessObject,queriesVisible,relation)
   const metricSources = useMetricOutputSources(request,deviceId,computed(()=>open.value && !choosingObject.value && !relation.value && !inherited.value),object)
   const statistics = useMetricMemberStatistics(request,builtinScope,includeChildren,finish)

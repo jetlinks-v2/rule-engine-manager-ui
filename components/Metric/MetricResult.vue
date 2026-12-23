@@ -27,12 +27,15 @@
       </template>
       </a-spin>
       </MetricHistoryView>
-      <section v-if="configuration && sourceTemplate && output" class="metric-result__process">
-        <MetricExecutionProcess :template="sourceTemplate" :output="output" :value="processValue" :observation="execution">
-          <template #selection><strong>{{ t('executionProcess') }}</strong><time v-if="processValue">{{ t('evidenceComputedAt') }} {{ time(resultTime(processValue)) }}</time><small v-else>{{ t('executionSelectRecord') }}</small><a-button v-if="pinned" type="text" size="small" @click="followLatest"><AIcon type="UndoOutlined" />{{ t('executionFollowLatest') }}</a-button></template>
-        </MetricExecutionProcess>
-        <MetricSourceIssues :value="processValue" :template="sourceTemplate" :configuration="configuration" :disabled="configuration.state === 'disabled'" :editable="canEdit" @edit-source="emit('editSource',$event)" />
-        <MetricLineage definitions-only :configuration="configuration" :template="sourceTemplate" :output="output" :context="context" :value="processValue" />
+      <section v-if="configuration && output && (sourceTemplate || sourceUnavailable)" class="metric-result__process">
+        <template v-if="sourceConfiguration && sourceTemplate">
+          <MetricExecutionProcess :template="sourceTemplate" :output="output" :value="processValue" :observation="execution">
+            <template #selection><strong>{{ t('executionProcess') }}</strong><time v-if="processValue">{{ t('evidenceComputedAt') }} {{ time(resultTime(processValue)) }}</time><small v-else>{{ t('executionSelectRecord') }}</small><a-button v-if="pinned" type="text" size="small" @click="followLatest"><AIcon type="UndoOutlined" />{{ t('executionFollowLatest') }}</a-button></template>
+          </MetricExecutionProcess>
+          <MetricSourceIssues :value="processValue" :template="sourceTemplate" :configuration="sourceConfiguration" :disabled="configuration.state === 'disabled'" :editable="canEdit" @edit-source="emit('editSource',$event)" />
+          <MetricLineage definitions-only :configuration="sourceConfiguration" :template="sourceTemplate" :output="output" :context="context" :value="processValue" />
+        </template>
+        <small v-else class="metric-result__source-unavailable">{{ t('sourceDetailUnavailable') }}</small>
       </section>
       <MetricDisclosure v-if="processValue && !intervals && !recordHistory" :title="t('dataDetails')" icon="DatabaseOutlined"><MetricValueView :value="processValue" :output="output" :unit="output?.unit" :settings="settings" :labels="labels" /></MetricDisclosure>
       <MetricDisclosure :title="t('runtimeDiagnostics')" icon="DashboardOutlined"><MetricRuntimeFeedback :runtime="runtime" :has-value="!!current" :disabled="configuration?.state === 'disabled'" /></MetricDisclosure>
@@ -64,6 +67,7 @@ import { metricHistoryKey } from './useMetricTrends'
 import { useMetricResult } from './useMetricResult'
 import { useMetricExecution } from './useMetricExecution'
 import { useMetricSourceTemplate } from './useMetricSourceTemplate'
+import { useMetricSourceConfiguration } from './useMetricSourceConfiguration'
 import { metricInputDisplayUnit, statisticMessages } from './statisticPresentation'
 import { metricCardReading, metricResultFacts } from './resultSummary'
 import { metricOutputWithStorage, metricStorageMode } from './outputStorage'
@@ -108,7 +112,8 @@ function selectHistory(entry:HistoryEntry|undefined, fixed:boolean) {
 }
 function followLatest() { pinned.value = false; selection.value = undefined; selectionReset.value++ }
 watch(historyQueryKey,followLatest)
-const sourceTemplate = useMetricSourceTemplate(toRef(props,'template'),configuration,toRef(props,'context'),computed(()=>!inaccessible.value))
+const { configuration: sourceConfiguration, unavailable: sourceUnavailable } = useMetricSourceConfiguration(toRef(props,'reference'),toRef(props,'template'),configuration)
+const sourceTemplate = useMetricSourceTemplate(toRef(props,'template'),sourceConfiguration,toRef(props,'context'),computed(()=>!inaccessible.value))
 const readingUnit = computed(() => props.output?.unit || (!pinned.value && (!processValue.value?.dataVersion || processValue.value.dataVersion === configuration.value?.dataVersion)
   ? metricInputDisplayUnit(props.output,sourceTemplate.value,t) : undefined))
 watch(provider, () => { extensionFailed.value = false })
@@ -130,4 +135,5 @@ watch(provider, () => { extensionFailed.value = false })
 .metric-result__process { border-top:1px solid var(--line); padding-top:6px; display:grid; gap:6px; min-width:0 }
 .metric-result__process strong { font-size:13px; font-weight:500; color:var(--ink-2) }
 .metric-result__history-loading { min-height:240px; padding:16px 0 }
+.metric-result__source-unavailable { color:var(--ink-3); font-size:var(--fs-12,12px); line-height:1.7 }
 </style>

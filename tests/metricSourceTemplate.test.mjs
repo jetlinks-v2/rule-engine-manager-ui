@@ -6,6 +6,7 @@ import { createMetricLoader, flush } from './helpers/metricRuntime.mjs'
 const load = createMetricLoader()
 const { metricSourceTemplate, semanticValueText } = load('components/Metric/valueSemantics.ts')
 const { useMetricSourceTemplate } = load('components/Metric/useMetricSourceTemplate.ts')
+const { useMetricSourceConfiguration } = load('components/Metric/useMetricSourceConfiguration.ts')
 const { evidenceValue } = load('components/Metric/evidence.ts')
 const { executionFormula } = load('components/Metric/template/formula/execution.ts')
 const t = key => key
@@ -62,4 +63,38 @@ test('详情来源元数据仅在打开时读取，实时结果/同身份配置�
     pending[2].reject(new Error('unavailable')); await flush()
     assert.equal(view.value.inputDefinitions[0].valueType.type,'long')
   } finally {scope.stop()}
+})
+
+
+test('结果配置隐藏来源映射时，详情按目标补读完整配置；不把缺失映射误显示为未绑定', async () => {
+  const scope = effectScope(), calls = []
+  const reference = ref({ configId:'c', outputId:'value', targetType:'device', targetId:'one' })
+  const raw = ref(template())
+  const resultConfiguration = ref({ id:'c', inputMappings:{} })
+  const full = input => ({ id:'c', inputMappings:Object.fromEntries(raw.value.inputDefinitions.map(item => [item.id, { kind:'property', thingId:input, id:item.id }])) })
+  const view = scope.run(() => useMetricSourceConfiguration(reference, raw, resultConfiguration, {
+    getConfig: async (id, target) => { calls.push([id, target]); return full(target.targetId) },
+  }))
+  try {
+    await flush()
+    assert.equal(calls.length, 1)
+    assert.deepEqual(calls[0], ['c', { targetType:'device', targetId:'one' }])
+    assert.equal(view.configuration.value.inputMappings.at.thingId, 'one')
+    reference.value = { ...reference.value, targetId:'two' }
+    await flush()
+    assert.equal(calls.length, 2)
+    assert.equal(view.configuration.value.inputMappings.at.thingId, 'two')
+  } finally { scope.stop() }
+})
+
+test('完整配置读取失败时来源详情进入不可用状态，不回退为未绑定', async () => {
+  const scope = effectScope(), raw = ref(template())
+  const view = scope.run(() => useMetricSourceConfiguration(
+    ref({ configId:'c', outputId:'value' }), raw, ref({ id:'c', inputMappings:{} }), { getConfig: async () => { throw new Error('denied') } },
+  ))
+  try {
+    await flush()
+    assert.equal(view.configuration.value, undefined)
+    assert.equal(view.unavailable.value, true)
+  } finally { scope.stop() }
 })

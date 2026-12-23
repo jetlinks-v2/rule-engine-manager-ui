@@ -1,9 +1,17 @@
 <template>
   <div class="metric-panel" :class="{ 'metric-panel--device-detail': context.cardPresentation === 'device-detail' }">
     <MetricPanelHeader v-if="!hideIdentity"><template #identity><slot name="object-heading"><span class="metric-panel__object-icon"><AIcon type="DashboardOutlined" /></span><h3 :title="context.label">{{ context.label || t('title') }}</h3></slot><slot name="object-actions" /></template></MetricPanelHeader>
-    <div v-if="configurations.length || suppressEmpty || $slots['toolbar-start']" class="metric-panel__tools" :class="{'has-tools-start':!!$slots['toolbar-start'],'has-tools-end':!!$slots['toolbar-end']}">
-      <slot name="toolbar-start"><div v-if="!hideAdd" class="metric-panel__section-title">{{ t('currentResults') }} <small>{{ t('metricCount', { count: configurations.length }) }}</small></div></slot>
-      <div class="metric-panel__time">
+    <div v-if="configurations.length || suppressEmpty || $slots['toolbar-start']" class="metric-panel__tools" :class="{'has-tools-start':!!$slots['toolbar-start'],'has-tools-end':!!$slots['toolbar-end'],'is-inline-toolbar':inlineToolbar}">
+      <div v-if="inlineToolbar" class="metric-panel__filters">
+        <slot name="toolbar-start"><div v-if="!hideAdd" class="metric-panel__section-title">{{ t('currentResults') }} <small>{{ t('metricCount', { count: configurations.length }) }}</small></div></slot>
+        <MetricTimeRange v-model:range="trends.range.value" v-model:custom-range="trends.customRange.value" compact hide-label :presets="timeRangePresets" />
+        <div class="metric-panel__updates">
+          <MetricRefreshInterval v-if="configurations.length" v-model:value="refreshInterval" />
+          <a-button type="text" size="small" :aria-label="t('refresh')" :title="t('refresh')" :loading="loading" @click="refreshAll"><AIcon type="ReloadOutlined" /></a-button>
+        </div>
+      </div>
+      <slot v-else name="toolbar-start"><div v-if="!hideAdd" class="metric-panel__section-title">{{ t('currentResults') }} <small>{{ t('metricCount', { count: configurations.length }) }}</small></div></slot>
+      <div v-if="!inlineToolbar" class="metric-panel__time">
         <MetricTimeRange v-model:range="trends.range.value" v-model:custom-range="trends.customRange.value" :hide-label="!!$slots['toolbar-start']" :compact="!!$slots['toolbar-start']" />
         <div class="metric-panel__updates">
           <MetricRefreshInterval v-if="configurations.length" v-model:value="refreshInterval" />
@@ -11,7 +19,7 @@
         </div>
         <a-button v-if="context.editable && !hideAdd" type="primary" size="small" @click="openEditor()"><AIcon type="PlusOutlined" /> {{ t('add') }}</a-button>
       </div>
-      <slot name="toolbar-end" />
+      <div v-if="$slots['toolbar-end']" class="metric-panel__toolbar-end"><slot name="toolbar-end" /></div>
     </div>
     <div ref="viewport" class="metric-panel__data">
     <MetricRequestFailure v-if="actionError" :message="t('actionFailed')" :description="actionError" />
@@ -156,7 +164,7 @@ import { metricMessages } from './messages'
 import { configurationMessages } from './configuration/messages'
 import { useTypeActivation } from './configuration/useTypeActivation'
 import type { MetricApi, MetricAlarmReference, MetricTemplateReference, MetricConfig, MetricContext, MetricReference, MetricSourcePicker } from './types'
-const props = defineProps<{ context: MetricContext; keyword?:string; api?:MetricApi; stream?:{loading:boolean;hasMore:boolean;error?:string}; canManageConfiguration?:(config:MetricConfig)=>boolean; configurationContext?:(config:MetricConfig)=>MetricContext; pickSource?: MetricSourcePicker; initialReference?: MetricReference; initialTemplate?:MetricTemplateReference; detailLinkLabel?: string; hideIdentity?: boolean; hideAdd?:boolean; suppressEmpty?:boolean; linkedReadError?:string }>()
+const props = defineProps<{ context: MetricContext; keyword?:string; api?:MetricApi; stream?:{loading:boolean;hasMore:boolean;error?:string}; canManageConfiguration?:(config:MetricConfig)=>boolean; configurationContext?:(config:MetricConfig)=>MetricContext; pickSource?: MetricSourcePicker; initialReference?: MetricReference; initialTemplate?:MetricTemplateReference; detailLinkLabel?: string; hideIdentity?: boolean; hideAdd?:boolean; suppressEmpty?:boolean; linkedReadError?:string; inlineToolbar?:boolean; timeRangePresets?:('hour'|'day'|'week'|'month'|'year')[] }>()
 const emit = defineEmits<{ (event:'loadMore'):void; (event:'applyStarted'):void; (event:'refresh'):void; (event: 'openDetailLink', reference: MetricAlarmReference): void; (event:'inspectScope', selection:{memberType:string;templateId:string;group?:string}):void }>()
 const configEditor = ref<InstanceType<typeof MetricConfigEditor>>()
 async function requestDismiss() { if (!editorOpen.value || await configEditor.value?.canLeave()) dismissDrawer() }
@@ -315,12 +323,12 @@ defineExpose({create:()=>openEditor(),refresh:refreshAll,async canLeave(){if(edi
 .metric-panel__detail-shell :deep(.head-icon) { width:32px; height:32px; border-radius:8px }
 .metric-panel__detail-shell :deep(.drawer-body) { padding:10px 12px; gap:8px }
 .metric-panel__object-icon { display:grid; place-items:center; width:40px; height:40px; border-radius:var(--r-3,8px); color:var(--accent); background:var(--accent-soft); font-size:22px }
-.metric-panel__tools,.metric-panel__time { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2,8px); flex-wrap:wrap }
+.metric-panel__tools,.metric-panel__time,.metric-panel__filters,.metric-panel__toolbar-end { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2,8px); flex-wrap:wrap }
 .metric-panel__updates { display:inline-flex; align-items:center; gap:var(--space-1,4px) }
 .metric-panel__updates :deep(.ant-btn-sm) { height:32px }
 .metric-panel__time :deep(.metric-time-range__choices) { height:32px }
 .metric-panel__time :deep(.metric-time-range__choices button) { height:28px }
-.metric-panel__tools.has-tools-start{gap:8px 16px}.metric-panel__tools.has-tools-start .metric-panel__time{margin-left:auto}
+.metric-panel__tools.has-tools-start{gap:8px 16px}.metric-panel__tools.has-tools-start .metric-panel__time{margin-left:auto}.metric-panel__filters{flex:1;min-width:0;justify-content:flex-start}.metric-panel__tools.is-inline-toolbar{flex-wrap:nowrap;gap:8px 16px}.metric-panel__tools.is-inline-toolbar .metric-panel__filters{flex:0 1 auto;gap:8px 16px;overflow:visible}.metric-panel__tools.is-inline-toolbar .metric-panel__filters :deep(.metric-time-range){flex:none}.metric-panel__tools.is-inline-toolbar .metric-panel__updates{flex:none}.metric-panel__tools.is-inline-toolbar .metric-panel__toolbar-end{margin-left:auto;flex:none;gap:8px}
 .metric-panel__tools :deep(.metric-panel__search){flex:1 1 200px;max-width:280px;min-width:160px}
 .metric-panel__section-title { font-weight:600; font-size:var(--fs-14,14px) }
 .metric-panel__section-title small { color:var(--ink-2); font-size:var(--fs-12,12px); font-weight:400; margin-left:8px }

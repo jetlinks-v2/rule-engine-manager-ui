@@ -2078,10 +2078,10 @@ test('聚合、成员和本级视图共享一个公共导航入口并保留对�
   try{
     await flush();navigators.get('line')({ownerId:'a',label:'Line A'});await flush()
     assert.equal(findText(view.root,'a-button','viewCurrent'),undefined,'results are the initial task')
-    await openNavigation();nodes(view.root,'a-menu').find(node=>node.props.class==='metric-scope-panel__view-menu').props.onClick({key:'overview'});await ready;await flush()
+    await openNavigation();nodes(view.root,'a-segmented').find(node=>node.props.class==='metric-scope-panel__view-switch').props.onChange('overview');await ready;await flush()
     assert.ok(findText(view.root,'a-button','viewCurrent'));await openNavigation()
-    nodes(view.root,'a-menu').find(node=>node.props.class==='metric-scope-panel__view-menu').props.onClick({key:'metrics'});await flush();await openNavigation()
-    nodes(view.root,'a-menu').find(node=>node.props.class==='metric-scope-panel__view-menu').props.onClick({key:'overview'});await flush()
+    nodes(view.root,'a-segmented').find(node=>node.props.class==='metric-scope-panel__view-switch').props.onChange('metrics');await flush();await openNavigation()
+    nodes(view.root,'a-segmented').find(node=>node.props.class==='metric-scope-panel__view-switch').props.onChange('overview');await flush()
     await click(findText(view.root,'a-button','viewCurrent'));await openNavigation()
     assert.ok(findText(view.root,'a-button','backOverview'))
     navigationCollapsed.value=false;await flush()

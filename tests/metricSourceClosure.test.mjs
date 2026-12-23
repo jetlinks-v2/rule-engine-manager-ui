@@ -441,6 +441,38 @@ test('显式subject反显保留来源对象及运行目标',async()=>{
   }finally{scope.stop()}
 })
 
+test('属性建议直接显示地区声明的当前气温，保留原来源映射和读取限制',async()=>{
+  const {scope,state}=fixture()
+  const weather={id:'weather/temperatureC',name:'气温',kind:'property',capabilities:['current'],
+    reference:{provider:'objects',sourceType:'property',configuration:{providerId:'weather',property:'temperatureC'}},
+    metadata:{id:'temperatureC',name:'气温',valueType:{type:'double',unit:'°C'}}}
+  const ordinaryQuery={id:'weather/summary',name:'其他查询',kind:'query',capabilities:['current'],
+    reference:{provider:'objects',sourceType:'query',configuration:{providerId:'weather',commandId:'summary'}},
+    metadata:{id:'summary',output:{type:'double'}}}
+  const visible=()=>state.groups.value.flatMap(group=>group.items).flatMap(item=>item.methods)
+  const request={context,input:{id:'temperature',valueType:{type:'double'}},hint:{sources:['property']},scheduled:true}
+  try{
+    catalogReply=async type=>type==='area'?[weather,ordinaryQuery]:[]
+    const pending=state.pickSource(request);await flush()
+    state.changeObject();state.changeObjectType('area');await state.selectObject('CQ','重庆');await flush()
+    assert.equal(state.showAllSources.value,false)
+    const selected=visible().find(item=>item.id===weather.id)
+    assert.ok(selected,'声明的属性默认可见，无需查看全部来源')
+    assert.equal(selected.unit,'°C')
+    assert.equal(visible().some(item=>item.id===ordinaryQuery.id),false,'不把任意业务查询当成属性推荐')
+    state.chooseMethod(selected);assert.equal(state.canConfirm.value,true);state.confirm()
+    const {mapping}=await pending
+    assert.equal(mapping.kind,'provider');assert.equal(mapping.thingType,'area');assert.equal(mapping.thingId,'CQ')
+    assert.equal(mapping.providerSource.provider,'objects');assert.equal(mapping.providerSource.sourceType,'property')
+    assert.equal(mapping.providerSource.configuration.property,'temperatureC')
+    for (const variant of [{...request,input:{...request.input,source:{lookback:'PT1H'}}},{...request,scheduled:false}]) {
+      const waiting=state.pickSource({...variant,mapping});await flush()
+      assert.equal(visible().some(item=>item.id===weather.id),false,'仅当前值不充当历史或订阅来源')
+      state.cancel();await waiting
+    }
+  }finally{state.cancel();scope.stop();catalogReply=undefined}
+})
+
 test('统一来源目录只请求一次，取消后迟到快照不回填',async()=>{
   const {scope,state}=fixture();let complete,calls=0
   try{

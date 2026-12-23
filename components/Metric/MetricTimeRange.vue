@@ -16,10 +16,15 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs, { type Dayjs } from 'dayjs'
 import { metricMessages } from './messages'
-const props = defineProps<{ range: number; customRange?: [number, number]; compact?:boolean; hideLabel?:boolean; presetsOnly?:boolean; extended?:boolean }>()
+type TimeRangePreset = 'hour' | 'day' | 'week' | 'month' | 'year'
+const presetValues: Record<TimeRangePreset, number> = { hour: 3600000, day: 86400000, week: 7 * 86400000, month: 30 * 86400000, year: 365 * 86400000 }
+const props = defineProps<{ range: number; customRange?: [number, number]; compact?:boolean; hideLabel?:boolean; presetsOnly?:boolean; extended?:boolean; presets?:TimeRangePreset[] }>()
 const emit = defineEmits<{ (event: 'update:range', value: number): void; (event: 'update:customRange', value: [number, number] | undefined): void }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
-const options = computed(()=>[{value:3600000,label:'hour'},{value:86400000,label:'day'},...(props.extended ? [{value:7*86400000,label:'week'},{value:30*86400000,label:'month'},{value:365*86400000,label:'year'}] : [])])
+const options = computed(() => {
+  const presets = props.presets || (props.extended ? ['hour', 'day', 'week', 'month', 'year'] : ['hour', 'day'])
+  return presets.map(label => ({ value: presetValues[label], label }))
+})
 const open = ref(false)
 const rangeError=ref(false)
 const dates = computed<[Dayjs, Dayjs] | undefined>(() => props.customRange ? [dayjs(props.customRange[0]), dayjs(props.customRange[1])] : undefined)
