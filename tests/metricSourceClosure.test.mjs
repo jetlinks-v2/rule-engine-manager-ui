@@ -338,6 +338,7 @@ test('产品成员引用保持相对目标，模型来自归属对象，不枚�
   try{
     const pending=state.pickSource({context:{ownerType:'product',ownerId:'P1',targetType:'device',targetId:'*',scope:'children'},input:{id:'value',valueType:{type:'double'}}});await flush()
     assert.equal(state.currentMember.value,true);assert.deepEqual(reads[0],['product','P1'])
+    assert.equal(reads.some(([kind])=>kind==='capabilities'),false)
     assert.equal(state.business.methods.value.length,0)
     state.chooseMethod(method(state,'temperature'));const result=await pending
     assert.equal(result.mapping.thingType,'device');assert.equal(result.mapping.thingId,undefined)
@@ -618,6 +619,55 @@ test('default recipe selects its type first, discovers the exact query, and pres
     assert.equal(changed.mapping.thingId,'R2')
     assert.deepEqual(changed.mapping.providerSource.configuration.parameters,{afterHours:3})
   }finally{state.cancel();scope.stop();catalogReply=undefined}
+})
+
+test('成员按关系、引用和后续关系选取当前值，保留原方向和终点声明，不固定到实例',async()=>{
+  const request={get:async url=>{
+    assert.equal(url,'/relation/objects/site/providers')
+    return {status:200,result:[{name:'位置',providerId:'site',metadata:{properties:[
+      {id:'stationId',name:'普通编号'},
+      {id:'observatory',name:'观测点',expands:{reference:{targetType:'station'}}},
+    ]}}]}
+  }}
+  const {loadMetricReferences}=createMetricLoader({'@jetlinks-web/core':{request},'../utils/ndjson':{}})('api/metricReferences.ts')
+  const {editRelation}=load('components/Metric/source-picker/sources/metricRelation.ts')
+  const options=await loadMetricReferences('site')
+  assert.equal(options.length,1)
+  const first={objectType:'asset',related:{relation:'contains',objectType:'site',options:{reverse:true}}}
+  const path=editRelation('asset',first).append(options[0].step)
+  assert.deepEqual(path.related.next,{objectType:'station',options:{reference:{providerId:'site',property:'observatory'}}})
+  const editor=editRelation('asset',path)
+  assert.equal(editor.from,'station');assert.deepEqual(editor.undo(),first)
+  const last={relation:'reportsTo',objectType:'endpoint'}
+  const chain=editor.replace(last)
+  assert.deepEqual(editRelation('asset',chain).tail,{objectType:'station',related:last})
+  assert.deepEqual(editRelation('asset',chain).replace(),path)
+  const {scope,state}=fixture()
+  const source={provider:'objects',sourceType:'property',configuration:{providerId:'readings',property:'amount',valuePath:'$'}}
+  const capability={id:'readings/amount',name:'读数',kind:'property',capabilities:['current','subscribe'],reference:source,metadata:{valueType:{type:'double'}}}
+  const config={context:{ownerType:'collection',ownerId:'P1',targetType:'asset',targetId:'*',scope:'children'},
+    input:{id:'value',valueType:{type:'double'}},scheduled:true}
+  typeCatalogReply=async type=>type==='endpoint'?[capability,{...capability,id:'past',capabilities:['history']}]:[]
+  try{
+    const pending=state.pickSource(config);await flush()
+    state.selectRelation(chain);await flush();await flush()
+    const methods=state.business.methods.value
+    assert.deepEqual(methods.map(item=>item.id),[capability.id])
+    assert.deepEqual(methods[0].capabilities,['current'])
+    state.chooseMethod(methods[0]);if(state.open.value)state.confirm()
+    const {mapping}=await pending
+    assert.equal(mapping.thingType,'asset');assert.equal(mapping.thingId,undefined)
+    assert.equal(mapping.providerSource.subject,undefined)
+    assert.deepEqual(mapping.providerSource.configuration.object,chain)
+    const reopened=state.pickSource({...config,mapping});await flush();await flush()
+    assert.equal(state.method.value?.id,capability.id)
+    state.selectRelation(undefined);await flush();assert.equal(state.canConfirm.value,false)
+    state.cancel();await reopened
+    const recipe=state.pickSource({...config,input:{...config.input,defaultSource:{objectType:'endpoint',source}}})
+    state.selectRelation(path);await flush();assert.equal(state.selected.value,undefined)
+    state.selectRelation(chain);await flush();await flush()
+    assert.deepEqual((await recipe).mapping.providerSource.configuration.object,chain)
+  }finally{state.cancel();scope.stop();typeCatalogReply=async()=>[]}
 })
 
 test('default recipe applies to a dynamic relation and type-scope fixed instances without resolving a sample object',async()=>{

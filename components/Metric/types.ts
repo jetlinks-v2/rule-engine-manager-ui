@@ -1,4 +1,4 @@
-import type { ObjectSpec } from '@jetlinks-web-core/types/relation'
+import type { ObjectSpec, RelationSpec } from '@jetlinks-web-core/types/relation'
 import type { Component, Ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
 
@@ -17,11 +17,16 @@ export interface MetricInputMapping {
   valuePath?: string[]
   id: string
 }
+/** 普通关系保留 ObjectSpec 原结构。引用步只保存模型声明的来源、属性和目标类型。 */
+export type ReferenceStep = {objectType:string;options:{reference:{providerId:string;property:string}}}
+export type MetricRelationStep = (ReferenceStep | Omit<RelationSpec,'next'>) & {next?:MetricRelationStep}
+export type MetricRelation = Omit<ObjectSpec,'related'> & {related?:MetricRelationStep}
+
 /** 业务选择器引用原事件/对象能力；公共组件只传递固定配置，不解释业务字段或执行查询。 */
 export interface MetricSourceReference {
   provider: string
   sourceType: string
-  configuration: Record<string, unknown> & { object?: ObjectSpec }
+  configuration: Record<string, unknown> & { object?: MetricRelation }
   subject?: {type:string;id:string}
 }
 export interface MetricProviderSourceDescription {

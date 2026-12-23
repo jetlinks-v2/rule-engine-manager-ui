@@ -3,9 +3,10 @@
     <header v-if="inline && !state.statistics.active.value"><b>{{ t(state.request.value?.purpose === 'declaration' ? 'referenceTitle' : 'sourceTitle') }}</b><a-button type="text" size="small" @click="state.cancel"><AIcon type="ArrowLeftOutlined" />{{ t('back') }}</a-button></header>
     <p v-if="state.request.value?.purpose === 'declaration'" class="source-note">{{ t('referenceHelp') }}</p>
     <template v-if="state.request.value">
-      <div v-if="!state.statistics.active.value && state.request.value.purpose !== 'reference' && state.request.value.context.scope !== 'children'" class="source-related">
+      <div v-if="!state.statistics.active.value && state.request.value.purpose !== 'reference' && (state.request.value.context.scope !== 'children' || currentNavigation || state.relation.value)" class="source-related">
         <span>{{ t('relatedObject') }}</span>
-        <RelationSelector :value="state.relation.value" :options="relationOptions" @update:value="state.selectRelation" />
+        <MetricRelationPath :root="state.targetType.value" :value="state.relation.value" :references="currentNavigation"
+          :target="state.recipeActive.value ? state.defaultRecipe.value?.objectType : undefined" @change="state.selectRelation" />
       </div>
       <component :is="state.canChangeObject.value ? 'button' : 'div'" v-if="!state.relation.value && !state.statistics.active.value && !state.choosingObject.value" class="source-object" :type="state.canChangeObject.value ? 'button' : undefined" @click="state.changeObject">
         <AIcon :type="objectIcon" /><span class="source-object__copy"><b>{{ state.object.value.name || t('chooseObject') }}</b><small>{{ state.request.value.context.scope === 'type' && state.currentMember.value ? t('relativeTypeHint',{type:state.request.value.context.label}) : state.currentMember.value ? t('currentDeviceHint') : state.canChangeObject.value ? `${objectTypeLabel} · ${t('changeObject')}` : t('boundObjectHint',{type:objectTypeLabel}) }}</small></span><AIcon v-if="state.canChangeObject.value" type="SwapOutlined" />
@@ -68,7 +69,7 @@ import { useI18n } from 'vue-i18n'
 import ObjectNavigator from '@jetlinks-web-core/components/ObjectNavigator'
 import NavigationTree from '@jetlinks-web-core/components/NavigationTree'
 import { metricSourceFields, metricSourceMatchesInput } from '../sourceSchema'
-import RelationSelector from '@jetlinks-web-core/components/RelationSelector/index.vue'
+import MetricRelationPath from './sources/MetricRelationPath.vue'
 import SelectOption from '@jetlinks-web-core/components/SelectOption/index.vue'
 import { metricHostMessages } from './messages'
 import type { MetricSourcePickerState } from './useMetricSourcePicker'
@@ -77,7 +78,7 @@ import MetricMemberStatistics from './MetricMemberStatistics.vue'
 import BusinessSourceOptions from './sources/BusinessSourceOptions.vue'
 import SourceItemRow from './sources/SourceItemRow.vue'
 const props = defineProps<{state:MetricSourcePickerState;inline?:boolean}>()
-const relationOptions = computed(()=>({origins:[{key:'current',label:t('currentObject'),root:{objectType:props.state.targetType.value}}],...(props.state.recipeActive.value ? {targetTypes:[props.state.defaultRecipe.value!.objectType]} : {})}))
+const currentNavigation = computed(()=>!props.state.historyInput.value && props.state.request.value?.scheduled !== false && props.state.request.value?.purpose !== 'declaration')
 const {t}=useI18n({useScope:'local',messages:metricHostMessages})
 const objectIcons:Record<string,string>={device:'DesktopOutlined',product:'AppstoreOutlined',member:'ClusterOutlined',space:'EnvironmentOutlined',deviceGroup:'FolderOutlined'}
 const objectTypes = computed(()=>{
