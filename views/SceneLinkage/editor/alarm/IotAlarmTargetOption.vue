@@ -1,6 +1,6 @@
 <template>
   <span :class="['iot-target-option', { 'iot-target-option--single-line': singleLine, 'iot-target-option--description-hidden': !showDescription }]">
-    <img v-if="showPhoto" class="iot-target-option__image" :src="photoUrl" alt="" @error="handlePhotoError" />
+    <img v-if="showPhoto" class="iot-target-option__image" :src="getFileReadUrl(photoUrl)" alt="" @error="handlePhotoError" />
     <span v-else class="iot-target-option__icon"><AIcon :type="iconType" /></span>
     <span class="iot-target-option__content">
       <span class="iot-target-option__heading">
@@ -22,6 +22,7 @@
 </template>
 
 <script setup lang="ts">
+import { getFileReadUrl } from '@jetlinks-web-core/services/file-address'
 import { computed, ref, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 
