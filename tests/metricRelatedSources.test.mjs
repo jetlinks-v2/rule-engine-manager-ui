@@ -196,7 +196,8 @@ test('source fields wire one public relation selector and preserve reverse paths
     assert.equal(state.objectName.value,'Selected object')
     assert.equal(state.choosingObject.value,false)
     state.cancel();await fixed
-    const recipe=state.pickSource({...request,input:{...request.input,defaultSource:{objectType:'endpoint',source:capability.reference}}})
+    const input={...request.input,defaultSource:{objectType:'endpoint',source:capability.reference}}
+    const single=state.pickSource({context:{ownerType:'root',ownerId:'one',targetType:'root',targetId:'one'},input})
     await flush();await flush()
     assert.equal(selectors().length,1)
     assert.deepEqual(selectors()[0].props.options.targetTypes,['endpoint'])
@@ -207,7 +208,10 @@ test('source fields wire one public relation selector and preserve reverse paths
     assert.ok(exit,'the initial object choice has an escape when its default type has no selectable objects')
     exit.props.onClick();await flush()
     assert.equal(state.recipeActive.value,false)
-    state.browseSources.value=false;await flush()
+    state.cancel();await single
+    const recipe=state.pickSource({...request,input});await flush();await flush()
+    assert.equal(walk(root,node=>node.type==='object-navigator-contract').length,0)
+    assert.deepEqual(selectors()[0].props.options.targetTypes,['endpoint'])
     selectors()[0].props.choose(path);await flush();await flush()
     const defaultSelection=await recipe
     assert.deepEqual(defaultSelection.mapping.providerSource.configuration.object,path)
