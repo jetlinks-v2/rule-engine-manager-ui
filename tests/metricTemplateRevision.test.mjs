@@ -103,6 +103,36 @@ test('已发布模板保存/发布携带编辑修订，撤销恢复发布内容�
   } finally { scope.stop() }
 })
 
+test('新版本继承本地改名，首次保存成功前一直需要离开确认', async () => {
+  const scope = effectScope()
+  let fail = true
+  const editable = ref(true)
+  const view = scope.run(() => useMetricTemplates(editable, {
+    queryTemplates: async () => ({ data: [entity] }),
+    saveTemplate: async value => {
+      if (fail) throw Error('offline')
+      return { id: 'copy', template: value, released: false }
+    },
+  }, undefined, () => {}))
+  try {
+    view.open()
+    assert.equal(view.hasChanges.value, false)
+    view.open(entity)
+    view.draft.value.name = '新名称'
+    view.newVersion()
+    assert.equal(view.draft.value.name, '新名称')
+    editable.value = false
+    assert.equal(view.hasChanges.value, true)
+    editable.value = true
+    assert.equal(view.hasChanges.value, true)
+    await view.save()
+    assert.equal(view.hasChanges.value, true)
+    fail = false
+    await view.save()
+    assert.equal(view.hasChanges.value, false)
+  } finally { scope.stop() }
+})
+
 test('新版本按同模板的版本目录递增，不覆盖已有草稿', async () => {
   const scope = effectScope(), writes = [], notifications = []
   const row = (version, id = template.id, released = true) => ({ ...entity, id: `${id}:${version}`, released, template: { ...template, id, version } })
@@ -124,6 +154,68 @@ test('新版本按同模板的版本目录递增，不覆盖已有草稿', async
     assert.equal(view.draft.value.version, '4'); assert.equal(view.error.value, '')
     view.draft.value.version = '5'; await view.save()
     assert.deepEqual(writes, [['5', undefined]])
+  } finally { scope.stop() }
+})
+
+test('新建和两种编辑模式都不能覆写其他草稿，只有原目标能沿用编辑修订', async () => {
+  const scope = effectScope(), writes = [], notices = []
+  const row = (id, version) => ({ ...entity, id: id + ':' + version, released: false, template: { ...template, id, version } })
+  const a = row('a', '1'), rows = [a, row('a', '2'), row('b', '1')]
+  const view = scope.run(() => useMetricTemplates(ref(true), {
+    queryTemplates: async () => ({ data: rows }),
+    saveTemplate: async (value, revision) => {
+      writes.push([value.id, value.version, revision])
+      return row(value.id, value.version)
+    },
+  }, undefined, message => notices.push(message)))
+  try {
+    await view.load()
+    view.open()
+    view.draft.value.id = 'a'
+    await view.save()
+    view.open(a)
+    view.draft.value.version = '2'
+    await view.save()
+    view.open(a)
+    view.switchMode('full')
+    view.fullText.value = JSON.stringify({ ...template, id: 'b', version: 1 })
+    assert.equal(await view.release(), false)
+    assert.equal(view.selected.value.id, a.id)
+    assert.equal(view.hasChanges.value, true)
+    assert.deepEqual(writes, [])
+    assert.deepEqual(notices, Array(3).fill('templateVersionExists'))
+    view.open(a)
+    view.switchMode('full')
+    view.fullText.value = JSON.stringify({ ...a.template, name: '更名', version: 1 })
+    await view.save()
+    view.switchMode('form')
+    view.draft.value.id = 'c'
+    await view.save()
+    assert.deepEqual(writes, [['a', '1', a.editRevision], ['c', '1', undefined]])
+  } finally { scope.stop() }
+})
+
+test('应用期间撤销指标读取权限，停止后续写入且补读模板历史，不重读引用', async () => {
+  const scope = effectScope(), readable = ref(true), pending = Promise.withResolvers()
+  let reads = 0, writes = 0, histories = 0
+  const updates = scope.run(() => useTemplateUpdates(ref(entity), readable, {
+    templateRevisions: async () => { histories++; return [{ revision: 2, publishedAt: 1 }] },
+    templateReferences: async () => { reads++; return [config('a'), config('b')] },
+    applyTemplateRevision: async () => { writes++; return pending.promise },
+  }, readable))
+  try {
+    await updates.load()
+    const applying = updates.apply(false, ['a', 'b'])
+    readable.value = false
+    await updates.load()
+    assert.deepEqual(updates.references.value, [])
+    pending.resolve(config('a'))
+    await applying
+    assert.equal(reads, 1)
+    assert.equal(writes, 1)
+    assert.equal(histories, 2)
+    assert.deepEqual(updates.revisions.value.map(row => row.revision), [2])
+    assert.deepEqual(updates.outcomes.value, {})
   } finally { scope.stop() }
 })
 

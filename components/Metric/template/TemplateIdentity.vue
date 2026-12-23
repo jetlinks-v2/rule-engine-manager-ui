@@ -10,13 +10,14 @@
         <span v-for="field in fields" :key="field.key" :aria-label="field.label" :title="field.label"><AIcon :type="field.icon" />
           <InputEditable :class="`template-identity__${field.key}`" :value="template[field.key]" :placeholder="field.label" :disabled="disabled || published" size="small" @update:value="setField(field.key, $event)" />
         </span>
-        <a-tag v-if="published" color="blue">{{ t('published') }} · r{{ revision || 1 }}</a-tag>
-        <a-tag v-if="pending">{{ t('pendingChanges') }}</a-tag>
+        <StatusTag v-if="published" status="success">{{ t('published') }} · r{{ revision || 1 }}</StatusTag>
+        <StatusTag v-if="pending">{{ t('pendingChanges') }}</StatusTag>
       </div>
     </div>
   </header>
 </template>
 <script setup lang="ts">
+import StatusTag from '@jetlinks-web-core/components/StatusTag/index.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import IconLibrary from '@jetlinks-web-core/components/IconLibrary/index.vue'
@@ -36,21 +37,90 @@ function setName(value: { value: string; i18nMessages: Record<string, Record<str
 function setIcon(value: string) { if (!props.disabled) emit('update:template', { ...props.template, options: { ...props.template.options, icon: value } }) }
 function setField(field: 'id' | 'version', value: string) { if (!props.disabled && !props.published) emit('update:template', { ...props.template, [field]: value }) }
 </script>
-<style scoped>
-.template-identity { display:flex; align-items:center; gap:var(--space-3,12px); min-width:0 }
-.template-identity__icon { display:flex; align-items:center; justify-content:center; flex-shrink:0; width:42px; height:42px; border:1px solid var(--line); border-radius:var(--r-2,6px); background:var(--bg-sunken); font-size:20px; color:var(--accent) }
-.template-identity__icon :deep(.container) { width:100%; height:100%; border:0; background:transparent }
-.template-identity__icon :deep(.icon-display) { font-size:20px }
-.template-identity__body { min-width:0; flex:1 }
-.template-identity h3 { height:32px; margin:0 0 4px; font-size:var(--fs-18,18px); font-weight:600; line-height:32px }
-.template-identity h3 :deep(.j-ellipsis) { font-size:inherit; line-height:1.4 }
-.template-identity__metadata { display:flex; align-items:center; gap:var(--space-3,12px); flex-wrap:wrap; color:var(--ink-3); font-size:12px }
-.template-identity__metadata>span { display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:100%; height:24px }
-.template-identity__metadata :deep(.j-ellipsis) { font-size:inherit }
-.template-identity__id { width:160px; max-width:100% }
-.template-identity__version { width:72px; max-width:100% }
-.template-identity__metadata :deep(.ant-btn) { opacity:0 }
-.template-identity__metadata>span:hover :deep(.ant-btn),.template-identity__metadata>span:focus-within :deep(.ant-btn) { opacity:1 }
-.template-identity__metadata :deep(.ant-tag) { margin:0 }
-@media(hover:none) { .template-identity__metadata :deep(.ant-btn) { opacity:1 } }
+<style scoped lang="less">
+.template-identity {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.template-identity__icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 2.625rem;
+  height: 2.625rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  background: var(--bg-sunken);
+  font-size: var(--fs-20);
+  color: var(--primary-color);
+}
+.template-identity__icon :deep(.container) {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+.template-identity__icon :deep(.icon-display) {
+  font-size: var(--fs-20);
+}
+.template-identity__body {
+  min-width: 0;
+  flex: 1;
+}
+.template-identity h3 {
+  height: 2rem;
+  margin: 0 0 var(--space-1);
+  font-size: var(--fs-18);
+  font-weight: 600;
+  line-height: 2rem;
+}
+.template-identity h3 :deep(.j-ellipsis) {
+  font-size: inherit;
+  line-height: 1.4;
+}
+.template-identity__metadata {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-identity__metadata > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  max-width: 100%;
+  height: 1.5rem;
+}
+.template-identity__metadata :deep(.j-ellipsis) {
+  font-size: inherit;
+}
+.template-identity__id {
+  width: 10rem;
+  max-width: 100%;
+}
+.template-identity__version {
+  width: 4.5rem;
+  max-width: 100%;
+}
+.template-identity__metadata :deep(.ant-btn) {
+  opacity: 0;
+}
+.template-identity__metadata > span:hover :deep(.ant-btn),
+.template-identity__metadata > span:focus-within :deep(.ant-btn) {
+  opacity: 1;
+}
+.template-identity__metadata :deep(.status-tag) {
+  margin: 0;
+}
+@media (hover: none) {
+  .template-identity__metadata :deep(.ant-btn) {
+    opacity: 1;
+  }
+}
 </style>

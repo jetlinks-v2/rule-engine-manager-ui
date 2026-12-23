@@ -10,7 +10,7 @@
         <template v-if="trial" #node-action="{node}"><TemplateSimulationInspect :template="displayView" :node="node" :entry="trial.preview.nodes[nodeKey(node)]?.entry" /></template>
       </TemplateGraph>
     </div>
-    <PanelResizeHandle v-if="propertiesVisible && !narrow" v-model="panelWidth" :container="root" :aria-label="t('resizeProperties')" />
+    <PanelResizeHandle v-if="propertiesVisible && !narrow" v-model="panelWidth" :limits="panelLimits" :container="root" :aria-label="t('resizeProperties')" />
     <aside class="template-designer__panel" :aria-label="t('properties')">
       <header class="template-designer__panel-head">
         <a-button v-if="propertiesVisible" type="text" size="small" :disabled="invalid" :aria-label="t('templateProperties')" :title="t('templateProperties')" @click="showTemplate"><AIcon type="AppstoreOutlined" /></a-button>
@@ -81,6 +81,7 @@
 <script setup lang="ts">
 import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, inject, nextTick, onScopeDispose, provide, ref, toRef, useId, watch } from 'vue'
+import { useTemplateScale } from './hooks/useTemplateScale'
 import { useElementSize } from '@vueuse/core'
 import { useI18n } from 'vue-i18n'
 import I18nTextEditable from '@jetlinks-web-core/components/I18n/I18nTextEditable.vue'
@@ -129,7 +130,18 @@ const categoryOptions = computed(() => {
 })
 const addKinds = computed<TemplateNode['kind'][]>(() => props.disabled || invalid.value ? [] : props.published ? ['rule'] : view.value.definitions.length ? ['input', 'rule', 'output'] : ['input', 'rule'])
 const root = ref<HTMLElement>()
-const panelWidth = ref(360)
+const layoutScale = useTemplateScale()
+const panelSize = ref(360)
+const panelWidth = computed({
+  get: () => Math.round(panelSize.value * layoutScale.value),
+  set: (width: number) => { panelSize.value = width / layoutScale.value },
+})
+const panelLimits = computed(() => ({
+  initial: 360 * layoutScale.value,
+  min: 320 * layoutScale.value,
+  max: 640 * layoutScale.value,
+  contentMin: 360 * layoutScale.value,
+}))
 const graph = ref<InstanceType<typeof TemplateGraph>>()
 const referenceId = ref<string>()
 function findReference(id?: string): TemplateNode | undefined {
@@ -152,7 +164,7 @@ provide(templateReferenceKey, {
   },
 })
 const { width } = useElementSize(root)
-const narrow = computed(() => width.value > 0 && width.value < 680)
+const narrow = computed(() => width.value > 0 && width.value < 680 * layoutScale.value)
 const collapsed = ref(false)
 const mobileProperties = ref(!!selection.value)
 const propertiesVisible = computed(() => !collapsed.value && (!narrow.value || mobileProperties.value))
@@ -214,32 +226,163 @@ function setText(field: 'description' | 'notes', value: { value: string; i18nMes
 }
 function setCategory(value: string) { if (!props.categoriesLoading && !props.categoryError) update({ ...view.value, options: { ...view.value.options, category:value } }) }
 </script>
-<style scoped>
-.template-designer { display:grid; grid-template-columns:minmax(0,1fr) var(--properties-width,360px); flex:1; min-width:0; min-height:0; width:100%; overflow:hidden; border:1px solid var(--line); border-radius:var(--r-3,8px); box-sizing:border-box }
-.template-designer.is-collapsed { grid-template-columns:minmax(0,1fr) 40px }
-.template-designer__flow { display:flex; flex-direction:column; gap:8px; min-width:0; min-height:0; overflow:hidden; padding:12px 16px; background:var(--bg-sunken,#f7f8fa) }
-.template-designer__panel { grid-column:2; grid-row:1; display:flex; flex-direction:column; min-width:0; min-height:0; border-left:1px solid var(--line); background:var(--panel-background) }
-.template-designer__panel-head { display:flex; align-items:center; flex:none; gap:6px; height:44px; padding:0 8px; border-bottom:1px solid var(--line); color:var(--ink-3); font-size:12px }
-.template-designer__panel-head > span { flex:1 }
-.template-designer__panel-head :deep(.ant-btn) { padding:0 4px; color:var(--ink-3) }
-.template-designer__toggle { margin-left:auto }
-.template-designer__panel-content { min-height:0; overflow:auto; padding:12px 16px; overflow-wrap:anywhere }
-.template-designer__navigation { display:flex; flex:none; align-items:center; gap:4px; height:28px; color:var(--ink-3); font-size:12px }
-.template-designer__default-source { color:var(--ink-2); font-size:12px; overflow-wrap:anywhere }
-.template-designer__reference-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0 16px; padding:8px; background:var(--bg-sunken,#f7f8fa); border-radius:var(--r-2,4px); font-size:12px }
-.template-designer__reference-confirm > span { flex-basis:100%; color:var(--ink-2) }
-.template-designer__setting { padding-bottom:16px; margin:0 0 16px; border-bottom:1px solid var(--line) }
-.template-designer__setting h4,.template-designer__setting summary { display:flex; align-items:center; gap:8px; margin:0 0 8px; color:var(--ink-3); font-size:12px; font-weight:400; line-height:24px }
-.template-designer__setting summary { cursor:pointer }
-.template-designer__category { min-width:120px; color:var(--ink-2) }
-.template-designer__category-hint { display:block; margin-top:4px; color:var(--ink-3); font-size:12px }
-.template-designer__category-error { color:var(--ink-3); font-size:12px }
-.template-designer__setting summary::after { content:'›'; margin-left:auto; transform:rotate(0) }
-.template-designer__setting[open] > summary::after { transform:rotate(90deg) }
-.template-designer__mobile-back { display:none }
-.template-designer.is-narrow { grid-template-columns:minmax(0,1fr) 40px }
-.template-designer.is-narrow.show-properties { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) 36px }
-.template-designer.is-narrow.show-properties .template-designer__flow { display:none }
-.template-designer.is-narrow.show-properties .template-designer__panel { grid-column:1; border-left:0 }
-.template-designer.is-narrow.show-properties .template-designer__mobile-back { display:inline-flex; align-items:center; justify-content:center; border-top:1px solid var(--line); border-radius:0; color:var(--ink-3) }
+<style scoped lang="less">
+.template-designer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--properties-width, 22.5rem);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--r-3);
+  box-sizing: border-box;
+}
+.template-designer.is-collapsed {
+  grid-template-columns: minmax(0, 1fr) 2.5rem;
+}
+.template-designer__flow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-sunken);
+}
+.template-designer__panel {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+}
+.template-designer__panel-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 0.375rem;
+  height: 2.75rem;
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-designer__panel-head > span {
+  flex: 1;
+}
+.template-designer__panel-head :deep(.ant-btn) {
+  padding: 0 var(--space-1);
+  color: var(--text-color-secondary);
+}
+.template-designer__toggle {
+  margin-left: auto;
+}
+.template-designer__panel-content {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3) var(--space-4);
+  overflow-wrap: anywhere;
+}
+.template-designer__navigation {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 1.75rem;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-designer__default-source {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+.template-designer__reference-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 var(--space-4);
+  padding: var(--space-2);
+  background: var(--bg-sunken);
+  border-radius: var(--r-2);
+  font-size: var(--fs-12);
+}
+.template-designer__reference-confirm > span {
+  flex-basis: 100%;
+  color: var(--text-color-secondary);
+}
+.template-designer__setting {
+  padding-bottom: var(--space-4);
+  margin: 0 0 var(--space-4);
+  border-bottom: 1px solid var(--line);
+}
+.template-designer__setting h4,
+.template-designer__setting summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  font-weight: 400;
+  line-height: 1.5rem;
+}
+.template-designer__setting summary {
+  cursor: pointer;
+}
+.template-designer__category {
+  min-width: 7.5rem;
+  color: var(--text-color-secondary);
+}
+.template-designer__category-hint {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-designer__category-error {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-designer__setting summary::after {
+  content: '›';
+  margin-left: auto;
+  transform: rotate(0);
+}
+.template-designer__setting[open] > summary::after {
+  transform: rotate(90deg);
+}
+.template-designer__mobile-back {
+  display: none;
+}
+.template-designer.is-narrow {
+  grid-template-columns: minmax(0, 1fr) 2.5rem;
+}
+.template-designer.is-narrow.show-properties {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) 2.25rem;
+}
+.template-designer.is-narrow.show-properties .template-designer__flow {
+  display: none;
+}
+.template-designer.is-narrow.show-properties .template-designer__panel {
+  grid-column: 1;
+  border-left: 0;
+}
+.template-designer.is-narrow.show-properties .template-designer__mobile-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  color: var(--text-color-secondary);
+}
 </style>

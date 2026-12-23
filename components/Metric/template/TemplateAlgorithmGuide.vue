@@ -82,38 +82,168 @@ const parameters = computed(() => {
     })
 })
 </script>
-<style scoped>
-.algorithm-guide { margin-top:12px; border-top:1px solid var(--line); color:var(--ink-2); font-size:12px; line-height:1.65; min-width:0 }
-.algorithm-guide > summary { display:flex; align-items:center; gap:6px; min-height:32px; cursor:pointer; color:var(--ink-3); list-style:none }
-.algorithm-guide > summary::-webkit-details-marker { display:none }
-.algorithm-guide > summary:hover,.algorithm-guide > summary:focus-visible { color:var(--accent) }
-.algorithm-guide__chevron { margin-left:auto; font-size:10px; transition:transform .15s }
-.algorithm-guide[open] .algorithm-guide__chevron { transform:rotate(180deg) }
-.algorithm-guide__content { padding-top:4px; overflow-wrap:anywhere }
-.algorithm-guide__formula { padding:6px 0 }
-.algorithm-guide__steps { margin:4px 0 12px; padding-left:18px; color:var(--ink-3) }
-.algorithm-guide__example { padding-top:4px }
-.algorithm-guide__heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:10px; color:var(--ink-3) }
-.algorithm-guide__heading strong { font-weight:500; color:var(--ink-2) }
-.algorithm-guide__heading .ant-select { min-width:0; max-width:70% }
-.algorithm-guide__input { display:flex; align-items:center; gap:12px; margin:8px 0 }
-.algorithm-guide__label { flex-shrink:0; color:var(--ink-3); max-width:88px }
-.algorithm-guide__samples { display:flex; align-items:center; justify-content:space-between; flex:1; min-width:0; gap:12px; margin:0; padding:0; list-style:none; overflow-x:auto }
-.algorithm-guide__samples li { display:flex; flex-direction:column; align-items:center; flex-shrink:0 }
-.algorithm-guide__samples strong { font-weight:500; font-variant-numeric:tabular-nums }
-.algorithm-guide small { color:var(--ink-3); font-size:11px }
-.algorithm-guide__result { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 12px; border-top:1px dashed var(--line); margin-top:10px; padding-top:8px }
-.algorithm-guide__result > strong { font-size:16px; font-weight:600; font-variant-numeric:tabular-nums }
-.algorithm-guide__estimated { color:var(--ink-3); font-size:11px }
-.algorithm-guide__fields { margin:0; flex:1; min-width:0 }
-.algorithm-guide__fields > div,.algorithm-guide__parameters dl > div { display:flex; justify-content:space-between; gap:12px }
-.algorithm-guide dd { margin:0; font-variant-numeric:tabular-nums }
-.algorithm-guide__fields dt { color:var(--ink-3) }
-.algorithm-guide__explanation { margin:8px 0; color:var(--ink-2) }
-.algorithm-guide__parameters { color:var(--ink-3); font-size:11px }
-.algorithm-guide__parameters summary { cursor:pointer }
-.algorithm-guide__parameters dl { margin:6px 0 0 }
-.algorithm-guide__reference { margin-top:10px; color:var(--ink-3); font-size:12px }
-.algorithm-guide__reference > summary { cursor:pointer; padding:4px 0 }
-.algorithm-guide__warning { margin:0; color:var(--warning,#ad6800) }
+<style scoped lang="less">
+.algorithm-guide {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--line);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  line-height: 1.65;
+  min-width: 0;
+}
+.algorithm-guide > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  cursor: pointer;
+  color: var(--text-color-secondary);
+  list-style: none;
+}
+.algorithm-guide > summary::-webkit-details-marker {
+  display: none;
+}
+.algorithm-guide > summary:hover,
+.algorithm-guide > summary:focus-visible {
+  color: var(--primary-color);
+}
+.algorithm-guide__chevron {
+  margin-left: auto;
+  font-size: var(--fs-12);
+  transition: transform 0.15s;
+}
+.algorithm-guide[open] .algorithm-guide__chevron {
+  transform: rotate(180deg);
+}
+.algorithm-guide__content {
+  padding-top: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.algorithm-guide__formula {
+  padding: 0.375rem 0;
+}
+.algorithm-guide__steps {
+  margin: var(--space-1) 0 var(--space-3);
+  padding-left: 1.125rem;
+  color: var(--text-color-secondary);
+}
+.algorithm-guide__example {
+  padding-top: var(--space-1);
+}
+.algorithm-guide__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: 0.625rem;
+  color: var(--text-color-secondary);
+}
+.algorithm-guide__heading strong {
+  font-weight: 500;
+  color: var(--text-color-secondary);
+}
+.algorithm-guide__heading .ant-select {
+  min-width: 0;
+  max-width: 70%;
+}
+.algorithm-guide__input {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-2) 0;
+}
+.algorithm-guide__label {
+  flex-shrink: 0;
+  color: var(--text-color-secondary);
+  max-width: 5.5rem;
+}
+.algorithm-guide__samples {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-x: auto;
+}
+.algorithm-guide__samples li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+}
+.algorithm-guide__samples strong {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.algorithm-guide small {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.algorithm-guide__result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.375rem var(--space-3);
+  border-top: 1px dashed var(--line);
+  margin-top: 0.625rem;
+  padding-top: var(--space-2);
+}
+.algorithm-guide__result > strong {
+  font-size: var(--fs-16);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.algorithm-guide__estimated {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.algorithm-guide__fields {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.algorithm-guide__fields > div,
+.algorithm-guide__parameters dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.algorithm-guide dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.algorithm-guide__fields dt {
+  color: var(--text-color-secondary);
+}
+.algorithm-guide__explanation {
+  margin: var(--space-2) 0;
+  color: var(--text-color-secondary);
+}
+.algorithm-guide__parameters {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.algorithm-guide__parameters summary {
+  cursor: pointer;
+}
+.algorithm-guide__parameters dl {
+  margin: 0.375rem 0 0;
+}
+.algorithm-guide__reference {
+  margin-top: 0.625rem;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.algorithm-guide__reference > summary {
+  cursor: pointer;
+  padding: var(--space-1) 0;
+}
+.algorithm-guide__warning {
+  margin: 0;
+  color: var(--warning);
+}
 </style>

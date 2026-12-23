@@ -4,7 +4,10 @@ import { defineComponent, effectScope, h, inject, provide, onUnmounted, reactive
 import { useEventListener, onClickOutside, useIntervalFn } from '@vueuse/core'
 import { theme, Empty } from 'ant-design-vue'
 import { resolve } from 'node:path'
-import { createMetricLoader, createMetricRenderer, flush, walk, textContent, sourceRoot } from './helpers/metricRuntime.mjs'
+import { reportRegistryLogs, createMetricLoader, createMetricRenderer, flush, walk, textContent, sourceRoot } from './helpers/metricRuntime.mjs'
+
+test.beforeEach(reportRegistryLogs)
+
 const api = {}
 const confirmations = []
 const notifications = []
@@ -90,6 +93,14 @@ function mount(component, props = {}) {
   const { renderer, root } = createMetricRenderer()
   const app = renderer.createApp({ setup: () => () => h(component, props) })
   for (const name of controls) app.component(name, defineComponent({ inheritAttrs: false, setup: (_props, { attrs, slots }) => () => h(name, attrs, Object.entries(slots).flatMap(([key, slot]) => key === 'option' ? [] : slot?.())) }))
+  app.component('j-permission-button', defineComponent({
+    inheritAttrs: false,
+    props: { hasPermission: Boolean, disabled: Boolean },
+    setup: (props, { attrs, slots }) => () => {
+      const disabled = !props.hasPermission || props.disabled
+      return h('a-button', { ...attrs, disabled, onClick: disabled ? undefined : attrs.onClick }, slots.default?.())
+    },
+  }))
   app.component('a-drawer', defineComponent({ props:['open','forceRender'], inheritAttrs:false, setup:(props,{attrs,slots})=>()=>h('a-drawer', { ...attrs, open:props.open }, props.open || props.forceRender ? slots.default?.() : []) }))
   app.config.warnHandler = () => {}
   app.mount(root)
@@ -375,9 +386,10 @@ test('发布引用以业务名称展示，单项更新与批量选择独立，�
   const publicationTemplate = { ...template, outputs:[
     { ...template.outputs[0], valueType:'double', displayHint:{ zh:'已配置的输出说明', en:'Declared output description' } },
     { metricId:'internal-time', label:'Estimated time', valueType:'date' },
+    { metricId:'life', label:'Battery', valueType:'double', unit:'天' },
     { metricId:'internal-unnamed' },
   ] }
-  const view=mount(Publication,{template:publicationTemplate,entity:{id:'key',released:true,revision:2},editable:true,pending:true,saving:false,updates})
+  const view=mount(Publication,{template:publicationTemplate,entity:{id:'key',released:true,revision:2},editable:true,readable:true,pending:true,saving:false,updates})
   try{
     await flush()
     const [outputs, revisions] = nodes(view.root, 'details')
@@ -386,7 +398,7 @@ test('发布引用以业务名称展示，单项更新与批量选择独立，�
     assert.equal(textContent(nodes(outputs, 'summary')[0]), 'publicationOutputs')
     assert.deepEqual(nodes(nodes(outputs, 'thead')[0], 'th').map(textContent), ['outputName', 'publicationOutputTypeUnit', 'templateDescription'])
     const rowsText = nodes(nodes(outputs, 'tbody')[0], 'tr').map(row => row.children.map(textContent))
-    assert.deepEqual(rowsText, [['Consumption', 'parameterNumber · kW', '已配置的输出说明'], ['Estimated time', 'inputDateType', '—'], ['unnamedOutput', '—', '—']])
+    assert.deepEqual(rowsText, [['Consumption', 'parameterNumber · kW', '已配置的输出说明'], ['Estimated time', 'inputDateType', '—'], ['Battery', 'parameterNumber · days', '—'], ['unnamedOutput', '—', '—']])
     assert.doesNotMatch(textContent(outputs), /internal-unnamed|internal-time/)
     assert.ok(outputs.parent.children.indexOf(outputs) > outputs.parent.children.findIndex(node => node.type === 'header'))
     assert.ok(outputs.parent.children.indexOf(outputs) < outputs.parent.children.findIndex(node => node.props.class === 'template-publication__tools'))
@@ -2452,7 +2464,7 @@ test('发布更多可删除当前版本，引用拒绝只弹通知且不影响�
     assert.equal(confirmation.okButtonProps.danger, true)
     assert.deepEqual(deletes, [])
     props.editable = false; await flush()
-    assert.equal(deleteItem(), undefined)
+    assert.equal(deleteItem().props.disabled, true)
     await confirmation.onOk(); assert.deepEqual(deletes, [])
     props.editable = true; await flush()
     await (await openConfirm()).onOk(); await flush()
@@ -2692,7 +2704,7 @@ test('卡片编辑继续当前版本，卡片创建新版本保留标识并递�
   const field = cls => nodes(view.root,'external-shell').find(node => node.props.class === cls)
   try {
     await flush()
-    assert.equal(findText(view.root,'a-menu-item','edit'),undefined)
+    assert.equal(findText(view.root,'a-menu-item','edit').props.disabled,true)
     props.editable = true; await flush()
     await click(findText(view.root,'a-menu-item','edit'))
     assert.equal(field('template-identity__id').props.value,template.id)
@@ -2725,7 +2737,7 @@ test('卡片直接切换新配置可用性并确认删除，不打开设计页�
   const hasCard = name => nodes(view.root,'button').some(node => node.props['aria-label'] === name)
   const confirm = async text => { await click(item(text)); return confirmations.at(-1) }
   try {
-    await flush(); assert.equal(item('deleteTemplateVersion'),undefined); assert.equal(item('unavailableAction'),undefined)
+    await flush(); assert.equal(item('deleteTemplateVersion').props.disabled,true); assert.equal(item('unavailableAction').props.disabled,true)
     props.editable = true; await flush()
     assert.equal(item('deleteTemplateVersion').props.danger, true)
     assert.equal(item('deleteDraft').props.danger, true)
@@ -2750,6 +2762,75 @@ test('卡片直接切换新配置可用性并确认删除，不打开设计页�
   } finally { view.close() }
 })
 
+test('模板和指标分别授权，撤权阻止使用模板及更新引用，模板只读仍可查看', async () => {
+  defaults()
+  const applied = [], writes = []
+  let reads = 0
+  api.queryTemplates = async () => ({ data:[{ id:'published', template, released:true, available:true, revision:2 }] })
+  api.templateRevisions = async () => []
+  api.templateReferences = async () => { reads++; return [{ ...config, templateRevision:1 }] }
+  api.applyTemplateRevision = async id => { writes.push(id); return config }
+  const props = reactive({ editable:true, metricEditable:false, metricReadable:false, applyTemplate:value => applied.push(value) })
+  const view = mount(Manager, props)
+  const action = label => findText(view.root, 'a-button', label)
+  try {
+    await flush()
+    await click(findText(view.root, 'button', 'Power'))
+    assert.equal(action('applyToObject').props.disabled, true)
+    assert.equal(action('save').props.disabled, false)
+    nodes(view.root, 'a-tabs')[0].props['onUpdate:activeKey']('publication')
+    await flush()
+    assert.equal(reads, 0)
+    props.metricReadable = true
+    await flush()
+    assert.equal(reads, 1)
+    assert.equal(action('publicationUpdate').props.disabled, true)
+    props.editable = false
+    props.metricEditable = true
+    await flush()
+    assert.equal(action('save').props.disabled, true)
+    assert.equal(action('publicationUpdate').props.disabled, false)
+    const update = action('publicationUpdate').props.onClick
+    const apply = action('applyToObject').props.onClick
+    await click(action('applyToObject'))
+    assert.equal(applied.length, 1)
+    props.metricEditable = false
+    await flush()
+    await update()
+    apply()
+    assert.deepEqual(writes, [])
+    assert.equal(applied.length, 1)
+    props.metricReadable = false
+    await flush()
+    assert.equal(walk(view.root, node => node.props.class === 'template-publication__reference').length, 0)
+    assert.equal(reads, 1)
+  } finally { view.close() }
+})
+
+test('发布页创建新版本后关闭需确认，继续编辑仍保留本地改名', async () => {
+  defaults()
+  api.queryTemplates = async () => ({ data:[{ id:'published', template, released:true, available:true, revision:2 }] })
+  api.templateRevisions = async () => []
+  const view = mount(Manager, { editable:true })
+  const name = () => nodes(view.root, 'external-shell').find(node => node.props.field === 'name')
+  try {
+    await flush()
+    await click(findText(view.root, 'button', 'Power'))
+    name().props.onChange({ value:'Renamed', i18nMessages:{} })
+    nodes(view.root, 'a-tabs')[0].props['onUpdate:activeKey']('publication')
+    await flush()
+    const footer = nodes(view.root, 'footer').find(node => node.props.class === 'template-publication__footer')
+    await click(findText(footer, 'a-menu-item', 'newVersion'))
+    assert.ok(textContent(view.root).includes('unsavedChanges'))
+    const closing = findText(view.root, 'a-button', 'close').props.onClick()
+    await flush()
+    assert.equal(confirmations.at(-1).title, 'discardEdits')
+    confirmations.at(-1).onCancel()
+    await closing
+    assert.equal(name().props.value, 'Renamed')
+  } finally { view.close() }
+})
+
 test('设计页保存并发布成功后进入发布标签，并可从发布快照创建指标', async () => {
   defaults()
   const current = { id:'draft', template, released:false, available:true, editRevision:2 }
@@ -2765,7 +2846,7 @@ test('设计页保存并发布成功后进入发布标签，并可从发布快�
   }
   api.templateReferences = async id => { calls.push(['references',id]); return [] }
   api.templateRevisions = async () => []
-  const view = mount(Manager,{ editable:true, applyTemplate:value => applied.push(value) })
+  const view = mount(Manager,{ editable:true, metricEditable:true, applyTemplate:value => applied.push(value) })
   const tab = () => nodes(view.root,'a-tabs')[0].props['active-key']
   const publish = () => click(findText(view.root,'a-button','saveAndPublishTemplate'))
   try {
@@ -2952,10 +3033,10 @@ test('真实模板管理页属性连续编辑进入父草稿，统一保存及�
     assert.equal(stored.inputDefinitions[0].name, 'New winding'); assert.equal(stored.inputDefinitions[1].name, 'Ambient'); assert.equal(stored.outputs[0].persist, false); assert.equal(saves, 1)
     await selectInput(); props.editable = false; await flush()
     assert.equal(findText(view.root, 'a-input', 'New winding'), undefined)
-    assert.equal(findText(view.root, 'a-button', 'save'), undefined)
+    assert.equal(findText(view.root, 'a-button', 'save').props.disabled, true)
     props.editable = true; await flush()
     assert.ok(findText(view.root, 'a-button', 'simulate'))
-    props.editable = false; await flush(); assert.equal(findText(view.root, 'a-button', 'simulate'), undefined)
+    props.editable = false; await flush(); assert.equal(findText(view.root, 'a-button', 'simulate').props.disabled, true)
   } finally { view.close(); moduleRegistry.clear() }
 })
 

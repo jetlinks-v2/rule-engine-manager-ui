@@ -2,6 +2,7 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire, Module } from 'node:module'
 import { dirname, resolve, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { format } from 'node:util'
 import ts from 'typescript'
 import { parse, compileScript } from 'vue/compiler-sfc'
 import * as vue from 'vue'
@@ -13,6 +14,11 @@ export const sourceRoot = coreRoot
 export const platformRoot = process.env.JETLINKS_WEB_CORE_ROOT || resolve(coreRoot, '../../jetlinks-web-core')
 export const platformSources = resolve(platformRoot, 'src')
 const instrumented = `/private/tmp/jetlinks-rule-metric-tests/${process.pid}/instrumented`
+
+// Node 22 并行测试时，模块注册日志和测试事件共用标准输出。将日志交由报告器写出。
+export function reportRegistryLogs(t) {
+  t.mock.method(console, 'log', (...args) => t.diagnostic(format(...args)))
+}
 
 /** Run real TS/SFC modules with only external UI, browser and transport boundaries replaced. */
 export function createMetricLoader(stubs = {}, resolvePath = path => path) {

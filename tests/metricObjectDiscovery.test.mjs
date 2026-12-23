@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { resolve } from 'node:path'
 import { effectScope, ref } from 'vue'
-import { createMetricLoader, flush, sourceRoot } from './helpers/metricRuntime.mjs'
+import { reportRegistryLogs, createMetricLoader, flush, sourceRoot } from './helpers/metricRuntime.mjs'
+
+test.beforeEach(reportRegistryLogs)
 
 const pending = () => { let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no});return{promise,resolve,reject} }
 let discover=async()=>[]

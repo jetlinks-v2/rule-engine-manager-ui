@@ -34,15 +34,50 @@ const arrowId = `${id}-arrow`
 const graph = computed(() => templateGraph(props.template))
 const summaries = computed(() => Object.fromEntries(graph.value.nodes.map(node => [node.key, graphNodeSummary(props.template, node, t)])))
 </script>
-<style scoped>
-.template-overview { display:block; width:100%; height:144px; overflow:visible }
-.template-overview__level text { fill:var(--ink-3); font-size:14px }
-.template-overview marker path { fill:none; stroke:var(--ink-4); stroke-width:1.5 }
-.template-overview__edge { fill:none; stroke:var(--ink-4); stroke-width:1.5 }
-.template-overview__node rect { fill:var(--panel-background,#fff); stroke:var(--line); stroke-width:1.5 }
-.template-overview__node--rule rect { fill:var(--accent-soft); stroke:var(--accent) }
-.template-overview__node--output rect { stroke:var(--ink-4) }
-.template-overview__name { fill:var(--ink-1); font-size:16px; font-weight:500 }
-.template-overview__meaning { fill:var(--ink-2); font-size:13px }
-.template-overview__detail { fill:var(--ink-3); font-size:12px }
+<style scoped lang="less">
+.template-overview {
+  display: block;
+  width: 100%;
+  height: 144px;
+  overflow: visible;
+}
+.template-overview__level text {
+  fill: var(--text-color-secondary);
+  font-size: 14px;
+}
+.template-overview marker path {
+  fill: none;
+  stroke: var(--text-color-secondary);
+  stroke-width: 1.5;
+}
+.template-overview__edge {
+  fill: none;
+  stroke: var(--text-color-secondary);
+  stroke-width: 1.5;
+}
+.template-overview__node rect {
+  fill: var(--bg);
+  stroke: var(--line);
+  stroke-width: 1.5;
+}
+.template-overview__node--rule rect {
+  fill: var(--primary-color-1);
+  stroke: var(--primary-color);
+}
+.template-overview__node--output rect {
+  stroke: var(--text-color-secondary);
+}
+.template-overview__name {
+  fill: var(--text-color);
+  font-size: 16px;
+  font-weight: 500;
+}
+.template-overview__meaning {
+  fill: var(--text-color-secondary);
+  font-size: 13px;
+}
+.template-overview__detail {
+  fill: var(--text-color-secondary);
+  font-size: 12px;
+}
 </style>

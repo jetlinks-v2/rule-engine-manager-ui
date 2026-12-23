@@ -1,10 +1,13 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["./**/*.ts", "./**/*.tsx", "./**/*.vue", "./**/*.json", "../../jetlinks-web-core/src/auto-imports.d.ts"],
+  "include": ["./**/*.ts", "./**/*.tsx", "./**/*.vue", "./**/*.json", "../../jetlinks-web-core/src/auto-imports.d.ts", "../../jetlinks-web-core/src/env.d.ts"],
   "exclude": ["./tests/**"],
   "compilerOptions": {
+    "jsxImportSource": "vue",
+    "lib": ["ESNext", "DOM", "DOM.Iterable"],
     "baseUrl": "./",
     "paths": {
+      "@/*": ["../../jetlinks-web-core/src/*"],
       "@jetlinks-web-core/*": ["../../jetlinks-web-core/src/*"],
       "@device-manager-ui/*": ["../device-manager-ui/*"],
       "@rule-engine-manager-ui/*": ["./*"]

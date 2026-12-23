@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { effectScope, ref } from 'vue'
 import { resolve } from 'node:path'
-import { createMetricLoader, flush, sourceRoot } from './helpers/metricRuntime.mjs'
+import { reportRegistryLogs, createMetricLoader, flush, sourceRoot } from './helpers/metricRuntime.mjs'
+
+test.beforeEach(reportRegistryLogs)
+
 const load = createMetricLoader({
   '@jetlinks-web-core/utils/consts': { isSubApp: false },
   [resolve(sourceRoot, 'components/Metric/api.ts')]: { metricApi: {} },

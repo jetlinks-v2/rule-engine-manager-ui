@@ -4,7 +4,7 @@ import { errorText } from '../service'
 import type { MetricApi, MetricConfig, MetricTemplateEntity, MetricTemplateRevision } from '../types'
 
 /** 发布修订按配置应用；每份配置沿用现有保存/CAS/装载反馈，不引入另一套批量执行器。 */
-export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>, editable: Ref<boolean>, api: MetricApi = metricApi) {
+export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>, editable: Ref<boolean>, api: MetricApi = metricApi, readable: Ref<boolean> = editable) {
   const references = ref<MetricConfig[]>([])
   const revisions = ref<MetricTemplateRevision[]>([])
   const selectedIds = ref<string[]>([])
@@ -19,6 +19,7 @@ export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>
   const outcomes = ref<Record<string, { error?: string; state?: string }>>({})
   const summary = ref({ saved: 0, failed: 0 })
   let generation = 0
+  let reloadAfterApply = false
   async function loadRevisions() {
     if (!entity.value?.released || loadingRevisions.value || applying.value) return
     const token = generation
@@ -30,7 +31,7 @@ export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>
     finally { if (token === generation) loadingRevisions.value = false }
   }
   async function loadMore() {
-    if (!entity.value?.released || loading.value || applying.value) return
+    if (!readable.value || !entity.value?.released || loading.value || applying.value) return
     const token = generation
     loading.value = true
     error.value = ''
@@ -41,7 +42,9 @@ export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>
     finally { if (token === generation) loading.value = false }
   }
   async function load() {
-    if (!entity.value?.released || applying.value) return
+    if (!entity.value?.released) return
+    // 应用中撤销指标查询权限仍可读模板历史，待本次写入结束后按最新权限补读。
+    if (applying.value) { reloadAfterApply = true; return }
     generation++
     loading.value = false
     loadingRevisions.value = false
@@ -81,7 +84,7 @@ export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>
     }
   }
   async function apply(all: boolean, ids: readonly string[] = selectedIds.value) {
-    if (!editable.value || !entity.value?.released || applying.value) return
+    if (!readable.value || !editable.value || !entity.value?.released || applying.value) return
     const key = entity.value.id
     const revision = targetRevision.value
     const token = generation
@@ -106,15 +109,28 @@ export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>
         }
       }
     } catch (cause) { if (token === generation) error.value = errorText(cause) }
-    finally { applying.value = false }
+    finally {
+      applying.value = false
+      if (reloadAfterApply) {
+        reloadAfterApply = false
+        await load()
+      }
+    }
   }
-  watch(() => entity.value?.id, () => {
+  watch(editable, allowed => {
+    if (!allowed) {
+      selectedIds.value = []
+      targetRevision.value = entity.value?.revision || 1
+    }
+  }, { flush: 'sync' })
+  watch([() => entity.value?.id, readable], () => {
     generation++
+    reloadAfterApply = false
     loading.value = false; referencesLoaded.value = false; loadingRevisions.value = false
     references.value = []; revisions.value = []; selectedIds.value = []; outcomes.value = {}
     hasMore.value = false; hasMoreRevisions.value = false; error.value = ''
     summary.value = { saved: 0, failed: 0 }
   }, { flush: 'sync' })
-  onScopeDispose(() => { generation++ })
+  onScopeDispose(() => { generation++; reloadAfterApply = false })
   return { references, revisions, selectedIds, targetRevision, hasMore, hasMoreRevisions, loading, referencesLoaded, loadingRevisions, applying, error, outcomes, summary, load, loadMore, loadRevisions, apply }
 }

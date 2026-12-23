@@ -1,3 +1,4 @@
+import { templateUnitText } from './durationPresentation'
 import { calculationKind, durationSeconds } from './window'
 import { simulationDuration, simulationOperation } from './simulationFlow'
 import { expressionLabel, ruleExpression, templateGraphLayout, type TemplateNode, type TemplateRule, type templateGraph } from './designer'
@@ -20,7 +21,7 @@ const localizedChoices = (labels:MetricStateLabel[],locale:string) => labels.map
 /** 类型只来自声明；与属性面板使用同一翻译，单位不代替类型推断。 */
 function typeSummary(type:unknown,unit:string | undefined,t:Translate):string {
   const key = typeof type === 'string' ? type : ''
-  return [t(key ? key === 'date' ? 'inputDateType' : parameterTypeKeys[key] || 'inputUnknownType' : 'inputUndeclaredType'),unit].filter(Boolean).join(' · ')
+  return [t(key ? key === 'date' ? 'inputDateType' : parameterTypeKeys[key] || 'inputUnknownType' : 'inputUndeclaredType'),templateUnitText(unit, t)].filter(Boolean).join(' · ')
 }
 
 /** 摘要只读取声明的选项、字段及约束；不采样、不推断值或结果类型。 */
@@ -57,7 +58,7 @@ export function graphNodeSummary(template: MetricTemplate, node: TemplateNode, t
   if (node.kind === 'input') {
     const input = template.inputDefinitions[node.index]
     return { icon: 'ImportOutlined', text: input.source?.lookback ? `${t('historySeries')} · ${t('recentDuration')} ${simulationDuration(input.source.lookback, t)}` : t('latestReading'),
-      detail: input.unit || '',detailIcon:input.source?.lookback ? 'HistoryOutlined' : 'ThunderboltOutlined',
+      detail: templateUnitText(input.unit, t),detailIcon:input.source?.lookback ? 'HistoryOutlined' : 'ThunderboltOutlined',
       typeText:typeSummary(input.valueType?.type,input.unit || (typeof input.valueType?.unit === 'string' ? input.valueType.unit : undefined),t),preview:schemaSummary(input.valueType,t,locale),choices:localizedChoices(schemaValueLabels(input.valueType),locale),expression: undefined }
   }
   if (node.kind === 'output') {
@@ -68,7 +69,7 @@ export function graphNodeSummary(template: MetricTemplate, node: TemplateNode, t
     const source = template.inputDefinitions.find(item=>item.id === output.metricId) || template.definitions.find(item=>item.id === output.metricId) as TemplateRule | undefined
     const preview = labels.length ? labels.map(item=>`${item.name} ${item.value}`).join(' · ')
       : schemaSummary(schema,t,locale) || (source ? `${t('outputFrom')} ${source.name || source.id}` : '')
-    return { icon: 'ExportOutlined', text: output.unit || '', detail: t('output'),detailIcon:'ExportOutlined',
+    return { icon: 'ExportOutlined', text: templateUnitText(output.unit, t), detail: t('output'),detailIcon:'ExportOutlined',
       typeText:typeSummary(output.valueType || schema?.type,output.unit || metricValueUnit(template,output.metricId,calculators),t),preview,choices:labels,expression: undefined }
   }
   const rule = template.definitions[node.index] as TemplateRule
@@ -92,7 +93,7 @@ export function graphNodeSummary(template: MetricTemplate, node: TemplateNode, t
 }
 
 /** 只合并相邻、同层且统计时间口径一致的节点；分组不成为执行容器。 */
-export function graphTimeGroups(template: MetricTemplate, graph: Graph, t: Translate) {
+export function graphTimeGroups(template: MetricTemplate, graph: Graph, t: Translate, scale = 1) {
   const groups: { key: string; label: string; x: number; y: number; width: number }[] = []
   let run: Graph['nodes'] = []
   let previous = ''
@@ -102,7 +103,8 @@ export function graphTimeGroups(template: MetricTemplate, graph: Graph, t: Trans
       const rule = template.definitions[first.index] as TemplateRule
       groups.push({ key: first.key, label: rule.window?.mode === 'time'
         ? `${t('recentDuration')} ${simulationDuration(rule.window.size, t)}`
-        : `${t('recentDuration')} ${rule.window?.size} ${t('readings')}`, x: first.x - 6, y: first.y - 20, width: last.x - first.x + templateGraphLayout.nodeWidth + 12 })
+        : `${t('recentDuration')} ${rule.window?.size} ${t('readings')}`, x: first.x - 6 * scale, y: first.y - 20 * scale,
+        width: last.x - first.x + (templateGraphLayout.nodeWidth + 12) * scale })
     }
     run = []
   }

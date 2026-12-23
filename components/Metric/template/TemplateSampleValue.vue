@@ -34,24 +34,118 @@ const appearance = computed(() => stateAppearance(props.value,labels.value))
 const booleanOptions = computed(() => [{ value:'true', label:t('conditionTrue'), icon:'CheckCircleOutlined', description:'true' }, { value:'false', label:t('conditionFalse'), icon:'CloseCircleOutlined', description:'false' }])
 defineExpose({ edit })
 </script>
-<style scoped>
-.sample-value { display:inline-flex; align-items:baseline; flex-wrap:wrap; gap:4px; min-width:40px; max-width:100%; color:var(--accent); font-size:13px }
-.sample-value__hint { color:var(--ink-3); font-size:10px; overflow-wrap:anywhere }
-.sample-value__return { padding:0 2px; border:0; background:none; color:var(--ink-3); cursor:pointer }
-.sample-value :deep(.editable-field) { min-width:40px; max-width:130px }
-.sample-value :deep(.ant-input-number),.sample-value :deep(.ant-select) { min-width:70px; max-width:130px }
-.sample-value__state,.sample-value__date { display:inline-flex; align-items:center; gap:4px; min-width:0; max-width:100%; border:0; border-radius:4px; padding:1px 4px; background:var(--accent-soft); color:var(--accent); cursor:pointer; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.sample-value__date { background:transparent }
-.sample-value__date > span { overflow:hidden; text-overflow:ellipsis }
-.sample-value__date :deep(.anticon) { flex:none }
-.sample-value__date-editor { width:248px; max-width:calc(100vw - 56px) }
-.sample-value__state small { color:var(--ink-3); font-size:10px }
-.sample-value__state-name { min-width:0; overflow:hidden; text-overflow:ellipsis }
-.sample-value__state > :not(.sample-value__state-name) { flex:none }
-.sample-value__state.unknown { color:var(--warning,#ad7e14); background:var(--bg-sunken) }
-.sample-value__options { display:grid; gap:2px; max-height:300px; overflow:auto }
-.sample-value__options button { display:flex; align-items:center; gap:8px; width:100%; padding:7px 8px; border:0; border-radius:4px; background:transparent; text-align:left; cursor:pointer; color:var(--ink-2) }
-.sample-value__options button[aria-pressed=true],.sample-value__options button:hover { background:var(--accent-soft); color:var(--accent) }
-.sample-value__options small { display:block; color:var(--ink-3); font-size:11px; line-height:1.6 }
-.sample-value button:focus-visible { outline:2px solid var(--accent) }
+<style scoped lang="less">
+.sample-value {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  min-width: 2.5rem;
+  max-width: 100%;
+  color: var(--primary-color);
+  font-size: var(--fs-13);
+}
+.sample-value__hint {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+.sample-value__return {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--text-color-secondary);
+  cursor: pointer;
+}
+.sample-value :deep(.editable-field) {
+  min-width: 2.5rem;
+  max-width: 8.125rem;
+}
+.sample-value :deep(.ant-input-number),
+.sample-value :deep(.ant-select) {
+  min-width: 4.375rem;
+  max-width: 8.125rem;
+}
+.sample-value__state,
+.sample-value__date {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  border: 0;
+  border-radius: var(--r-1);
+  padding: 1px var(--space-1);
+  background: var(--primary-color-1);
+  color: var(--primary-color);
+  cursor: pointer;
+  font-size: var(--fs-12);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sample-value__date {
+  background: transparent;
+}
+.sample-value__date > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sample-value__date :deep(.anticon) {
+  flex: none;
+}
+.sample-value__date-editor {
+  width: 15.5rem;
+  max-width: calc(100vw - 3.5rem);
+}
+.sample-value__state small {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.sample-value__state-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sample-value__state > :not(.sample-value__state-name) {
+  flex: none;
+}
+.sample-value__state.unknown {
+  color: var(--warning);
+  background: var(--bg-sunken);
+}
+.sample-value__options {
+  display: grid;
+  gap: 2px;
+  max-height: 18.75rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sample-value__options button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 0.4375rem var(--space-2);
+  border: 0;
+  border-radius: var(--r-1);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-color-secondary);
+}
+.sample-value__options button[aria-pressed='true'],
+.sample-value__options button:hover {
+  background: var(--primary-color-1);
+  color: var(--primary-color);
+}
+.sample-value__options small {
+  display: block;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  line-height: 1.6;
+}
+.sample-value button:focus-visible {
+  outline: 2px solid var(--primary-color);
+}
 </style>

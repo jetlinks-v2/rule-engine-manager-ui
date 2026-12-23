@@ -8,7 +8,7 @@
     </div>
     <MetricValueView v-if="value" :value="value" :unit="unit" :meaning="meaning" />
     <p v-if="value?.state" class="simulation-detail__state"><small>{{ t('intervalCurrent') }}</small>{{ currentDuration }}</p>
-    <div v-if="!value && entry?.sample" class="simulation-detail__input"><small>{{ t('trialInput') }}</small><b>{{ valueText(entry.sample.value) }} {{ entry.sample.unit }}</b><small>{{ t('semanticSampleAt', { time:sampleDate(entry.sample.eventTime).replace('T',' ') }) }}</small></div>
+    <div v-if="!value && entry?.sample" class="simulation-detail__input"><small>{{ t('trialInput') }}</small><b>{{ valueText(entry.sample.value) }} {{ templateUnitText(entry.sample.unit, t) }}</b><small>{{ t('semanticSampleAt', { time:sampleDate(entry.sample.eventTime).replace('T',' ') }) }}</small></div>
     <small v-if="!value && !entry?.sample">{{ t(snapshot?.state || 'awaitSimulation') }}</small>
     <small v-if="participatingCount !== undefined">{{ t('participatingSampleCount', { count:participatingCount }) }}</small>
     <small v-if="value && Number(value.windowEnd) > Number(value.windowStart)">{{ t('windowRange') }}：{{ sampleDate(Number(value.windowStart)) }} — {{ sampleDate(Number(value.windowEnd)) }}</small>
@@ -19,6 +19,7 @@
   </section>
 </template>
 <script setup lang="ts">
+import { templateUnitText } from './durationPresentation'
 import { computed, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
 import MetricValueView from '../MetricValue.vue'
@@ -41,7 +42,7 @@ const entry = computed(() => props.snapshot?.entry)
 const value = computed(() => entry.value?.value)
 const record = computed(() => entry.value?.record)
 const meaning = computed(() => props.selected ? simulationMeaning(props.template,props.selected,entry.value,calculators?.value) : undefined)
-const unit = computed(() => meaning.value?.unit)
+const unit = computed(() => templateUnitText(meaning.value?.unit, t))
 const valueText = (value:unknown) => semanticValueText(value,{ ...meaning.value, locale:String(locale.value) },t)
 const currentDuration = computed(() => {
   const summary = stateIntervalSummary(value.value)
@@ -53,17 +54,68 @@ const reference = (id:string) => props.template.inputDefinitions.find(input => i
 const series = computed(() => props.results.filter(item => item.metricId === value.value?.metricId && props.time !== undefined && Number(evaluationTime(item)) <= props.time))
 const hasTrend = computed(() => new Set(series.value.filter(item => typeof item.value === 'number').map(evaluationTime)).size > 1)
 </script>
-<style scoped>
-.simulation-detail { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-top:16px; padding-top:14px; border-top:1px solid var(--line); min-width:0; font-size:12px; overflow-wrap:anywhere }
-.simulation-detail header { display:flex; align-items:center; gap:6px; font-size:13px }
-.simulation-detail strong,.simulation-detail b { font-weight:500 }
-.simulation-detail small { display:block; color:var(--ink-3); font-size:11px }
-.simulation-detail__process { display:grid; gap:8px }
-.simulation-detail__process summary { color:var(--ink-3); cursor:pointer; font-size:11px }
-.simulation-detail__state { display:flex; gap:8px; margin:0 }
-.simulation-detail__input { display:flex; align-items:center; flex-wrap:wrap; gap:8px }
-.simulation-detail__input > small { flex-basis:100% }
-.simulation-detail code { white-space:pre-wrap; font-size:12px }
-.simulation-detail__alternatives { display:flex; flex-wrap:wrap; gap:4px }
-.simulation-detail__alternatives :deep(.ant-btn) { height:auto; white-space:normal; font-size:11px }
+<style scoped lang="less">
+.simulation-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: 0.875rem;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+  font-size: var(--fs-12);
+  overflow-wrap: anywhere;
+}
+.simulation-detail header {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: var(--fs-13);
+}
+.simulation-detail strong,
+.simulation-detail b {
+  font-weight: 500;
+}
+.simulation-detail small {
+  display: block;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.simulation-detail__process {
+  display: grid;
+  gap: var(--space-2);
+}
+.simulation-detail__process summary {
+  color: var(--text-color-secondary);
+  cursor: pointer;
+  font-size: var(--fs-12);
+}
+.simulation-detail__state {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+}
+.simulation-detail__input {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.simulation-detail__input > small {
+  flex-basis: 100%;
+}
+.simulation-detail code {
+  white-space: pre-wrap;
+  font-size: var(--fs-12);
+}
+.simulation-detail__alternatives {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.simulation-detail__alternatives :deep(.ant-btn) {
+  height: auto;
+  white-space: normal;
+  font-size: var(--fs-12);
+}
 </style>

@@ -51,28 +51,116 @@ const descriptor=computed(()=>props.catalog?.find(item=>item.id===(props.rule.ti
 const expectedCount=computed(()=>props.rule.qualityPolicy?.expectedCount ?? props.rule.window?.expectedCount)
 const parameterValue=(id:string)=>props.rule.window?.[id] ?? descriptor.value?.windowDefaults[id]
 </script>
-<style scoped>
-.window-description { min-width:0; font-size:13px; line-height:1.9; overflow-wrap:anywhere }
-.window-description__data,.window-description__calculation { display:inline; min-width:0 }
-.window-description__statistic,.window-description__parameter { display:inline-flex; align-items:center; vertical-align:middle; max-width:100% }
-.window-description__statistic .anticon { color:var(--accent) }
-.window-description__parameter { gap:0 2px; margin-inline-start:4px }
-.window-description__help { display:inline-flex; align-items:center; color:var(--ink-3); margin-inline:4px; font-size:12px; cursor:help; line-height:20px }
-.window-description__help:focus-visible { outline:1px solid var(--accent); outline-offset:2px }
-.window-description__settings { color:var(--ink-3); font-size:12px; line-height:1.9 }
-.window-description__settings p { margin:6px 0 }
-.window-description__settings > summary { display:flex; align-items:center; gap:6px; min-height:32px; cursor:pointer; list-style:none }
-.window-description__settings > summary::-webkit-details-marker { display:none }
-.window-description__settings > summary:hover,.window-description__settings > summary:focus-visible { color:var(--accent) }
-.window-description__chevron { margin-left:auto; font-size:10px; transition:transform .15s }
-.window-description__settings[open] .window-description__chevron { transform:rotate(180deg) }
-.is-editable .window-description__sentence { display:grid; gap:2px; line-height:32px }
-.is-editable .window-description__data,.is-editable .window-description__calculation { display:block }
-.is-editable .window-description__scope { display:inline-flex; align-items:center; flex-wrap:wrap; vertical-align:middle; max-width:100%; gap:0 2px }
-.is-editable .window-description__scope > span { white-space:nowrap }
-.is-editable .window-description__settings { margin-top:8px; font-size:13px; line-height:32px; color:var(--ink-2) }
-.is-editable .window-description__settings > summary { font-size:12px; color:var(--ink-3) }
-.is-editable :deep(.template-duration) { width:auto }
-.is-editable :deep(.template-duration__amount) { width:auto; min-width:20px; flex:0 1 auto }
-.is-editable :deep(.template-duration__unit) { width:auto; min-width:max-content }
+<style scoped lang="less">
+.window-description {
+  min-width: 0;
+  font-size: var(--fs-13);
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.window-description__data,
+.window-description__calculation {
+  display: inline;
+  min-width: 0;
+}
+.window-description__statistic,
+.window-description__parameter {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  max-width: 100%;
+}
+.window-description__statistic .anticon {
+  color: var(--primary-color);
+}
+.window-description__parameter {
+  gap: 0 2px;
+  margin-inline-start: var(--space-1);
+}
+.window-description__help {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-color-secondary);
+  margin-inline: var(--space-1);
+  font-size: var(--fs-12);
+  cursor: help;
+  line-height: 1.25rem;
+}
+.window-description__help:focus-visible {
+  outline: 1px solid var(--primary-color);
+  outline-offset: 2px;
+}
+.window-description__settings {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  line-height: 1.9;
+}
+.window-description__settings p {
+  margin: 0.375rem 0;
+}
+.window-description__settings > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  cursor: pointer;
+  list-style: none;
+}
+.window-description__settings > summary::-webkit-details-marker {
+  display: none;
+}
+.window-description__settings > summary:hover,
+.window-description__settings > summary:focus-visible {
+  color: var(--primary-color);
+}
+.window-description__chevron {
+  margin-left: auto;
+  font-size: var(--fs-12);
+  transition: transform 0.15s;
+}
+.window-description__settings[open] .window-description__chevron {
+  transform: rotate(180deg);
+}
+.is-editable .window-description__sentence {
+  display: grid;
+  gap: 2px;
+  line-height: 2rem;
+}
+.is-editable .window-description__data,
+.is-editable .window-description__calculation {
+  display: block;
+}
+.is-editable .window-description__scope {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  vertical-align: middle;
+  max-width: 100%;
+  gap: 0 2px;
+}
+.is-editable .window-description__scope > span {
+  white-space: nowrap;
+}
+.is-editable .window-description__settings {
+  margin-top: var(--space-2);
+  font-size: var(--fs-13);
+  line-height: 2rem;
+  color: var(--text-color-secondary);
+}
+.is-editable .window-description__settings > summary {
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+}
+.is-editable :deep(.template-duration) {
+  width: auto;
+}
+.is-editable :deep(.template-duration__amount) {
+  width: auto;
+  min-width: 1.25rem;
+  flex: 0 1 auto;
+}
+.is-editable :deep(.template-duration__unit) {
+  width: auto;
+  min-width: max-content;
+}
 </style>

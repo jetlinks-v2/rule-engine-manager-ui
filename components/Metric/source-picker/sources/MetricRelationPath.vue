@@ -47,8 +47,8 @@ async function load(open:boolean) {
   } catch { if (version === token) failed.value = true }
   finally { if (version === token) loading.value = false }
 }
-function append(index:number) {
-  if (choices.value[index]) emit('change',path.value.append(choices.value[index].step))
+function append(index: unknown) {
+  if (typeof index === 'number' && choices.value[index]) emit('change',path.value.append(choices.value[index].step))
 }
 function replace(value?:VariableObjectSpec) {
   emit('change',value || path.value.prefix.length ? path.value.replace(value?.related) : undefined)

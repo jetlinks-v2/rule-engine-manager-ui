@@ -44,7 +44,7 @@
             <SourceItemRow v-if="node.item && !node.fieldPath.length" :item="node.item" :selected="selectedTreeKeys.includes(node.key)" :recommended="state.isRecommended(node.item)" :declaration="state.request.value.purpose==='declaration'" :reference="state.request.value.purpose==='reference'" />
             <span v-else>{{ node.title || t('ungrouped') }}</span>
           </template>
-          <template #node-meta="node"><span class="source-meta"><small v-if="node.unit || !node.fieldPath?.length && node.item?.methods[0].unit">{{ node.unit || node.item?.methods[0].unit }}</small><small v-if="node.item && !node.fieldPath?.length && state.request.value.purpose!=='declaration'">{{ [...new Set(node.item.methods.flatMap(method=>method.capabilities))].map(value=>t(`capability_${value}`)).join(' · ') }}</small></span></template>
+          <template #node-meta="node"><span class="source-meta"><small v-if="node.unit || !node.fieldPath?.length && node.item?.methods[0].unit">{{ node.unit || node.item?.methods[0].unit }}</small><small v-if="node.item && !node.fieldPath?.length && state.request.value.purpose!=='declaration'">{{ [...new Set(node.item.methods.flatMap((method: SourceMethod) => method.capabilities))].map(value=>t(`capability_${value}`)).join(' · ') }}</small></span></template>
           <template #empty><a-empty v-if="!catalogLoading" :description="t(state.request.value.purpose==='reference' ? 'noExistingMetrics' : 'noData')" :image-style="{height:'36px'}" /></template>
         </NavigationTree>
         <a-alert v-if="state.category.value === 'unsupported'" type="info" show-icon :message="t('unsupported')" />
@@ -73,7 +73,7 @@ import MetricRelationPath from './sources/MetricRelationPath.vue'
 import SelectOption from '@jetlinks-web-core/components/SelectOption/index.vue'
 import { metricHostMessages } from './messages'
 import type { MetricSourcePickerState } from './useMetricSourcePicker'
-import { sourceTree, sourceTreeSelectedKey, sourceTreeSearchText, sourceMethodDescription, type SourceTreeNode } from './sources/catalog'
+import { sourceTree, sourceTreeSelectedKey, sourceTreeSearchText, sourceMethodDescription, type SourceTreeNode, type SourceMethod } from './sources/catalog'
 import MetricMemberStatistics from './MetricMemberStatistics.vue'
 import BusinessSourceOptions from './sources/BusinessSourceOptions.vue'
 import SourceItemRow from './sources/SourceItemRow.vue'
