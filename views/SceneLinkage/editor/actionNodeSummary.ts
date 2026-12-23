@@ -1,6 +1,6 @@
 import { deviceScopeSummaryParts } from './deviceScopeLabel'
 import { PROCESS_EXECUTOR } from '../utils'
-import { operationText, readSequence } from './operations/sequence'
+import { operationText, readSequence } from '@jetlinks-web-core/components/ProcessEditor/model'
 import type { SceneRuleRecord } from './editorMode'
 import { getNotificationSummary } from './notificationSummary'
 import type { SceneNotifyMethod, SceneNotifyUser } from '../../../api/scene-linkage'

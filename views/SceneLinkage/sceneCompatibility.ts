@@ -2,7 +2,7 @@ import { decodeBranch } from './editor/operations/conditions'
 import { PROCESS_EXECUTOR, AI_EVENT_RESULT_COLUMNS, isManualTimeRangeGate } from './utils'
 import { cloneDeep } from 'lodash-es'
 import { resolveInitialEditorMode } from './editor/editorMode'
-import { readSequence } from './editor/operations/sequence'
+import { readSequence } from '@jetlinks-web-core/components/ProcessEditor/model'
 export { hasUnsupportedLegacyAlarmAction } from './sceneRule'
 
 export interface SceneCompatibilityResult {

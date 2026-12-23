@@ -1,6 +1,6 @@
 import { isEqual } from 'lodash-es'
 import type { ObjectSpec } from '@jetlinks-web-core/components'
-import { scalar, type Reading, type ScalarType } from './sequence'
+import { scalar, type Reading, type ScalarType } from '@jetlinks-web-core/components/ProcessEditor/model'
 
 export type Field = {
   valueType: ScalarType

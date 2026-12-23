@@ -7,14 +7,16 @@ import { mergeQuickDraft } from '../views/SceneLinkage/editor/editorMode'
 import { actionNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
 import { metricScopeText, quickTriggerSummaryParts } from '../views/SceneLinkage/editor/quickTriggerSummary'
 import { getSceneCompatibility, toSceneTemplate } from '../views/SceneLinkage/sceneCompatibility'
-import { readSequence, sequenceAction, type Operation } from '../views/SceneLinkage/editor/operations/sequence'
-import { acceptsReading, matchesOperation, operationFields, operationOptions } from '../views/SceneLinkage/editor/operations/catalog'
+import {
+  acceptsReading, loadCatalogs, matchesOperation, operationFields, operationOptions,
+  readSequence, sequenceAction, targetReader, type Operation,
+} from '@jetlinks-web-core/components/ProcessEditor/model'
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, readingSource, triggerReading } from '../views/SceneLinkage/editor/operations/service'
 import { parseProductMetadata, useProductMetadata } from '../views/SceneLinkage/editor/useProductMetadata'
 import { comparable, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
-import { checkConditions, checkSceneOperations, loadCatalogs, targetReader, triggerObject } from '../views/SceneLinkage/editor/operations/service'
+import { checkConditions, checkSceneOperations, triggerObject } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
 
@@ -895,4 +897,28 @@ test('overlong relation paths cannot be reopened, previewed or used to check a c
   const read = targetReader({ type: 'device' })
   await assert.rejects(read.actions(target), /Invalid relation path/)
   await assert.rejects(read.properties(target), /Invalid relation path/)
+})
+
+test('the shared editor keeps one scene action, its identity and display options, and refuses unfinished edits', async t => {
+  const form = reactive(defaultForm())
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const editor = scope.run(() => useSceneOperations(form, ref(['thing-process']), ref(false)))!
+  editor.editing.value = 0
+  assert.equal(await editor.validate(), false)
+  editor.apply(second)
+  assert.equal(form.actions.length, 1)
+  assert.equal(form.actions[0].config?.template.id, 'scene-actions')
+  form.actions[0].actionId = 9
+  form.actions[0].options!.description = '保留'
+  editor.editing.value = 1
+  editor.apply(first)
+  editor.move(1, -1)
+  assert.equal(form.actions.length, 1)
+  assert.equal(form.actions[0].actionId, 9)
+  assert.equal(form.actions[0].options?.description, '保留')
+  assert.deepEqual(readSequence(form.actions[0].config, form.actions[0].options), [first, second])
+  editor.remove(1)
+  editor.remove(0)
+  assert.equal(form.actions.length, 0)
 })

@@ -3,8 +3,7 @@ import { computed, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ConditionOperand from './ConditionOperand.vue'
 import { comparable, operators, type Comparison, type Operand } from './conditions'
-import type { TriggerObject } from './service'
-import type { Reading } from './sequence'
+import type { TriggerObject, Reading } from '@jetlinks-web-core/components/ProcessEditor/model'
 
 const props = defineProps<{ initial?: Comparison; subject?: TriggerObject; reading?: Reading }>()
 const emit = defineEmits<{ cancel: []; apply: [value: Comparison] }>()
@@ -24,7 +23,7 @@ const result = computed(() => left.value && right.value && comparable(left.value
     :ok-button-props="{ disabled: !result }" @cancel="emit('cancel')" @ok="result && emit('apply', result)">
     <div class="comparison-editor">
       <ConditionOperand :initial="props.initial?.left" :subject="subject" :reading="reading"
-        @change="left = $event" @cancel="emit('cancel')" />
+        @change="left = $event" />
       <a-select v-model:value="operator" :aria-label="t('IotSceneLinkage.compare.operator')" style="width: 96px">
         <a-select-option v-for="(label, key) in operators" :key="key" :value="key"
           :disabled="left?.valueType !== 'number' && !['eq', 'ne'].includes(key)">{{ label }}</a-select-option>
@@ -34,7 +33,7 @@ const result = computed(() => left.value && right.value && comparable(left.value
         <a-radio-button :value="false">{{ t('IotSceneLinkage.compare.property') }}</a-radio-button>
       </a-radio-group>
       <ConditionOperand v-if="!constant" :initial="initial && !('value' in initial) ? initial : undefined"
-        :subject="subject" @change="field = $event" @cancel="emit('cancel')" />
+        :subject="subject" @change="field = $event" />
       <a-input-number v-else-if="left?.valueType === 'number'" v-model:value="literal" style="width: 100%" :addon-after="left.unit" />
       <a-select v-else-if="left?.valueType === 'boolean'" v-model:value="literal"
         :options="[{ value: true, label: 'true' }, { value: false, label: 'false' }]" />

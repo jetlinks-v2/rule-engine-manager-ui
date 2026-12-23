@@ -70,13 +70,11 @@
 			<section :class="['scene-editor__section scene-editor__rule-group scene-editor__rule-group--action', { 'scene-editor__invalid': hasError('action') || hasError('notify') }]">
 				<header class="scene-editor__rule-group-header"><AIcon class="scene-editor__section-symbol" type="PlayCircleOutlined" aria-hidden="true" /><h3>{{ $t('IotSceneLinkage.editor.actionSectionTitle') }}</h3><a-tooltip :title="$t('IotSceneLinkage.editor.actionGroupDescription')"><a-button type="text" size="small" :aria-label="$t('IotSceneLinkage.editor.actionGroupDescription')"><AIcon type="QuestionCircleOutlined" /></a-button></a-tooltip></header>
 				<div class="scene-editor__rule-group-body">
-					<p v-if="!form.actions.length && !legacyAlarmActionReadOnly" class="scene-editor__empty-hint">{{ $t(form.legacyActions || operations.supported.value ? 'IotSceneLinkage.editor.actionEmptyHint' : 'IotSceneLinkage.operations.unavailable') }}</p>
+					<ProcessEditor v-if="!form.legacyActions" :editor="operations" />
+					<template v-else>
+					<p v-if="!form.actions.length && !legacyAlarmActionReadOnly" class="scene-editor__empty-hint">{{ $t('IotSceneLinkage.editor.actionEmptyHint') }}</p>
 					<template v-for="(action, index) in form.actions" :key="index">
-					<OperationList v-if="action.type === PROCESS_EXECUTOR" :steps="operations.steps.value" :available="operations.supported.value"
-                       :reliable="operations.reliable.value" :issue="operations.issue.value"
-                       :valid-for-millis="action.config?.validForMillis" @validity="operations.setValidity"
-                       :checking="operations.checking.value" @reliability="operations.setReliable"
-                       @edit="operationIndex = $event" @remove="operations.remove" @move="operations.move" />
+					<a-alert v-if="action.type === PROCESS_EXECUTOR" type="warning" show-icon :message="$t('IotSceneLinkage.operations.unavailable')" />
 					<NotifyActionRow
 						v-else-if="action.type === 'sceneNotify'"
 						:action="action"
@@ -106,11 +104,11 @@
 					<article v-if="legacyAlarmActionReadOnly" class="scene-editor__rule-card scene-editor__rule-card--action scene-editor__action-row--readonly"><header><span class="scene-editor__action-icon"><AIcon type="AlertOutlined"/></span><strong>{{ $t('IotSceneLinkage.summary.legacyAlarmAction') }}</strong></header><div class="scene-editor__rule-card-description">{{ $t('IotSceneLinkage.message.legacyConfigurationUnsupported') }}</div></article>
 				<a-button block
 				          :class="['scene-editor__add', { 'scene-editor__invalid': hasError('action') || hasError('notify'), 'scene-editor__add--secondary': form.actions.length || legacyAlarmActionReadOnly }]"
-				          :disabled="(!form.legacyActions && !operations.supported.value) || (!!operations.current.value && (!operations.supported.value || !operations.steps.value))"
-				          @click="!form.legacyActions || operations.current.value ? operationIndex = operations.steps.value?.length || 0 : actionPickerVisible = true">
+				          @click="actionPickerVisible = true">
 					<AIcon type="PlusOutlined"/>
 					{{ $t('IotSceneLinkage.editor.addAction') }}
 				</a-button>
+					</template>
 				<p v-if="hasError('action') || hasError('notify')" class="scene-editor__error-message">
 					{{ errorMessage(validation.field) }}</p>
 				</div>
@@ -150,9 +148,6 @@
 		</main>
 		<TriggerPickerModal :open="triggerPickerVisible" :options="availableTriggerOptions" @cancel="cancelTriggerPicker"
 		                    @select="selectTriggerFromPicker"/>
-        <OperationEditor v-if="operationIndex !== undefined" :initial="operations.steps.value?.[operationIndex]"
-          :target="operations.target.value" :reading="operations.reading.value"
-          @cancel="operationIndex = undefined" @apply="operations.apply" />
 		<ActionPickerModal :open="actionPickerVisible" :actions="quickActions" @cancel="actionPickerVisible = false" @select="selectAction" />
 		<CollectorActionModal
 			v-if="collectorActionIndex !== undefined"
@@ -331,11 +326,11 @@ import { getSceneCompatibility, isValidCollectorTrigger, isValidCollectorAction 
 import { sceneTriggerOptions } from './triggerPickerOptions'
 import { hasUnsupportedLegacyAction, hasUnsupportedLegacyAlarmAction } from '../sceneRule'
 import ActionPickerModal from './components/ActionPickerModal.vue'
-import OperationList from './operations/OperationList.vue'
-import { checkConditions, eventOutputs, targetReader, usesTriggerReading } from './operations/service'
+import { ProcessEditor } from '@jetlinks-web-core/components'
+import { targetReader } from '@jetlinks-web-core/components/ProcessEditor/model'
+import { checkConditions, eventOutputs, usesTriggerReading } from './operations/service'
 import ComparisonEditor from './operations/ComparisonEditor.vue'
 import { comparisonText, type Comparison } from './operations/conditions'
-import OperationEditor from './operations/OperationEditor.vue'
 import { useSceneOperations } from './operations/useSceneOperations'
 import CollectorActionModal from '../../Scene/Save/action/Collector/index.vue'
 import CollectorTriggerModal from '../../Scene/Save/Collector/AddModal.vue'
@@ -514,7 +509,6 @@ const availableTriggerOptions = computed(() => {
 })
 const reliableExecution = computed(() => actionProviders.value.some(item => item.provider === PROCESS_EXECUTOR && item.reliableExecution === true))
 const operations = useSceneOperations(form, supportedActions, reliableExecution, triggerProviders)
-const operationIndex = operations.editing
 const comparisonIndex = ref<number>()
 function applyComparison(row: Comparison) {
   if (comparisonIndex.value === undefined) return
@@ -938,6 +932,7 @@ async function validate() {
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && !condition.ranges.length)) return invalid('condition', 'IotSceneLinkage.message.timeRangeRequired')
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && condition.ranges.some(range => range.start === range.end))) return invalid('condition', 'IotSceneLinkage.message.timeRangeInvalid')
   if (form.additionalConditions.some(condition => condition.type === 'deviceProperty' && isEmptyValue(condition.value))) return invalid('condition', 'IotSceneLinkage.message.conditionValueRequired')
+  if (operations.editing.value !== undefined) return invalid('action', 'components.ProcessEditor.finishEditing')
   if (!form.actions.length) return invalid('action', 'IotSceneLinkage.message.actionRequired')
   if (form.triggerKind === 'metric') {
     const selected = form.metric

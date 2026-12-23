@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import ObjectTargetPicker from './ObjectTargetPicker.vue'
-import { operandTarget, targetReader, type TriggerObject } from './service'
+import { ObjectTargetPicker } from '@jetlinks-web-core/components'
+import { operandTarget } from './service'
 import { triggerField, type Operand } from './conditions'
-import type { OperationTarget, Reading } from './sequence'
+import { targetReader, type TriggerObject, type OperationTarget, type Reading } from '@jetlinks-web-core/components/ProcessEditor/model'
 
 const props = defineProps<{ initial?: Operand; subject?: TriggerObject; reading?: Reading }>()
-const emit = defineEmits<{ change: [value?: Operand]; cancel: [] }>()
+const emit = defineEmits<{ change: [value?: Operand] }>()
 const { t } = useI18n()
 const mode = ref(props.initial?.object || !props.reading ? 'object' : 'trigger')
 const target = shallowRef<OperationTarget>()
@@ -45,7 +45,7 @@ watch([target, mode, retry], async ([root, kind], _, onCleanup) => {
     </a-radio-group>
     <span v-if="mode === 'trigger'">{{ reading?.name }} {{ reading?.unit }}</span>
     <template v-else>
-      <ObjectTargetPicker :initial="operandTarget(initial)" :target="subject" @change="target = $event" @cancel="emit('cancel')" />
+      <ObjectTargetPicker :initial="operandTarget(initial)" :target="subject" @change="target = $event" />
       <template v-if="target">
         <a-spin v-if="loading" />
         <a-button v-else-if="failed" type="link" @click="retry++">{{ t('IotSceneLinkage.action.retry') }}</a-button>
