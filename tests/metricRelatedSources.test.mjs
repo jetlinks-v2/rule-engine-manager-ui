@@ -95,7 +95,19 @@ test('picker selects a dynamic relation by terminal type and restores query para
     assert.equal(selected.mapping.thingType,'root')
     assert.deepEqual(selected.mapping.providerSource.configuration.object,{objectType:'root',related:path.related})
     assert.deepEqual(selected.mapping.providerSource.configuration.parameters,{days:3})
-    const reopened=state.pickSource({...request,mapping:selected.mapping});await flush();await flush()
+    // 同一查询可由不同类型提供，模板的默认对象类型不应限制显式绑定。
+    const withDefault=objectType=>({...request,input:{...request.input,defaultSource:{objectType,source:capability.reference}},mapping:selected.mapping})
+    const readsBefore=types.length
+    const different=state.pickSource(withDefault('otherType'));await flush();await flush()
+    assert.deepEqual(types.slice(readsBefore),['endpoint'])
+    assert.equal(state.recipeActive.value,false)
+    assert.equal(state.canConfirm.value,true)
+    assert.deepEqual(state.business.parameters.value,{days:3})
+    state.confirm()
+    assert.deepEqual((await different).mapping,selected.mapping)
+
+    const reopened=state.pickSource(withDefault('endpoint'));await flush();await flush()
+    assert.equal(state.recipeActive.value,true)
     assert.deepEqual(state.relation.value,{objectType:'root',related:path.related})
     assert.equal(state.method.value.id,capability.id)
     assert.deepEqual(state.business.parameters.value,{days:3})
@@ -303,11 +315,14 @@ test('source fields wire one public relation selector and preserve reverse paths
     assert.deepEqual(state.relation.value,mixed,'a saved alternative takes precedence')
     const referenceControl=()=>walk(root,node=>node.type==='a-select' && node.props['aria-label']==='引用属性')[0]
     assert.equal(referenceControl().props.options.find(item=>item.value===referenceControl().props.value).label,'负责站点')
+    const savedReferenceKey=referenceControl().props.value
+    directorySource.metadata.properties=[originalLink,preferredLink,directorySource.metadata.properties[0]]
     referenceControl().props.onChange(undefined);await flush();await flush()
     assert.deepEqual(state.relation.value,start,'clearing a saved reference does not reapply the default')
     assert.equal(referenceControl().props.options.length,1)
     walk(root,node=>node.type==='a-button' && textContent(node).includes('更多方式'))[0].props.onClick();await flush()
     const explicit=referenceControl().props.options.find(item=>item.label==='负责站点')
+    assert.equal(explicit.value,savedReferenceKey,'reordering the directory must keep the same reference identity')
     referenceControl().props.onChange(explicit.value);await flush();await flush()
     assert.deepEqual(state.relation.value,mixed)
     state.cancel();await existing

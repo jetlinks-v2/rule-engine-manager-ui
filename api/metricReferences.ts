@@ -33,7 +33,7 @@ function referenceOptions({type,items,complete}:Awaited<ReturnType<typeof member
     }
     options.push({label:member.name,source:member.sourceName,step,preferred:defaults.get(step.objectType)===member})
   }
-  return options.map(({label,source,step,preferred})=>({label:repeated.has(label) ? `${source} / ${label}` : label,step,preferred}))
+  return options.map(({label,source,step,preferred})=>({label:repeated.has(label) ? `${source} / ${label}` : label,step,preferred,key:relationStepKey(step)}))
 }
 
 /** 同一次回显共享类型目录。显示信息不可用时仍保留绑定，由来源校验决定能否读取。 */
@@ -50,21 +50,19 @@ export function metricPathCatalog() {
     return item?.i18nName || item?.name
   }
   async function stepName(from:string, step:MetricRelationStep) {
-    if ('relation' in step) {
+    const key = relationStepKey(step)
+    if (step.options?.reference) {
+      const choice=referenceOptions(await model(from)).find(item=>item.key===key)
+      return choice?.preferred ? await typeName(step.objectType) || choice.label : choice?.label
+    }
+    if (step.relation) {
       if (!relations.has(from)) relations.set(from,relationApi.relations(from))
       const [items,target] = await Promise.all([relations.get(from)!,typeName(step.objectType)])
-      const key = relationStepKey(step)
       const match = items.find(item=>relationStepKey(relationInfoStep(item))===key)
       if (!match) return
       const name = relationName(match)
       return target && !name.includes(target) ? `${name} ${target}` : name
     }
-    const reference = step.options?.reference
-    if (!reference) return
-    const {providerId,property} = reference
-    const choice=referenceOptions(await model(from)).find(({step:item})=>item.objectType===step.objectType
-      && item.options.reference.providerId===providerId && item.options.reference.property===property)
-    return choice?.preferred ? await typeName(step.objectType) || choice.label : choice?.label
   }
   async function path(root:string, steps:MetricRelationStep[]) {
     const names = await Promise.all(steps.map((step,i)=>stepName(i ? steps[i-1].objectType : root,step)))

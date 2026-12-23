@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
+import { selectionTargetType } from '@jetlinks-web-core/components/RelationSelector/path'
 import type { ObjectNavigatorSource } from '@jetlinks-web-core/components/ObjectNavigator'
 import { localizedTemplate } from '../template/text'
 import { copy } from '../service'
@@ -30,10 +31,18 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const relation = ref<MetricRelation>()
   const browseSources=ref(false)
   const defaultRecipe=computed(()=>request.value?.initialSource || (request.value && !['declaration','reference'].includes(request.value.purpose || '') ? request.value.input.defaultSource : undefined))
-  const recipeActive=computed(()=>!!defaultRecipe.value && !browseSources.value && (!request.value?.mapping
-    || sourceReferenceMatches(request.value.mapping.providerSource,defaultRecipe.value.source)
-      && (request.value.mapping.providerSource?.configuration.valuePath || '$')===(defaultRecipe.value.source.configuration.valuePath || '$')
-      && JSON.stringify(request.value.mapping.valuePath || [])===JSON.stringify(defaultRecipe.value.valuePath || [])))
+  const recipeActive=computed(()=>{
+    const recipe=defaultRecipe.value
+    if (!recipe || browseSources.value) return false
+    const mapping=request.value?.mapping
+    if (!mapping) return true
+    // 只比较原绑定。编辑中的中间步骤仍需知道要导航到哪个类型。
+    const related=mapping.providerSource?.configuration.object?.related
+    if (related && selectionTargetType(related)!==recipe.objectType) return false
+    return sourceReferenceMatches(mapping.providerSource,recipe.source)
+      && (mapping.providerSource?.configuration.valuePath || '$')===(recipe.source.configuration.valuePath || '$')
+      && JSON.stringify(mapping.valuePath || [])===JSON.stringify(recipe.valuePath || [])
+  })
   // Only the existing scoped device range overrides the core object directory.
   const objectSource = computed<ObjectNavigatorSource | undefined>(()=>{
     if (objectType.value !== 'device' || !scoped.value || !request.value) return undefined
