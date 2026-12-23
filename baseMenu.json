@@ -1,5 +1,77 @@
 [
   {
+    "code": "workbench-group",
+    "name": "工作台",
+    "owner": "iot",
+    "i18nMessages": {
+      "name": {
+        "zh_CN": "工作台",
+        "en_US": "Workbench",
+        "en": "Workbench",
+        "ja": "ワークベンチ",
+        "ja_JP": "ワークベンチ"
+      }
+    },
+    "id": "workbench-group",
+    "url": "/project-workbench",
+    "icon": "AppstoreOutlined",
+    "sortIndex": 0,
+    "permissions": [],
+    "buttons": [],
+    "children": [
+      {
+        "code": "workbench-pages",
+        "name": "工作台",
+        "owner": "iot",
+        "i18nMessages": {
+          "name": {
+            "zh_CN": "工作台",
+            "en_US": "Workbench",
+            "en": "Workbench",
+            "ja": "ワークベンチ",
+            "ja_JP": "ワークベンチ"
+          }
+        },
+        "id": "workbench-pages",
+        "url": "/project-workbench/pages",
+        "icon": "AppstoreOutlined",
+        "sortIndex": 0,
+        "permissions": [],
+        "buttons": [],
+        "children": [
+          {
+            "code": "rule-engine/BusinessGoal",
+            "id": "business-goal",
+            "name": "业务目标",
+            "i18nMessages": {
+              "name": { "zh_CN": "业务目标", "en_US": "Business goals", "en": "Business goals", "ja_JP": "業務目標", "ja": "業務目標" }
+            },
+            "url": "/rule-engine/business-goals",
+            "icon": "AimOutlined",
+            "sortIndex": 2,
+            "showPage": ["business-goal"],
+            "buttons": [
+              {
+                "id": "view",
+                "name": "查看",
+                "permissions": [{ "permission": "business-goal", "actions": ["query"] }]
+              },
+              {
+                "id": "save",
+                "name": "配置",
+                "permissions": [{ "permission": "business-goal", "actions": ["query", "save"] }]
+              }
+            ],
+            "options": {
+              "previousParent": "rule-engine",
+              "previousSortIndex": 29
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
     "code": "rule-engine",
     "name": "规则引擎",
     "i18nMessages": {
@@ -20,672 +92,676 @@
     "buttons": [],
     "children": [
       {
-        "code": "rule-engine/Scene",
-        "name": "场景联动",
+        "code": "rule-automation",
+        "name": "规则引擎",
+        "owner": "iot",
         "i18nMessages": {
           "name": {
-            "zh_CN": "场景联动",
-            "en_US": "Scene",
-            "en": "Scene",
-            "ja": "シーン連動",
-            "ja_JP": "シーン連動"
+            "zh_CN": "规则引擎",
+            "en_US": "Rule Engine",
+            "en": "Rule Engine",
+            "ja": "ルールエンジン",
+            "ja_JP": "ルールエンジン"
           }
         },
-        "owner": "iot",
-        "id": "b68867fdc24cfc3df7c52e842136f439",
+        "id": "rule-automation",
+        "url": "/rule-engine/automation",
+        "icon": "BranchesOutlined",
         "sortIndex": 1,
-        "url": "/rule-engine/scene",
-        "icon": "icon-changjingliandong",
-        "showPage": [
-          "rule-scene"
-        ],
-        "permissions": [
-          {
-            "permission": "ai_trigger_task",
-            "actions": ["query"]
-          },
-          {
-            "permission": "ai_device_event_mapping",
-            "actions": ["query"]
-          },
-          {
-            "permission": "ai_cv",
-            "actions": ["query"]
-          },
-          {
-            "permission": "ai_scene",
-            "actions": ["query"]
-          },
-          {
-            "permission": "device-group",
-            "actions": [
-              "query"
-            ]
-          },
-          {
-            "permission": "space-management",
-            "actions": [
-              "query"
-            ]
-          },
-          {
-            "permission": "space-data-bind",
-            "actions": [
-              "query"
-            ]
-          }
-        ],
-        "buttons": [
-          {
-            "id": "delete",
-            "name": "删除",
-            "i18nMessages": {
-              "zh_CN": "删除",
-              "en_US": "Delete",
-              "en": "Delete",
-              "ja": "削除",
-              "ja_JP": "削除"
-            },
-            "permissions": [
-              {
-                "permission": "rule-scene",
-                "actions": [
-                  "query",
-                  "delete"
-                ]
-              }
-            ]
-          },
-          {
-            "id": "tigger",
-            "name": "手动触发",
-            "i18nMessages": {
-              "zh_CN": "手动触发",
-              "en_US": "Manual Trigger",
-              "en": "Manual Trigger",
-              "ja": "手動トリガー",
-              "ja_JP": "手動トリガー"
-            },
-            "permissions": [
-              {
-                "permission": "rule-scene",
-                "actions": [
-                  "query",
-                  "save",
-                  "execute"
-                ]
-              }
-            ]
-          },
-          {
-            "id": "view",
-            "name": "查看",
-            "i18nMessages": {
-              "zh_CN": "查看",
-              "en_US": "View",
-              "en": "View",
-              "ja": "表示",
-              "ja_JP": "表示"
-            },
-            "permissions": [
-              {
-                "permission": "user",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "device-product",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "template",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "rule-scene",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "relation",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "notifier",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "device-instance",
-                "actions": [
-                  "query"
-                ]
-              }
-            ]
-          },
-          {
-            "id": "action",
-            "name": "启用/禁用",
-            "i18nMessages": {
-              "zh_CN": "启用/禁用",
-              "en_US": "Enable/Disable",
-              "en": "Enable/Disable",
-              "ja": "有効化/無効化",
-              "ja_JP": "有効化/無効化"
-            },
-            "permissions": [
-              {
-                "permission": "rule-scene",
-                "actions": [
-                  "query",
-                  "save",
-                  "execute"
-                ]
-              }
-            ]
-          },
-          {
-            "id": "add",
-            "name": "新增",
-            "i18nMessages": {
-              "zh_CN": "新增",
-              "en_US": "Add",
-              "en": "Add",
-              "ja": "追加",
-              "ja_JP": "追加"
-            },
-            "permissions": [
-              {
-                "permission": "user",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "device-product",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "template",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "device-instance",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "rule-scene",
-                "actions": [
-                  "query",
-                  "save",
-                  "execute"
-                ]
-              },
-              {
-                "permission": "notifier",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "relation",
-                "actions": [
-                  "query"
-                ]
-              }
-            ]
-          },
-          {
-            "id": "update",
-            "name": "编辑",
-            "i18nMessages": {
-              "zh_CN": "编辑",
-              "en_US": "Edit",
-              "en": "Edit",
-              "ja": "編集",
-              "ja_JP": "編集"
-            },
-            "permissions": [
-              {
-                "permission": "user",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "device-product",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "template",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "device-instance",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "rule-scene",
-                "actions": [
-                  "query",
-                  "save",
-                  "execute"
-                ]
-              },
-              {
-                "permission": "notifier",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "relation",
-                "actions": [
-                  "query"
-                ]
-              }
-            ]
-          }
-        ],
-        "accessSupport": {
-          "text": "支持",
-          "value": "support"
-        },
-        "supportDataAccess": true,
-        "assetType": "scene",
-        "assetTypes": [
-          "scene",
-          "product",
-          "device",
-          "deviceGroup",
-          "space",
-          "user"
-        ]
-      },
-      {
-        "code": "rule-engine/Instance",
-        "name": "规则编排",
-        "i18nMessages": {
-          "name": {
-            "zh_CN": "规则编排",
-            "en_US": "Flow",
-            "en": "Flow",
-            "ja": "ルールオーケストレーション",
-            "ja_JP": "ルールオーケストレーション"
-          }
-        },
-        "owner": "iot",
-        "id": "898001f2efa11f93253d67a254904ead",
-        "sortIndex": 2,
-        "url": "/rule-engine/Instance",
-        "icon": "icon-guizebianpai",
-        "showPage": [
-          "rule-instance"
-        ],
         "permissions": [],
-        "buttons": [
+        "buttons": [],
+        "children": [
           {
-            "id": "view",
-            "name": "查看",
+            "code": "rule-engine/Scene",
+            "name": "场景联动",
             "i18nMessages": {
-              "zh_CN": "查看",
-              "en_US": "View",
-              "en": "View",
-              "ja": "表示",
-              "ja_JP": "表示"
+              "name": {
+                "zh_CN": "场景联动",
+                "en_US": "Scene",
+                "en": "Scene",
+                "ja": "シーン連動",
+                "ja_JP": "シーン連動"
+              }
             },
+            "owner": "iot",
+            "id": "b68867fdc24cfc3df7c52e842136f439",
+            "sortIndex": 1,
+            "url": "/rule-engine/scene",
+            "icon": "icon-changjingliandong",
+            "showPage": [
+              "rule-scene"
+            ],
             "permissions": [
               {
-                "permission": "template",
+                "permission": "ai_trigger_task",
+                "actions": ["query"]
+              },
+              {
+                "permission": "ai_device_event_mapping",
+                "actions": ["query"]
+              },
+              {
+                "permission": "ai_cv",
+                "actions": ["query"]
+              },
+              {
+                "permission": "ai_scene",
+                "actions": ["query"]
+              },
+              {
+                "permission": "device-group",
                 "actions": [
                   "query"
                 ]
               },
               {
-                "permission": "network-config",
+                "permission": "space-management",
                 "actions": [
                   "query"
                 ]
               },
               {
-                "permission": "rule-instance",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "notifier",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "datasource-config",
+                "permission": "space-data-bind",
                 "actions": [
                   "query"
                 ]
               }
-            ]
-          },
-          {
-            "id": "action",
-            "name": "启/禁用",
-            "i18nMessages": {
-              "zh_CN": "启/禁用",
-              "en_US": "Enable/Disable",
-              "en": "Enable/Disable",
-              "ja": "有効化/無効化",
-              "ja_JP": "有効化/無効化"
-            },
-            "permissions": [
+            ],
+            "buttons": [
               {
-                "permission": "template",
-                "actions": [
-                  "query"
+                "id": "delete",
+                "name": "删除",
+                "i18nMessages": {
+                  "zh_CN": "删除",
+                  "en_US": "Delete",
+                  "en": "Delete",
+                  "ja": "削除",
+                  "ja_JP": "削除"
+                },
+                "permissions": [
+                  {
+                    "permission": "rule-scene",
+                    "actions": [
+                      "query",
+                      "delete"
+                    ]
+                  }
                 ]
               },
               {
-                "permission": "network-config",
-                "actions": [
-                  "query"
+                "id": "tigger",
+                "name": "手动触发",
+                "i18nMessages": {
+                  "zh_CN": "手动触发",
+                  "en_US": "Manual Trigger",
+                  "en": "Manual Trigger",
+                  "ja": "手動トリガー",
+                  "ja_JP": "手動トリガー"
+                },
+                "permissions": [
+                  {
+                    "permission": "rule-scene",
+                    "actions": [
+                      "query",
+                      "save",
+                      "execute"
+                    ]
+                  }
                 ]
               },
               {
-                "permission": "rule-instance",
-                "actions": [
-                  "stop",
-                  "query",
-                  "start",
-                  "save",
-                  "execute"
+                "id": "view",
+                "name": "查看",
+                "i18nMessages": {
+                  "zh_CN": "查看",
+                  "en_US": "View",
+                  "en": "View",
+                  "ja": "表示",
+                  "ja_JP": "表示"
+                },
+                "permissions": [
+                  {
+                    "permission": "user",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "device-product",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "template",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "rule-scene",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "relation",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "notifier",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "device-instance",
+                    "actions": [
+                      "query"
+                    ]
+                  }
                 ]
               },
               {
-                "permission": "notifier",
-                "actions": [
-                  "query"
+                "id": "action",
+                "name": "启用/禁用",
+                "i18nMessages": {
+                  "zh_CN": "启用/禁用",
+                  "en_US": "Enable/Disable",
+                  "en": "Enable/Disable",
+                  "ja": "有効化/無効化",
+                  "ja_JP": "有効化/無効化"
+                },
+                "permissions": [
+                  {
+                    "permission": "rule-scene",
+                    "actions": [
+                      "query",
+                      "save",
+                      "execute"
+                    ]
+                  }
                 ]
               },
               {
-                "permission": "datasource-config",
-                "actions": [
-                  "query"
+                "id": "add",
+                "name": "新增",
+                "i18nMessages": {
+                  "zh_CN": "新增",
+                  "en_US": "Add",
+                  "en": "Add",
+                  "ja": "追加",
+                  "ja_JP": "追加"
+                },
+                "permissions": [
+                  {
+                    "permission": "user",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "device-product",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "template",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "device-instance",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "rule-scene",
+                    "actions": [
+                      "query",
+                      "save",
+                      "execute"
+                    ]
+                  },
+                  {
+                    "permission": "notifier",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "relation",
+                    "actions": [
+                      "query"
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "update",
+                "name": "编辑",
+                "i18nMessages": {
+                  "zh_CN": "编辑",
+                  "en_US": "Edit",
+                  "en": "Edit",
+                  "ja": "編集",
+                  "ja_JP": "編集"
+                },
+                "permissions": [
+                  {
+                    "permission": "user",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "device-product",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "template",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "device-instance",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "rule-scene",
+                    "actions": [
+                      "query",
+                      "save",
+                      "execute"
+                    ]
+                  },
+                  {
+                    "permission": "notifier",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "relation",
+                    "actions": [
+                      "query"
+                    ]
+                  }
                 ]
               }
-            ]
+            ],
+            "accessSupport": {
+              "text": "支持",
+              "value": "support"
+            },
+            "supportDataAccess": true,
+            "assetType": "scene",
+            "assetTypes": [
+              "scene",
+              "product",
+              "device",
+              "deviceGroup",
+              "space",
+              "user"
+            ],
+            "options": {
+              "previousParent": "rule-engine"
+            }
           },
           {
-            "id": "delete",
-            "name": "删除",
+            "code": "rule-engine/Instance",
+            "name": "规则编排",
             "i18nMessages": {
-              "zh_CN": "删除",
-              "en_US": "Delete",
-              "en": "Delete",
-              "ja": "削除",
-              "ja_JP": "削除"
+              "name": {
+                "zh_CN": "规则编排",
+                "en_US": "Flow",
+                "en": "Flow",
+                "ja": "ルールオーケストレーション",
+                "ja_JP": "ルールオーケストレーション"
+              }
             },
-            "permissions": [
+            "owner": "iot",
+            "id": "898001f2efa11f93253d67a254904ead",
+            "sortIndex": 2,
+            "url": "/rule-engine/Instance",
+            "icon": "icon-guizebianpai",
+            "showPage": [
+              "rule-instance"
+            ],
+            "permissions": [],
+            "buttons": [
               {
-                "permission": "template",
-                "actions": [
-                  "query"
+                "id": "view",
+                "name": "查看",
+                "i18nMessages": {
+                  "zh_CN": "查看",
+                  "en_US": "View",
+                  "en": "View",
+                  "ja": "表示",
+                  "ja_JP": "表示"
+                },
+                "permissions": [
+                  {
+                    "permission": "template",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "network-config",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "rule-instance",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "notifier",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "datasource-config",
+                    "actions": [
+                      "query"
+                    ]
+                  }
                 ]
               },
               {
-                "permission": "network-config",
-                "actions": [
-                  "query"
+                "id": "action",
+                "name": "启/禁用",
+                "i18nMessages": {
+                  "zh_CN": "启/禁用",
+                  "en_US": "Enable/Disable",
+                  "en": "Enable/Disable",
+                  "ja": "有効化/無効化",
+                  "ja_JP": "有効化/無効化"
+                },
+                "permissions": [
+                  {
+                    "permission": "template",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "network-config",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "rule-instance",
+                    "actions": [
+                      "stop",
+                      "query",
+                      "start",
+                      "save",
+                      "execute"
+                    ]
+                  },
+                  {
+                    "permission": "notifier",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "datasource-config",
+                    "actions": [
+                      "query"
+                    ]
+                  }
                 ]
               },
               {
-                "permission": "rule-instance",
-                "actions": [
-                  "query",
-                  "delete"
+                "id": "delete",
+                "name": "删除",
+                "i18nMessages": {
+                  "zh_CN": "删除",
+                  "en_US": "Delete",
+                  "en": "Delete",
+                  "ja": "削除",
+                  "ja_JP": "削除"
+                },
+                "permissions": [
+                  {
+                    "permission": "template",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "network-config",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "rule-instance",
+                    "actions": [
+                      "query",
+                      "delete"
+                    ]
+                  },
+                  {
+                    "permission": "notifier",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "datasource-config",
+                    "actions": [
+                      "query"
+                    ]
+                  }
                 ]
               },
               {
-                "permission": "notifier",
-                "actions": [
-                  "query"
+                "id": "update",
+                "name": "编辑",
+                "i18nMessages": {
+                  "zh_CN": "编辑",
+                  "en_US": "Edit",
+                  "en": "Edit",
+                  "ja": "編集",
+                  "ja_JP": "編集"
+                },
+                "permissions": [
+                  {
+                    "permission": "template",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "network-config",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "rule-instance",
+                    "actions": [
+                      "query",
+                      "save",
+                      "execute"
+                    ]
+                  },
+                  {
+                    "permission": "notifier",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "datasource-config",
+                    "actions": [
+                      "query"
+                    ]
+                  }
                 ]
               },
               {
-                "permission": "datasource-config",
-                "actions": [
-                  "query"
+                "id": "add",
+                "name": "新增",
+                "i18nMessages": {
+                  "zh_CN": "新增",
+                  "en_US": "Add",
+                  "en": "Add",
+                  "ja": "追加",
+                  "ja_JP": "追加"
+                },
+                "permissions": [
+                  {
+                    "permission": "template",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "network-config",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "rule-instance",
+                    "actions": [
+                      "query",
+                      "save",
+                      "execute"
+                    ]
+                  },
+                  {
+                    "permission": "notifier",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "datasource-config",
+                    "actions": [
+                      "query"
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "import",
+                "name": "导入",
+                "i18nMessages": {
+                  "zh_CN": "导入",
+                  "en_US": "Import",
+                  "en": "Import",
+                  "ja": "インポート",
+                  "ja_JP": "インポート"
+                },
+                "permissions": [
+                  {
+                    "permission": "template",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "network-config",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "rule-instance",
+                    "actions": [
+                      "query",
+                      "save",
+                      "execute"
+                    ]
+                  },
+                  {
+                    "permission": "notifier",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "datasource-config",
+                    "actions": [
+                      "query"
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "export",
+                "name": "导出",
+                "i18nMessages": {
+                  "zh_CN": "导出",
+                  "en_US": "Export",
+                  "en": "Export",
+                  "ja": "エクスポート",
+                  "ja_JP": "エクスポート"
+                },
+                "permissions": [
+                  {
+                    "permission": "template",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "network-config",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "rule-instance",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "notifier",
+                    "actions": [
+                      "query"
+                    ]
+                  },
+                  {
+                    "permission": "datasource-config",
+                    "actions": [
+                      "query"
+                    ]
+                  }
                 ]
               }
-            ]
-          },
-          {
-            "id": "update",
-            "name": "编辑",
-            "i18nMessages": {
-              "zh_CN": "编辑",
-              "en_US": "Edit",
-              "en": "Edit",
-              "ja": "編集",
-              "ja_JP": "編集"
+            ],
+            "accessSupport": {
+              "text": "支持",
+              "value": "support"
             },
-            "permissions": [
-              {
-                "permission": "template",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "network-config",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "rule-instance",
-                "actions": [
-                  "query",
-                  "save",
-                  "execute"
-                ]
-              },
-              {
-                "permission": "notifier",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "datasource-config",
-                "actions": [
-                  "query"
-                ]
-              }
-            ]
-          },
-          {
-            "id": "add",
-            "name": "新增",
-            "i18nMessages": {
-              "zh_CN": "新增",
-              "en_US": "Add",
-              "en": "Add",
-              "ja": "追加",
-              "ja_JP": "追加"
-            },
-            "permissions": [
-              {
-                "permission": "template",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "network-config",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "rule-instance",
-                "actions": [
-                  "query",
-                  "save",
-                  "execute"
-                ]
-              },
-              {
-                "permission": "notifier",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "datasource-config",
-                "actions": [
-                  "query"
-                ]
-              }
-            ]
-          },
-          {
-            "id": "import",
-            "name": "导入",
-            "i18nMessages": {
-              "zh_CN": "导入",
-              "en_US": "Import",
-              "en": "Import",
-              "ja": "インポート",
-              "ja_JP": "インポート"
-            },
-            "permissions": [
-              {
-                "permission": "template",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "network-config",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "rule-instance",
-                "actions": [
-                  "query",
-                  "save",
-                  "execute"
-                ]
-              },
-              {
-                "permission": "notifier",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "datasource-config",
-                "actions": [
-                  "query"
-                ]
-              }
-            ]
-          },
-          {
-            "id": "export",
-            "name": "导出",
-            "i18nMessages": {
-              "zh_CN": "导出",
-              "en_US": "Export",
-              "en": "Export",
-              "ja": "エクスポート",
-              "ja_JP": "エクスポート"
-            },
-            "permissions": [
-              {
-                "permission": "template",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "network-config",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "rule-instance",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "notifier",
-                "actions": [
-                  "query"
-                ]
-              },
-              {
-                "permission": "datasource-config",
-                "actions": [
-                  "query"
-                ]
-              }
-            ]
-          }
-        ],
-        "accessSupport": {
-          "text": "支持",
-          "value": "support"
-        },
-        "supportDataAccess": true,
-        "assetType": "ruleInstance"
-      },
-      {
-        "code": "rule-engine/BusinessGoal",
-        "id": "business-goal",
-        "name": "业务目标",
-        "i18nMessages": {
-          "name": { "zh_CN": "业务目标", "en_US": "Business goals", "en": "Business goals", "ja_JP": "業務目標", "ja": "業務目標" }
-        },
-        "url": "/rule-engine/business-goals",
-        "icon": "AimOutlined",
-        "sortIndex": 29,
-        "showPage": ["business-goal"],
-        "buttons": [
-          {
-            "id": "view",
-            "name": "查看",
-            "permissions": [{ "permission": "business-goal", "actions": ["query"] }]
-          },
-          {
-            "id": "save",
-            "name": "配置",
-            "permissions": [{ "permission": "business-goal", "actions": ["query", "save"] }]
+            "supportDataAccess": true,
+            "assetType": "ruleInstance",
+            "options": {
+              "previousParent": "rule-engine"
+            }
           }
         ]
       },
@@ -797,7 +873,14 @@
           }
         ]
       }
-    ]
+    ],
+    "options": {
+      "previousNames": [
+        "规则与计算",
+        "Rules and calculations",
+        "ルールと計算"
+      ]
+    }
   },
   {
     "code": "alarm-center",
