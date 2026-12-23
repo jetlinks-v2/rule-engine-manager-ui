@@ -1,5 +1,6 @@
 <template>
-  <div v-if="showSnapshot" class="scene-rule-summary scene-rule-summary--snapshot"><span class="scene-rule-summary__snapshot">{{ snapshot }}</span></div>
+  <slot v-if="$slots.default" :triggers="triggerPhrases" :conditions="conditionSummaries" />
+  <div v-else-if="showSnapshot" class="scene-rule-summary scene-rule-summary--snapshot"><span class="scene-rule-summary__snapshot">{{ snapshot }}</span></div>
   <div v-else class="scene-rule-summary">
     <div v-if="triggerForms.length" class="scene-rule-summary__clause scene-rule-summary__clause--trigger">
       <span class="scene-rule-summary__keyword scene-rule-summary__keyword--trigger">{{ $t('IotSceneLinkage.rule.when') }}</span>
@@ -24,6 +25,7 @@
 </template>
 
 <script setup lang="ts">
+import { useObjectPresentationRegistry } from '@jetlinks-web-core/object-capability/useObjectPresentationRegistry'
 import SceneSummaryParts from './SceneSummaryParts.vue'
 import { hasCalendarTimer, useTimerCalendarTags } from '../../../Scene/Save/components/Timer/useTimerCalendarTags'
 import { quickTriggerSummaryParts } from '../quickTriggerSummary'
@@ -46,6 +48,7 @@ const emit = defineEmits<{
   (event: 'title-change', value: string): void
 }>()
 const { t } = useI18n()
+const presentations = useObjectPresentationRegistry()
 const products = ref<Record<string, any>>({})
 const alarmNames = ref<Record<string, string>>({})
 const snapshot = ref('')
@@ -94,10 +97,12 @@ const eventName = (productId: string | undefined, id: string | undefined) => pro
 const functionName = (productId: string | undefined, id: string | undefined) => products.value[productId || '']?.metadata?.functions?.find((item: any) => item.id === id)?.name || id || ''
 const alarmName = (alarm: any) => alarm.options?.alarmConfigName || alarmNames.value[alarm.alarmConfigId || ''] || alarm.alarmConfigId || ''
 const { tags: calendarTags } = useTimerCalendarTags(() => hasCalendarTimer(props.form.collector?.timer))
-const triggerSummaries = computed(() => triggerForms.value.map(form => {
-  const parts = quickTriggerSummaryParts(form, t, { calendarTags: calendarTags.value, targetParts: deviceTriggerTargetParts({ ...form, productName: productName(form.productId) }, t), property: propertyLabel(form.productId, form.propertyId), event: eventName(form.productId, form.eventId), alarm: alarmName(form.alarm), alarmTarget: productName(form.alarm.options?.productId) })
+const triggerPhrases = computed(() => triggerForms.value.map(form => {
+  const parts = quickTriggerSummaryParts(form, t, { calendarTags: calendarTags.value, targetParts: deviceTriggerTargetParts({ ...form, productName: productName(form.productId) }, t), property: propertyMetadata(form.productId, form.propertyId) ? propertyLabel(form.productId, form.propertyId) : form.propertyName,
+    event: form.eventName || eventName(form.productId, form.eventId), alarm: alarmName(form.alarm), alarmTarget: productName(form.alarm.options?.productId) })
   return { text: summaryPartsText(parts), title: summaryPartsText(parts), parts }
-}).filter(item => item.text))
+}))
+const triggerSummaries = computed(() => triggerPhrases.value.filter(item => item.text))
 // 仅触发设置中的生效时段受开关影响，单独添加的时间条件仍参与规则。
 const conditionSummaries = computed(() => props.form.comparisons.map(row => {
   const value = comparisonText(row, t)
@@ -119,7 +124,7 @@ const actionSummaries = computed(() => props.form.actions.map(action => {
   const property = message.messageType === 'INVOKE_FUNCTION' ? functionName(config.productId, id) : propertyLabel(config.productId, id)
   const native = { executor: action.type, delay: action, configuration: config, device: config, options: { ...config.options, ...action.options } }
   if (action.type === 'device') native.options = { ...native.options, name: actionTargetName(action), productName: productName(config.productId), propertiesName: property }
-  const parts = actionNodeSummaryParts(native, t, { users: props.users })
+  const parts = actionNodeSummaryParts(native, t, { users: props.users, presentations: presentations.value })
   return { value: summaryPartsText(parts), title: summaryPartsText(parts), parts }
 }))
 

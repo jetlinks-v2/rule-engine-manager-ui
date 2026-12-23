@@ -10,7 +10,7 @@
       </div>
     </PageChrome>
 
-    <div ref="body" :class="['scene-workspace__body', { 'has-preview': railVisible, 'is-wide': wide }]">
+    <div ref="body" :class="['scene-workspace__body', { 'has-preview': $slots.preview && railVisible, 'is-wide': $slots.preview && wide, 'is-inline': !$slots.preview }]">
       <div class="scene-workspace__editor">
         <div class="scene-workspace__metadata">
           <div class="scene-workspace__name"><slot name="name" /></div>
@@ -21,13 +21,13 @@
         </div>
         <slot />
       </div>
-      <aside ref="railAnchor" class="scene-workspace__rail" :aria-label="$t('IotSceneLinkage.title.rulePreview')">
+      <aside v-if="$slots.preview" ref="railAnchor" class="scene-workspace__rail" :aria-label="$t('IotSceneLinkage.title.rulePreview')">
         <div ref="railTarget" class="scene-workspace__rail-content" :style="wide ? { transform: `translateY(${previewOffset}px)` } : undefined">
           <a-button ref="previewToggle" class="scene-workspace__preview-toggle" :aria-expanded="previewOpen" :aria-controls="`${mode}-scene-rule-preview`" :aria-label="$t(previewOpen ? 'IotSceneLinkage.editor.hidePreview' : 'IotSceneLinkage.editor.showPreview')" :title="$t(previewOpen ? 'IotSceneLinkage.editor.hidePreview' : 'IotSceneLinkage.editor.showPreview')" @click="togglePreview"><span>{{ $t(previewOpen ? 'IotSceneLinkage.editor.collapsePreview' : 'IotSceneLinkage.editor.expandPreview') }}</span><AIcon :type="previewOpen ? 'RightOutlined' : 'LeftOutlined'" /></a-button>
         </div>
       </aside>
     </div>
-    <JlDrawerShell :open="drawerOpen && !wide" :width="440" :force-render="true" hide-head class="scene-workspace__preview-drawer" @update:open="setDrawerOpen">
+    <JlDrawerShell v-if="$slots.preview" :open="drawerOpen && !wide" :width="440" :force-render="true" hide-head class="scene-workspace__preview-drawer" @update:open="setDrawerOpen">
       <div ref="drawerTarget" />
     </JlDrawerShell>
     <!-- 同一个预览实例在侧栏与抽屉之间移动，避免重复请求和摘要回写。 -->
@@ -98,6 +98,7 @@ function togglePreview() { if (previewOpen.value) closePreview(); else openPrevi
 .scene-workspace__description > label { padding-top: 5px; text-align: right; color: var(--jet-theme-text, #1d2129); }
 .scene-workspace__description :deep(textarea) { min-height: 32px; }
 .scene-workspace__body { position: relative; display: grid; padding-right: 80px; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 24px; }
+.scene-workspace__body.is-inline { padding-right: 0; }
 .scene-workspace__body.is-wide { padding-right: 0; grid-template-columns: minmax(0, 1fr) 72px; }
 .scene-workspace__body.has-preview { grid-template-columns: minmax(0, 1fr) clamp(360px, 28cqw, 440px); }
 .scene-workspace__editor { display: grid; align-content: start; gap: 24px; min-width: 0; }

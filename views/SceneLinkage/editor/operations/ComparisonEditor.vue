@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sceneUnitLabel } from '../thingModel'
 import { computed, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import ConditionOperand from './ConditionOperand.vue'
@@ -34,7 +35,7 @@ const result = computed(() => left.value && right.value && comparable(left.value
       </a-radio-group>
       <ConditionOperand v-if="!constant" :initial="initial && !('value' in initial) ? initial : undefined"
         :subject="subject" @change="field = $event" />
-      <a-input-number v-else-if="left?.valueType === 'number'" v-model:value="literal" style="width: 100%" :addon-after="left.unit" />
+      <a-input-number v-else-if="left?.valueType === 'number'" v-model:value="literal" style="width: 100%" :addon-after="left.unit && sceneUnitLabel(left.unit)" />
       <a-select v-else-if="left?.valueType === 'boolean'" v-model:value="literal"
         :options="[{ value: true, label: 'true' }, { value: false, label: 'false' }]" />
       <a-input v-else v-model:value="literal" :maxlength="512" :disabled="!left" />

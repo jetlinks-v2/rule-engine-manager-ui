@@ -1,9 +1,11 @@
 <template>
   <!-- 弹窗字段独立于多条件列表的整体校验状态。 -->
   <a-form-item no-style>
-  <SceneNodeCard class="multi-trigger-card" variant="trigger" :title="triggerNodeTitle(trigger.triggerKind, t)" :icon="icon" :number="$t('IotSceneLinkage.editor.conditionNumber', { index: index + 1 })">
+  <slot v-if="$slots.default" :edit="openEditor" />
+  <SceneNodeCard v-else class="multi-trigger-card" variant="trigger" :title="triggerNodeTitle(trigger.triggerKind, t)" :icon="icon" :number="$t('IotSceneLinkage.editor.conditionNumber', { index: index + 1 })">
     <template #actions><a-tooltip :title="$t('IotSceneLinkage.action.edit')"><a-button type="text" @click="openEditor"><AIcon type="EditOutlined" /></a-button></a-tooltip><a-button v-if="removable" type="text" danger @click="$emit('remove')"><AIcon type="DeleteOutlined" /></a-button></template>
     <SceneTriggerSummary :form="trigger" />
+  </SceneNodeCard>
 
     <a-modal v-if="isDevice" :open="productSelectorVisible" :title="$t('Device.AddModal.3725211-1')" :width="1180" :footer="null" :mask-closable="false" @cancel="cancelEditor">
       <section class="multi-trigger-card__product-step">
@@ -49,7 +51,6 @@
       <p v-if="timerError" class="scene-editor__error-message" role="alert">{{ $t(timerError) }}</p>
       <SceneConfigPreview v-if="isTimer"><SceneTriggerSummary :form="trigger" /></SceneConfigPreview>
     </a-modal>
-  </SceneNodeCard>
   </a-form-item>
 </template>
 

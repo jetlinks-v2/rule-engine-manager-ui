@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { sceneUnitLabel } from '../thingModel'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ObjectTargetPicker } from '@jetlinks-web-core/components'
@@ -43,7 +44,7 @@ watch([target, mode, retry], async ([root, kind], _, onCleanup) => {
       <a-radio-button value="trigger">{{ t('IotSceneLinkage.compare.trigger') }}</a-radio-button>
       <a-radio-button value="object">{{ t('IotSceneLinkage.compare.property') }}</a-radio-button>
     </a-radio-group>
-    <span v-if="mode === 'trigger'">{{ reading?.name }} {{ reading?.unit }}</span>
+    <span v-if="mode === 'trigger'">{{ reading?.name }} {{ reading?.unit && sceneUnitLabel(reading.unit) }}</span>
     <template v-else>
       <ObjectTargetPicker :initial="operandTarget(initial)" :target="subject" @change="target = $event" />
       <template v-if="target">
@@ -51,7 +52,7 @@ watch([target, mode, retry], async ([root, kind], _, onCleanup) => {
         <a-button v-else-if="failed" type="link" @click="retry++">{{ t('IotSceneLinkage.action.retry') }}</a-button>
         <a-select v-else-if="options.length" v-model:value="selected" show-search option-filter-prop="label"
           :placeholder="t('IotSceneLinkage.compare.property')"
-          :options="options.map((field, value) => ({ value, label: [field.label, field.unit].filter(Boolean).join(' ') }))" />
+          :options="options.map((field, value) => ({ value, label: [field.label, field.unit && sceneUnitLabel(field.unit)].filter(Boolean).join(' ') }))" />
         <a-empty v-else :description="t('IotSceneLinkage.compare.empty')" />
       </template>
     </template>

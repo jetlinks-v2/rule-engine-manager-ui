@@ -140,7 +140,7 @@ export function triggerObject(form: SceneLinkageForm, providers: SceneProviderIn
 export function operandTarget(field?: Operand): OperationTarget | undefined {
   const root = field?.object
   return root?.objectId ? { type: root.objectType, id: root.objectId, name: field?.rootName,
-    related: root.related, subjectKey: field?.subjectKey } : undefined
+    related: root.related, relationNames: field?.relationNames, subjectKey: field?.subjectKey } : undefined
 }
 
 export async function checkConditions(form: SceneLinkageForm, reading?: Reading, read = targetReader()) {

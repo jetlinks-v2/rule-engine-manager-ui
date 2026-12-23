@@ -15,7 +15,9 @@ import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecord
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, readingSource, triggerReading } from '../views/SceneLinkage/editor/operations/service'
 import { parseProductMetadata, useProductMetadata } from '../views/SceneLinkage/editor/useProductMetadata'
-import { comparable, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
+import coreMessages from '../../../jetlinks-web-core/src/locales/lang/zh.json'
+import sceneMessages from '../locales/lang/zh.json'
+import { comparable, comparisonText, encodeConditions, decodeConditions, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
 import { checkConditions, checkSceneOperations, triggerObject } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
@@ -921,4 +923,31 @@ test('the shared editor keeps one scene action, its identity and display options
   editor.remove(1)
   editor.remove(0)
   assert.equal(form.actions.length, 0)
+})
+
+const messages: Record<string, string> = { ...coreMessages, ...sceneMessages }
+const translate = (key: string, values: Record<string, unknown> = {}) =>
+  messages[key].replace(/\{([^}]+)\}/g, (_, name) => String(values[name]))
+
+test('condition text uses readable paths and localized units without changing execution inputs', () => {
+  const right = { ...relatedValue, relationNames: ['所在房间'] }
+  const row = { left: triggerField(reading), operator: 'gt', right }
+  const { condition, labels } = encodeConditions([row])
+  assert.deepEqual(condition, encodeConditions([{ ...row, right: relatedValue }]).condition)
+  const [saved] = decodeConditions(condition, labels)!
+  assert.equal(comparisonText(saved, translate), '本次实测温度大于所在房间的设定温度')
+  assert.equal(comparisonText({ ...row, operator: 'le', right: { value: 0 } }, translate), '本次实测温度小于等于0 ℃')
+  assert.equal(comparisonText({ ...row, operator: 'ne', right: { value: null } }, translate), '本次实测温度不为空')
+})
+
+test('action summary and editable sentence use the same presentation, units and step order', () => {
+  const step = { ...first, args: [{ path: ['set.point'], name: '设定温度', value: 26, unit: 'celsius' }] }
+  const group = sequenceAction([step, { ...second, args: [] }])
+  const presentations = new Map([['machine', { typeId: 'machine', fields: [], members: [{
+    ref: { kind: 'action' as const, providerId: 'source', id: 'set' },
+    label: () => '把温度调到', sentence: () => '让{target}{action}{value:set.point}',
+  }] }]])
+  const text = actionNodeSummaryParts({ executor: group.type, configuration: group.config, options: group.options },
+    translate, { presentations }).map(item => item.text).join('')
+  assert.equal(text, '让一号机把温度调到26 ℃，再让二号泵设置')
 })

@@ -1,10 +1,11 @@
 <template>
-  <div class="scene-condition-row-wrapper">
-    <article :class="['scene-condition-row', { 'scene-condition-row--invalid': invalid }]">
+  <div class="scene-condition-row-wrapper" :class="{ 'is-inline': $slots.default }">
+    <slot v-if="$slots.default" :edit="openEditor" :parts="conditionParts" />
+    <article v-else :class="['scene-condition-row', { 'scene-condition-row--invalid': invalid }]">
       <header><span :class="['scene-condition-row__icon', `scene-condition-row__icon--${condition.type}`]"><AIcon :type="condition.type === 'timeRange' ? 'ClockCircleOutlined' : condition.type === 'alarmState' ? 'AlertOutlined' : 'BarChartOutlined'" /></span><span class="scene-condition-row__identity"><strong>{{ conditionTitle }}</strong><small>{{ $t('IotSceneLinkage.editor.conditionNumber', { index: index + 1 }) }}</small></span><span class="scene-condition-row__actions"><a-tooltip :title="$t('IotSceneLinkage.action.edit')"><a-button type="text" @click="openEditor"><AIcon type="EditOutlined" /></a-button></a-tooltip><a-button type="text" danger @click="$emit('remove')"><AIcon type="DeleteOutlined" /></a-button></span></header>
       <div class="scene-condition-row__description"><SceneSummaryParts :parts="conditionParts" /></div>
     </article>
-    <p v-if="invalid" class="scene-condition-row__error">{{ errorMessage }}</p>
+    <p v-if="invalid && !$slots.default" class="scene-condition-row__error">{{ errorMessage }}</p>
 
     <DeviceScopeModal
       v-if="condition.type === 'deviceProperty'"
@@ -224,4 +225,5 @@ watch(() => props.autoOpen, value => {
 .scene-condition-row__config-fields { width: 100%; }
 .scene-condition-row__config-fields :deep(.ant-select), .scene-condition-row__config-fields :deep(.thing-model-select) { width: 100%; }
 .scene-condition-row__config-empty { margin: var(--space-4, 16px) 0 0; color: var(--ant-color-text-secondary); }
+.scene-condition-row-wrapper.is-inline { display: contents; }
 </style>

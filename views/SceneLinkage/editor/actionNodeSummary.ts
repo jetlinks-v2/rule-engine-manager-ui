@@ -1,3 +1,4 @@
+import { sceneUnitLabel } from './thingModel'
 import { deviceScopeSummaryParts } from './deviceScopeLabel'
 import { PROCESS_EXECUTOR } from '../utils'
 import { operationText, readSequence } from '@jetlinks-web-core/components/ProcessEditor/model'
@@ -6,7 +7,7 @@ import { getNotificationSummary } from './notificationSummary'
 import type { SceneNotifyMethod, SceneNotifyUser } from '../../../api/scene-linkage'
 import { localizedSummaryParts, summaryField, summaryPlainText, summaryText, validSummaryParts, summaryPartsText, type SummaryPart, type SummaryTranslate } from './summaryParts'
 
-type SummaryContext = { users?: SceneNotifyUser[]; methods?: SceneNotifyMethod[]; providerName?: string }
+type SummaryContext = { presentations?: Parameters<typeof operationText>[2]; users?: SceneNotifyUser[]; methods?: SceneNotifyMethod[]; providerName?: string }
 const record = (value: unknown): SceneRuleRecord => value && typeof value === 'object' && !Array.isArray(value) ? value as SceneRuleRecord : {}
 const firstText = (...values: unknown[]) => values.map(summaryText).find(Boolean) || ''
 
@@ -52,8 +53,8 @@ export function actionNodeSummaryParts(action: SceneRuleRecord, t: SummaryTransl
   const executor = String(action.executor || '')
   if (executor === PROCESS_EXECUTOR) {
     const steps = readSequence(action.configuration, action.options)
-    return steps?.map(step => summaryField(operationText(step, t))).flatMap((part, index) =>
-      index ? [summaryPlainText(' → '), part] : [part]) || [summaryPlainText(t('IotSceneLinkage.operations.unavailable'))]
+    return steps?.map(step => summaryField(operationText(step, t, context.presentations, sceneUnitLabel))).flatMap((part, index) =>
+      index ? [summaryPlainText(t('components.ProcessEditor.next')), part] : [part]) || [summaryPlainText(t('IotSceneLinkage.operations.unavailable'))]
   }
   const options = record(action.options)
   const fallback = t('IotSceneLinkage.detail.previewUnconfigured')

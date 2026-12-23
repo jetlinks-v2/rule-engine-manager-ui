@@ -1,6 +1,7 @@
+import { sceneUnitLabel } from '../thingModel'
 import { isEqual } from 'lodash-es'
 import type { ObjectSpec } from '@jetlinks-web-core/components'
-import { scalar, type Reading, type ScalarType } from '@jetlinks-web-core/components/ProcessEditor/model'
+import { targetText, scalar, type Reading, type ScalarType } from '@jetlinks-web-core/components/ProcessEditor/model'
 
 export type Field = {
   valueType: ScalarType
@@ -11,7 +12,7 @@ export type Field = {
   memberProvider?: string
   property?: string
 }
-export type Operand = Field & { label: string; rootName?: string }
+export type Operand = Field & { label: string; rootName?: string; relationNames?: string[] }
 export type Constant = { value: string | boolean | number | null }
 export type Comparison = { left: Operand; operator: string; right: Operand | Constant }
 export const triggerField = (reading: Reading): Operand => ({
@@ -27,7 +28,7 @@ export const comparable = (left: Operand, right: Comparison['right'], operator: 
   return left.valueType === right.valueType && (left.unit || '') === (right.unit || '')
 }
 
-type Label = Pick<Operand, 'label' | 'rootName'>
+type Label = Pick<Operand, 'label' | 'rootName' | 'relationNames'>
 type Node = Record<string, unknown>
 const record = (value: unknown): value is Node => !!value && typeof value === 'object' && !Array.isArray(value)
 const json = (value: unknown) => JSON.parse(JSON.stringify(value, (_, node) =>
@@ -36,10 +37,10 @@ const json = (value: unknown) => JSON.parse(JSON.stringify(value, (_, node) =>
 /** 编辑标签只写 options。运行时按引用绑定变量，不从显示名称猜测成员或取值路径。 */
 export function encodeConditions(rows: Comparison[]) {
   const inputs: Record<string, Field> = {}, labels: Record<string, Label> = {}
-  const reference = ({ label, rootName, ...field }: Operand) => {
+  const reference = ({ label, rootName, relationNames, ...field }: Operand) => {
     const id = Object.keys(inputs).find(key => isEqual(inputs[key], field)) || 'v' + Object.keys(inputs).length
     inputs[id] = field
-    labels[id] = { label, rootName }
+    labels[id] = { label, rootName, ...(relationNames?.length && { relationNames }) }
     return { type: 'reference', id, path: [] }
   }
   const operands = rows.map(({ left, operator, right }) => {
@@ -75,7 +76,8 @@ export function decodeConditions(condition: unknown, labels: Record<string, Labe
     if (field.path ? !Array.isArray(field.path) : !record(field.object) || !field.memberProvider || !field.property) return
     const display = labels?.[ref.id]
     return { ...field as Field, label: display?.label || String(field.property || ref.id),
-      rootName: display?.rootName }
+      rootName: display?.rootName,
+      ...(Array.isArray(display?.relationNames) && display.relationNames.every(name => typeof name === 'string') && { relationNames: display.relationNames }) }
   }
   const rows: Comparison[] = []
   for (const node of nodes) {
@@ -97,6 +99,8 @@ export function decodeConditions(condition: unknown, labels: Record<string, Labe
 
 // 单字段触发阈值也是一次比较。编辑器只标记第一行的用途，不重复保存路径和阈值。
 const termOperators: Record<string, string> = { eq: 'eq', neq: 'ne', gt: 'gt', gte: 'ge', lt: 'lt', lte: 'le', like: 'like', nlike: 'nlike', notnull: 'ne' }
+const comparisonTerm = (operator: string, value?: Constant['value']) => value === null
+  ? 'notnull' : Object.keys(termOperators).find(key => termOperators[key] === operator)
 export function triggerComparison(reading: Reading, term: string, value?: string | boolean | number): Comparison | undefined {
   if (!Object.hasOwn(termOperators, term)) return
   const threshold = term === 'notnull' ? null : value
@@ -112,7 +116,7 @@ export function decodeBranch(branch: Record<string, any>) {
   const first = rows.shift()
   if (typeof id !== 'string' || !id || !first?.left.path || !('value' in first.right)) return
   const { value } = first.right
-  const termType = value === null ? 'notnull' : Object.keys(termOperators).find(key => termOperators[key] === first.operator)
+  const termType = comparisonTerm(first.operator, value)
   if (!termType) return
   const reading: Reading = { id, path: first.left.path, name: first.left.label, type: first.left.valueType, unit: first.left.unit }
   return { rows, reading, term: { termType, value: value ?? undefined } }
@@ -120,9 +124,17 @@ export function decodeBranch(branch: Record<string, any>) {
 
 export function comparisonText(row: Comparison, t: (key: string, params?: Record<string, unknown>) => string) {
   const display = (field: Operand) => {
-    const root = field.rootName || (field.object ? field.object.objectId : t('IotSceneLinkage.compare.trigger'))
-    const path = field.object?.related ? t('IotSceneLinkage.operations.relatedTarget', { name: root }) : root
-    return [path, field.label, field.unit].filter(Boolean).join(' · ')
+    if (!field.object) return t('components.ProcessEditor.current', { name: field.label })
+    const { objectType, objectId, related } = field.object
+    const root = targetText({ type: objectType, id: objectId || '', name: field.rootName,
+      related, relationNames: field.relationNames }, t)
+    return root + t('components.ProcessEditor.possessive') + field.label
   }
-  return [display(row.left), operators[row.operator], 'value' in row.right ? String(row.right.value) : display(row.right)].join(' ')
+  const literal = (value: Constant['value']) => typeof value === 'boolean'
+    ? t('components.ProcessEditor.' + value) : [value, typeof value === 'number' && row.left.unit ? sceneUnitLabel(row.left.unit) : undefined].join(' ').trim()
+  const term = comparisonTerm(row.operator, 'value' in row.right ? row.right.value : undefined)
+  return t('IotSceneLinkage.sentence.comparison', {
+    left: display(row.left), term: t('IotSceneLinkage.term.' + term),
+    right: 'value' in row.right ? literal(row.right.value) : display(row.right),
+  }).trim()
 }
