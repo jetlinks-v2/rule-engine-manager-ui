@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 const flush=async()=>{await new Promise(resolve=>setImmediate(resolve));await nextTick()}
 
 const { useMetricSourcePicker } = await loadMetricTestModule('../components/Metric/source-picker/useMetricSourcePicker.ts', {
-  '../../../api/metricBusinessSources': 'export const loadMetricObjectTypes=async()=>[];export const queryMetricBusinessObjects=async()=>({data:[],total:0});',
+  '../../../api/metricBusinessSources': 'export const loadMetricObjectTypes=async()=>[];export const queryMetricBusinessObjects=async()=>({data:[],total:0}); export const queryMetricNavigationObjects=queryMetricBusinessObjects;',
   '../../../../api/metricBusinessSources': 'export const loadObjectSourceCapabilities=async()=>[];export const loadTypeSourceCapabilities=async()=>[];export const loadObjectSourceMetadata=async()=>({});',
   '../../../../api/metricSources': 'export const describeMetricProvider=async()=>({schema:{},capabilities:[]});',
   '../../../api/metricSources': `export const queryMetricDevices=()=>{throw new Error('must not enumerate devices')};
