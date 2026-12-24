@@ -1093,6 +1093,10 @@ async function validate() {
 async function ensureSceneCompatible(id: string) {
   const response = await getSceneDetail(id)
   const scene = response?.result || response
+  if (savedModifyTime.value != null && savedModifyTime.value !== scene.modifyTime) {
+    onlyMessage(t('IotSceneLinkage.message.modifiedElsewhere'), 'warning')
+    return false
+  }
   if (hasUnsupportedLegacyAction(scene)) {
     onlyMessage(t('IotSceneLinkage.message.legacyConfigurationUnsupported'), 'warning')
     return false
@@ -1199,15 +1203,18 @@ function resetQuickDraft(detailedDraft: SceneRuleRecord) {
 }
 
 /** 快速和详细模式最终都只提交统一规则树。 */
+// 两种编辑模式、保存期间继续修改的草稿共用服务端确认的时间。
+const savedModifyTime = ref<number>()
 async function persistCanonicalDraft(scene: SceneRuleRecord) {
   const response = form.id
-    ? await updateSceneLinkage(form.id, scene)
+    ? await updateSceneLinkage(form.id, { ...scene, modifyTime: savedModifyTime.value })
     : await createSceneLinkage(scene)
   const id = form.id || response?.result?.id
   if (!response?.success || !id) {
     onlyMessage(t('IotSceneLinkage.operations.failed'), 'error')
     return false
   }
+  savedModifyTime.value = response.result?.modifyTime
   return String(id)
 }
 
@@ -1326,6 +1333,7 @@ async function init() {
   const data: any = await getSceneDetail(id)
   const scene = data.result || data
   legacyAlarmActionReadOnly.value = hasUnsupportedLegacyAlarmAction(scene)
+  savedModifyTime.value = scene.modifyTime
   originalSnapshot.value = scene
   quickProjectionBase.value = scene
   editorMode.value = resolveInitialEditorMode(scene)

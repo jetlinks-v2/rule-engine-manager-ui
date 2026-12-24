@@ -478,7 +478,7 @@ test('saving an older revision keeps later edits and retries using the created s
   const request = new Promise(resolve => { submitted = resolve })
   const comparisonIndex = vue.ref(0), pendingQuickEdits = vue.ref(false)
   const { save } = sfcBindings('index.vue', ['persistCanonicalDraft', 'savedCurrentRevision', 'save'], {
-    form, quickChanges, saving: vue.ref(false), modeResetDirty: vue.ref(false), commitHeading: async () => true,
+    form, quickChanges, savedModifyTime: vue.ref(), saving: vue.ref(false), modeResetDirty: vue.ref(false), commitHeading: async () => true,
     quickResetFromDetailed: vue.ref(false), ensureSceneCompatible: async () => true,
     comparisonIndex, pendingQuickEdits, newComparison: vue.ref({ finish() {
       form.name = 'Confirmed'
@@ -490,8 +490,8 @@ test('saving an older revision keeps later edits and retries using the created s
     mergeQuickDraft: (_, input) => input, buildRequest: value => JSON.parse(JSON.stringify(value)),
     quickProjectionBase: vue.ref(), canonicalDraft: vue.ref(), t: key => key, onlyMessage() {},
     menuStore: { jumpPage: () => navigations++ }, sceneRouteKey: vue.ref('list'),
-    createSceneLinkage: async scene => { creates++; submitted(scene.actions[0].value); await gate; return { success: true, result: { id: 'created' } } },
-    updateSceneLinkage: async (id, scene) => { assert.equal(id, 'created'); assert.equal(scene.actions[0].value, 26); edits++; return { success: edits > 1 } },
+    createSceneLinkage: async scene => { creates++; submitted(scene.actions[0].value); await gate; return { success: true, result: { id: 'created', modifyTime: 10 } } },
+    updateSceneLinkage: async (id, scene) => { assert.equal(id, 'created'); assert.equal(scene.modifyTime, 10); assert.equal(scene.actions[0].value, 26); edits++; return { success: edits > 1 } },
   })
   const pending = save()
   assert.equal(await request, 23)
@@ -506,6 +506,25 @@ test('saving an older revision keeps later edits and retries using the created s
   assert.equal(await save(), true)
   assert.deepEqual([creates, edits, navigations], [1, 2, 1])
   assert.equal(quickChanges.dirty.value, false)
+})
+
+test('both editors keep the last confirmed modification time and reject stale drafts', async () => {
+  const savedModifyTime = vue.ref(7), messages = [], sent = []
+  const { ensureSceneCompatible, persistCanonicalDraft } = sfcBindings('index.vue', ['ensureSceneCompatible', 'persistCanonicalDraft'], {
+    form: { id: 'scene' }, savedModifyTime, t: key => key, onlyMessage: key => messages.push(key),
+    getSceneDetail: async () => ({ result: { modifyTime: 10 } }),
+    updateSceneLinkage: async (_, body) => {
+      sent.push(body.modifyTime)
+      if (sent.length === 2) throw Error('Conflict')
+      return { success: true, result: { modifyTime: 8 } }
+    },
+  })
+  assert.equal(await persistCanonicalDraft({ modifyTime: 3 }), 'scene')
+  await assert.rejects(persistCanonicalDraft({}), /Conflict/)
+  assert.deepEqual(sent, [7, 8])
+  assert.equal(savedModifyTime.value, 8)
+  assert.equal(await ensureSceneCompatible('scene'), false)
+  assert.deepEqual(messages, ['IotSceneLinkage.message.modifiedElsewhere'])
 })
 
 test('toggle retains the confirmed direction, serializes per scene and requires server confirmation', async () => {

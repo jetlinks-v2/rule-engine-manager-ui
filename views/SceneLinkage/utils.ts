@@ -723,6 +723,11 @@ export const buildTrigger = (form: SceneLinkageForm): Record<string, any> => {
           : { type: 'timer', timer: { trigger: 'cron', cron: timerCron(form) } }
 }
 
+/** 新配置优先使用分支过程。仅在回读旧配置时识别过程节点。 */
+export function sceneProcess(form: SceneLinkageForm) {
+  return form.process ?? form.actions.find(action => action.type === PROCESS_EXECUTOR)
+}
+
 export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneConditionColumns = {}, reading = form.triggerReading) => {
   const createId = () => randomNumber()
   const ensureActionId = (item: { actionId?: number }) => item.actionId || (item.actionId = createId())

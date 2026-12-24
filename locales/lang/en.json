@@ -2140,6 +2140,7 @@
   "IotSceneLinkage.message.repeatDateRequired": "Select at least one repeat date.",
   "IotSceneLinkage.message.repeatTimeRequired": "Select a time.",
   "IotSceneLinkage.message.executed": "Scene triggered · {name}",
+  "IotSceneLinkage.message.modifiedElsewhere": "This scene has changed. Your edits are still here. Open the latest version in a new tab to compare.",
   "IotSceneLinkage.message.changedDuringSave": "The configuration changed. Save again to keep your latest changes.",
   "IotSceneLinkage.confirm.executeTitle": "Confirm scene execution",
   "IotSceneLinkage.confirm.executeContent": "Execute scene “{name}” now?",

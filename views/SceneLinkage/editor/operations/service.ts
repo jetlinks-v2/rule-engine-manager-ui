@@ -3,7 +3,7 @@ import { comparable, matchesTrigger, triggerComparison, triggerField, type Opera
 import { querySceneTriggerFields, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo, type SceneTriggerField } from '../../../../api/scene-linkage'
 import { toThingModelOptions } from '../thingModel'
 import { getSceneCompatibility } from '../../sceneCompatibility'
-import { PROCESS_EXECUTOR, processHost, buildTrigger, fixedTriggerDevice, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
+import { sceneProcess, processHost, buildTrigger, fixedTriggerDevice, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { MetricConfig } from '../../../../components/Metric/types'
 import {
@@ -126,16 +126,16 @@ export async function checkSceneOperations(scene: SavedRule) {
       form.metric = await currentMetric(form.metric)
       if (!form.metric) return false
     }
-    const actions = processActions(scene)
-    if (!actions.length) return true
+    const process = sceneProcess(form)
+    if (!process) return true
+    if (form.process ? form.actions.length : form.actions.length !== 1) return false
     const provider = processHost(normalizeResult<SceneProviderInfo>(await querySceneSupportedActions()).data)
-    if (!provider || actions.length !== 1) return false
-    const { configuration, options } = actions[0]
-    const blocks = readProcess(configuration, options)
+    if (!provider) return false
+    const blocks = readProcess(process.config, process.options)
     if (!blocks) return false
     const steps = flatten(blocks)
     if (!provider.inputs && steps.some(step => 'kind' in step)) return false
-    const reliable = configuration?.reliable === true
+    const reliable = process.config?.reliable === true
     if (reliable && !provider.reliable) return false
     let reading: Reading | undefined
     if (hasReadingBinding(form, steps)) {
@@ -150,14 +150,6 @@ export async function checkSceneOperations(scene: SavedRule) {
     if (!await checkConditions(form, reading, read)) return false
     return !(await validateProcess(blocks, read, reading, reliable)).issue
   } catch { return false }
-}
-
-export function processActions(scene: SavedRule): SavedAction[] {
-  const branches = scene.branches || []
-  const legacy = [...(scene.actions || []), ...branches.flatMap(branch =>
-    (branch.then || []).flatMap(group => group.actions || []))].filter(action => action.executor === PROCESS_EXECUTOR)
-  return [...legacy, ...branches.flatMap(branch => branch.process
-    ? [{ configuration: branch.process, options: branch.options?.processOptions }] : [])]
 }
 
 /** 当前对象由服务端触发声明绑定。单实例配置只补充预览起点。 */

@@ -2027,6 +2027,7 @@
   "IotSceneLinkage.message.repeatDateRequired": "繰り返し日を少なくとも1つ選択してください",
   "IotSceneLinkage.message.repeatTimeRequired": "時間を選択してください",
   "IotSceneLinkage.message.executed": "「{name}」を起動しました",
+  "IotSceneLinkage.message.modifiedElsewhere": "シーンが更新されました。編集中の内容は残っています。別のタブで最新の設定を開いて確認してください。",
   "IotSceneLinkage.message.changedDuringSave": "設定が変更されました。もう一度保存してください。",
   "IotSceneLinkage.confirm.executeTitle": "シナリオ実行の確認",
   "IotSceneLinkage.confirm.executeContent": "シナリオ「{name}」をすぐに実行しますか？",

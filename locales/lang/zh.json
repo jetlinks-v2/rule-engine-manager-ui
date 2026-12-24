@@ -2141,6 +2141,7 @@
   "IotSceneLinkage.message.repeatDateRequired": "请至少选择一个重复日期",
   "IotSceneLinkage.message.repeatTimeRequired": "请选择时间",
   "IotSceneLinkage.message.executed": "已触发场景联动「{name}」",
+  "IotSceneLinkage.message.modifiedElsewhere": "场景已被修改，当前编辑内容已保留。请在新页面打开最新配置后核对。",
   "IotSceneLinkage.message.changedDuringSave": "配置已变更，请再次保存。",
   "IotSceneLinkage.confirm.executeTitle": "确认执行场景",
   "IotSceneLinkage.confirm.executeContent": "确认立即执行场景“{name}”吗？",

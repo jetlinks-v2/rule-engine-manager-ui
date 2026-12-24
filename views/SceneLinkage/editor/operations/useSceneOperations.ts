@@ -1,13 +1,12 @@
 import { computed, onScopeDispose, shallowRef, watch, type Ref } from 'vue'
 import { useProcessEditor, targetReader, type Reading } from '@jetlinks-web-core/components/ProcessEditor/model'
 import type { SceneProviderInfo } from '../../../../api/scene-linkage'
-import { PROCESS_EXECUTOR, processHost, type SceneLinkageForm } from '../../utils'
+import { sceneProcess, processHost, type SceneLinkageForm } from '../../utils'
 import { triggerObject, loadReading, readingSource } from './service'
 
 export function useSceneOperations(form: SceneLinkageForm, providers: Readonly<Ref<SceneProviderInfo[]>>,
   triggers?: Readonly<Ref<SceneProviderInfo[]>>) {
-  const legacy = computed(() => form.actions.find(action => action.type === PROCESS_EXECUTOR))
-  const current = computed(() => form.process ?? legacy.value)
+  const current = computed(() => sceneProcess(form))
   const host = computed(() => processHost(providers.value))
   const supported = computed(() => !!host.value)
   const hostReliable = computed(() => host.value?.reliable === true)
@@ -37,8 +36,11 @@ export function useSceneOperations(form: SceneLinkageForm, providers: Readonly<R
   const editor = useProcessEditor({
     current, target, reading, supported, hostReliable, conditions, templateId: 'scene-actions',
     update(value) {
-      if (legacy.value) form.actions = value ? [{ ...legacy.value, ...value }] : []
-      else form.process = value
+      if (form.process || !current.value) form.process = value
+      else form.actions = form.actions.flatMap(action => {
+        if (action !== current.value) return [action]
+        return value ? [{ ...action, ...value }] : []
+      })
     },
   })
   async function prepareSave(refreshProviders: () => Promise<void>) {
@@ -49,7 +51,7 @@ export function useSceneOperations(form: SceneLinkageForm, providers: Readonly<R
   }
   const validateEditor = editor.validate
   async function validate(read = targetReader(target.value)) {
-    if (form.process ? form.actions.length > 0 : legacy.value && form.actions.length !== 1) return false
+    if (form.process ? form.actions.length > 0 : current.value && form.actions.length !== 1) return false
     return validateEditor(read)
   }
   // 保留公共编辑器的响应式能力声明，接口返回前不能把 getter 展开成初始值。

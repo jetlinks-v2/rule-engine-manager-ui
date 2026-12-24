@@ -222,7 +222,7 @@ import { formatDeviceScopeText, formatDeviceScopeTitle, formatProductScopeText, 
 import { toSceneTemplate } from './sceneCompatibility'
 import { formatSceneSummaryClauses, splitSceneSummaryParts } from './sceneSummary'
 import { resolveInitialEditorMode } from './editor/editorMode'
-import { checkSceneOperations, processActions } from './editor/operations/service'
+import { checkSceneOperations } from './editor/operations/service'
 
 interface SceneRecordTarget {
   id: string
@@ -378,8 +378,7 @@ async function toggle(scene: any, enabled: boolean) {
   if (pendingIds.value.has(scene.id) || enabled === (stateValue(scene) === 'started')) return
   pendingIds.value.add(scene.id)
   try {
-    if (enabled && scene.options?.editorMode === 'quick'
-      && (!scene.branches || sceneTriggerType(scene) === 'metric' || processActions(scene).length)) {
+    if (enabled && scene.options?.editorMode === 'quick') {
       const response = await getSceneDetail(scene.id)
       const detail = response?.result ?? response
       if (!detail?.trigger || !await checkSceneOperations(detail)) {

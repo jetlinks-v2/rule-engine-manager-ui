@@ -310,6 +310,8 @@
 
 ### 直接执行、兼容性与运行时验证
 
+新分支直接保存过程配置。历史动作只在读取和回写原格式时适配。快速和详细编辑均提交读取时的场景修改时间。另一位用户已保存时保留本地草稿并提示冲突，不自动覆盖。
+
 - 规则后端通过 `SceneActionProvider.decodeConfig/validateConfiguration` 处理通用配置，`ProcessActionProvider` 校验对象动作声明与模板并释放临时编译结果。正式装载和执行继续走原过程和业务命令。
 - `jetlinks-web-core/src/components/ProcessEditor/` 中的 `catalog.ts` 过滤当前实例的动作和可表达的输入，`sequence.ts` 在编辑步骤和公共过程配置之间双向转换。动作绑定保留对象类型、实例、来源和成员，`options.processOptions.labels` 以参数名关联展示名，允许 JSON 对象键重排。快捷模式只编辑可无损往返的组合，既有专用动作不和新组合混排。保存和启用时通过 `service.ts` 重新检查实例声明、参数与读数。
 - 支持固定标量，以及单一设备属性触发时类型和单位一致的本次读数。条件取值节点可能替换上报数据，存在这类节点或多触发时不提供读数绑定。缺少本次读数时终止本次调用。过程记录用 `attrs.processResult` 表示 `accepted`、`pending`、`completed` 或 `failed`。无结果证据显示待确认，调用完成不证明现场设备已生效。
