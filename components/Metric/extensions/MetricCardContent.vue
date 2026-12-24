@@ -4,12 +4,12 @@
   <div v-if="!overview && (history?.retrying || deviceDetail || reading.hint || reading.detailHint)" class="metric-card-content__reading-context">
     <MetricOutputLabel :label="readingName" :hint="reading.hint" />
     <span v-if="history?.retrying" role="status">{{ t('reconnecting') }}</span>
-    <a-tooltip v-else-if="deviceDetail && configuration.state !== 'disabled' && observedTime && observedTime > 0" :title="timeHint"><time>{{ t(timeLabel) }} {{ shortTime }}</time></a-tooltip>
+    <a-tooltip v-else-if="deviceDetail && configuration.state !== 'disabled' && observedTime" :title="timeHint"><time>{{ t(observedTime.label) }} {{ observedTime.short }}</time></a-tooltip>
   </div>
   <MetricOutputLabel v-if="overview && !hideOverviewLabel" class="metric-card-content__overview-label" :label="readingName" :hint="reading.hint" focusable />
   <a-skeleton v-if="showReadingSkeleton" class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2, width: ['45%', '70%'] }" />
   <div v-else-if="deviceDetail && (configuration.state === 'disabled' || !stateFirst && !value && (!runtime || runtime.state === 'loaded'))" class="metric-card-content__reading-state">
-    <span>{{ t(configuration.state === 'disabled' ? 'disabled' : 'waiting') }}</span>
+    <span>{{ t(configuration.state === 'disabled' ? 'disabled' : overview ? 'previewWaiting' : 'waiting') }}</span>
     <slot name="result-action" />
   </div>
   <MetricStateDuration v-else-if="intervals" :labels="labels" :value="value" :disabled="configuration.state === 'disabled'" :live="!overview && configuration.state === 'enabled'" :state-first="stateFirst" compact :overview="overview" :wrap-reading="wrapReading">
@@ -23,25 +23,25 @@
     </template>
     <template #result-action><slot name="result-action" /></template>
   </MetricValueView>
-  <div v-else class="metric-card-empty"><strong>—</strong><slot name="result-action" /></div>
+  <div v-else class="metric-card-empty"><strong>{{ overview ? t('previewUnknown') : '—' }}</strong><slot name="result-action" /></div>
   </template>
   <MetricStatisticSummary v-if="!overview && !trendOnly && !provider?.card && !inputTrend" :output="trendOutput" />
   <div v-if="inputTrend && showInputTrend" class="metric-card-content__trend">
-    <MetricOutputLabel class="metric-card-content__trend-label" :label="metricOutputName(inputTrend, template) || t('unnamedOutput')" />
+    <MetricOutputLabel v-if="!trendOnly || !hasInputHistory" class="metric-card-content__trend-label" :label="trendName" />
     <span v-if="inputHistory.error" class="metric-card-content__error">{{ t('historyFailed') }}</span>
     <a-skeleton v-else-if="inputHistory.loading && !inputHistory.values.length" class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2 }" />
-    <MetricTrend v-else-if="hasInputHistory" :values="inputHistory.values" :output="inputTrend" :bounds="history?.bounds" :unit="inputTrend.unit" :limited="inputHistory.limited" compact />
+    <MetricTrend v-else-if="hasInputHistory" :values="inputHistory.values" :output="inputTrend" :bounds="history?.bounds" :unit="inputTrend.unit" :limited="inputHistory.limited" :preview-label="trendOnly ? trendName : undefined" compact />
     <span v-else class="metric-card-content__empty-trend">{{ t('noHistory') }}</span>
   </div>
   <div v-else-if="!inputTrend && showRecordedChart" class="metric-card-content__trend">
-    <MetricOutputLabel v-if="trendOutput !== output" class="metric-card-content__trend-label" :label="metricOutputName(trendOutput, template) || t('unnamedOutput')" />
+    <MetricOutputLabel v-if="trendOutput !== output && (!trendOnly || trendIntervals)" class="metric-card-content__trend-label" :label="trendName" />
     <span v-if="history?.error && !history.retrying" class="metric-card-content__error">{{ t('historyFailed') }}</span>
     <a-skeleton v-else-if="!history || history.loading && !history.values.length" class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2 }" />
     <MetricStateHistory v-else-if="trendIntervals" :labels="trendLabels" :values="historyValues" :current="trendValue" :bounds="history.bounds" compact :preview="trendOnly" />
-    <MetricTrend v-else :template="template" :values="historyValues" :current="trendValue" :output="trendOutput" :sample-interval="metricSampleInterval(template,trendOutput.metricId)" :state-output="trendPresentation.history === 'state' || trendIntervals" :bounds="history.bounds" :unit="trendOutput.unit" :limited="history.values.length >= 200" :labels="trendLabels" compact />
+    <MetricTrend v-else :template="template" :values="historyValues" :current="trendValue" :output="trendOutput" :sample-interval="metricSampleInterval(template,trendOutput.metricId)" :state-output="trendPresentation.history === 'state' || trendIntervals" :bounds="history.bounds" :unit="trendOutput.unit" :limited="history.values.length >= 200" :labels="trendLabels" :preview-label="trendOnly ? trendName : undefined" compact />
   </div>
   <footer v-if="!overview && !trendOnly && (!deviceDetail || configuration.state !== 'disabled' && metricInputDiagnostics(value).total)" class="metric-card-content__footer">
-    <a-tooltip v-if="!deviceDetail && observedTime && observedTime > 0" :title="timeHint" :trigger="['hover', 'click']"><time @click.stop>{{ t(timeLabel) }} {{ shortTime }}</time></a-tooltip><span v-else-if="!deviceDetail && configuration.state !== 'disabled' && (!runtime || runtime.state === 'loaded')">{{ t('waiting') }}</span>
+    <a-tooltip v-if="!deviceDetail && observedTime" :title="timeHint" :trigger="['hover', 'click']"><time @click.stop>{{ t(observedTime.label) }} {{ observedTime.short }}</time></a-tooltip><span v-else-if="!deviceDetail && configuration.state !== 'disabled' && (!runtime || runtime.state === 'loaded')">{{ t('waiting') }}</span>
     <span v-if="configuration.state !== 'disabled' && metricInputDiagnostics(value).total" class="metric-card-content__inspect">{{ t('issueDetails') }}<AIcon type="RightOutlined" /></span>
   </footer>
   <MetricRuntimeFeedback v-if="!overview && runtime && runtime.state !== 'loaded'" :runtime="runtime" :has-value="!!value" :disabled="configuration.state === 'disabled'" compact />
@@ -68,7 +68,7 @@ import { metricOutputPresentation } from '../outputPresentation'
 import MetricExtension from './MetricExtension.vue'
 import { useMetricPresentation } from './useMetricPresentation'
 import { metricMessages } from '../messages'
-import { metricChartPoints, metricOutputName, metricState, metricSampleInterval, resultTime } from '../presentation'
+import { metricChartValue, metricOutputName, metricReadingTime, metricState, metricSampleInterval, resultTime } from '../presentation'
 import { metricInputDiagnostics } from '../sourceDiagnostics'
 import { metricDataTarget } from '../resultService'
 import { metricHistoryKey, type MetricHistoryState } from '../useMetricTrends'
@@ -109,6 +109,7 @@ const countdown = computed(() => countdownEnabled.value && props.configuration.s
   ? metricCardCountdown(props.output, current.value, props.relatedResults, props.configuration.parameters, clockTime.value, String(locale.value), t, props.resultFacts) : undefined)
 // 区间输出有明确的状态语义时，以状态为主读数、时长为补充；旧声明也可从规则的枚举识别。
 const stateFirst = computed(() => intervals.value && isStateOutput(props.output, labels.value))
+const trendName = computed(() => metricOutputName(inputTrend.value || trendOutput.value, props.template) || t('unnamedOutput'))
 const readingName = computed(() => metricOutputName(props.output, props.template) || t('unnamedOutput'))
 const showTrend = computed(() => !props.overview && !props.hideTrend && trendOutput.value.persist !== false && !trendOutput.value.latestOnly
   && (props.configuration.state !== 'disabled' || !!historyValues.value.length)
@@ -116,24 +117,23 @@ const showTrend = computed(() => !props.overview && !props.hideTrend && trendOut
 // A window of null readings is not a chart. Do not drop genuine zero/false values or valid state intervals.
 function hasHistoryReading(values: MetricValue[], numeric: boolean) {
   const bounds = history.value?.bounds
-  const readings = values.filter(sample => {
+  return values.some(sample => {
     const time = resultTime(sample)
     return time != null && Number.isFinite(time) && (!bounds || time >= bounds[0] && time <= bounds[1])
-      && sample.value != null && (typeof sample.value !== 'string' || sample.value.trim() !== '')
+      && (numeric ? metricChartValue(sample) !== null
+        : sample.value != null && (typeof sample.value !== 'string' || sample.value.trim() !== ''))
   })
-  return numeric ? metricChartPoints(readings).some(([, value]) => value !== null) : readings.length > 0
 }
 const hasInputHistory = computed(() => hasHistoryReading(inputHistory.value.values, metricOutputPresentation(inputTrend.value).history === 'number'))
 const showRecordedChart = computed(() => showTrend.value && (!props.hideEmptyTrend || history.value?.loading || history.value?.error
   || (trendIntervals.value ? stateIntervalHistory(historyValues.value, trendValue.value, history.value?.bounds).length > 0
     : hasHistoryReading(historyValues.value, trendPresentation.value.history === 'number'))))
 const state = computed(() => intervals.value && stateIntervalSummary(props.value).state === 'unknown' ? { key:'inputExpired', tone:'warning' } : metricState(current.value))
-const evaluated = computed(() => props.value && resultTime(props.value))
-const observedTime = computed(() => props.value?.state?.readView?.time || evaluated.value || props.value?.eventTime)
-const fullTime = computed(() => observedTime.value ? new Date(observedTime.value).toLocaleString(String(locale.value)) : '')
-const shortTime = computed(() => observedTime.value ? new Date(observedTime.value).toLocaleString(String(locale.value), { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '')
-const timeLabel = computed(() => props.value?.state?.readView ? 'readAt' : evaluated.value ? 'updatedAt' : 'sourceTime')
-const timeHint = computed(() => `${fullTime.value} · ${t(`${timeLabel.value}Hint`)} · ${t(state.value.key)}`)
+const observedTime = computed(() => metricReadingTime(props.value, String(locale.value)))
+const timeHint = computed(() => {
+  const time = observedTime.value
+  return time && `${time.full} · ${t(`${time.label}Hint`)} · ${t(state.value.key)}`
+})
 </script>
 <style scoped>
 .metric-card-empty,.metric-card-content__reading-state { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2,8px); min-height:46px }

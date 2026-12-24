@@ -1,5 +1,18 @@
 <template>
-  <div v-if="compact" class="metric-trend-mini">
+  <div v-if="compact" class="metric-trend-mini" :class="{ 'is-preview': !!previewLabel }">
+    <div v-if="recentPoints.length" class="metric-trend-mini__samples">
+      <span>{{ previewLabel }} · {{ t('previewRecent') }}</span>
+      <span v-for="([at, value], index) of recentPoints" :key="index">
+        <time :title="time(at)">{{ time(at, true) }}</time>
+        <b>{{ reading(value) }}</b>
+      </span>
+      <span v-if="limited" :title="t('trendSampleRangeHint')">{{ t('previewSampleRange') }}</span>
+    </div>
+    <template v-else>
+    <div v-if="previewLabel" class="metric-trend-mini__summary">
+      <span>{{ previewLabel }}</span>
+      <span v-if="kind === 'number' && sparkline.peak">{{ t('samplePeak') }} {{ reading(sparkline.peak.value) }} · {{ time(sparkline.peak.time, true) }}</span>
+    </div>
     <div v-if="kind === 'number' && sparkline.path" class="metric-trend-mini__plot" @pointermove="inspectPoint" @pointerleave="pointer = undefined">
     <svg viewBox="0 0 300 56" preserveAspectRatio="none" role="img" :aria-label="t('trend')">
       <path v-if="sparkline.zero !== undefined" class="metric-trend-mini__zero" :d="`M4,${sparkline.zero}H296`"><title>{{ t('statisticZero') }}</title></path>
@@ -15,8 +28,13 @@
     </div>
     <span v-else class="metric-trend-mini__empty">{{ t('noHistory') }}</span>
     <a-tooltip v-if="timeBounds" :title="limited && values.length ? t('trendSampleRangeHint') : undefined" :trigger="['hover', 'click']">
-      <div class="metric-trend-mini__times" :class="{ 'is-limited': limited && values.length }" @click="limited && values.length && $event.stopPropagation()"><time>{{ time(timeBounds[0], true) }}</time><time>{{ time(timeBounds[1], true) }}</time></div>
+      <div class="metric-trend-mini__times" :class="{ 'is-limited': limited && values.length }" @click="limited && values.length && $event.stopPropagation()">
+        <time>{{ time(timeBounds[0], true) }}</time>
+        <span v-if="previewLabel && limited && values.length">{{ t('previewSampleRange') }}</span>
+        <time>{{ time(timeBounds[1], true) }}</time>
+      </div>
     </a-tooltip>
+    </template>
   </div>
   <MetricHistoryTimeline v-else-if="kind === 'boolean' || kind === 'state'" :entries="records" :bounds="bounds" :limited="limited" :labels="labels" :can-inspect-source="canInspectSource" :unavailable="unavailable" :integrated="integrated" :reset-selection="resetSelection" @select="(entry:HistoryEntry|undefined,pinned:boolean)=>emit('select',entry,pinned)" @source="emit('source')"><template #tools><slot name="tools" /></template></MetricHistoryTimeline>
   <template v-else>
@@ -52,7 +70,7 @@ import { useValueUnit } from '@jetlinks-web-core/hooks/useValueUnit'
 import { metricRecordedUnit, metricStatisticBaseline, metricStatisticSigned, metricStatisticUnit, statisticMessages } from './statisticPresentation'
 import MetricStatisticSummary from './MetricStatisticSummary.vue'
 import type { MetricStateLabel, MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
-const props = defineProps<{ values: MetricValue[]; current?:MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; compact?: boolean; bounds?: [number, number]; limited?: boolean; labels?:MetricStateLabel[]; stateOutput?:boolean; canInspectSource?:boolean; unavailable?:boolean; sampleInterval?:number;integrated?:boolean;resetSelection?:number;selectedValue?:MetricValue;aggregated?:boolean }>()
+const props = defineProps<{ values: MetricValue[]; current?:MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; compact?: boolean; previewLabel?: string; bounds?: [number, number]; limited?: boolean; labels?:MetricStateLabel[]; stateOutput?:boolean; canInspectSource?:boolean; unavailable?:boolean; sampleInterval?:number;integrated?:boolean;resetSelection?:number;selectedValue?:MetricValue;aggregated?:boolean }>()
 const emit = defineEmits<{ (event:'source'):void;(event:'select',entry:HistoryEntry|undefined,pinned:boolean):void }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const { token } = theme.useToken()
@@ -78,6 +96,12 @@ const numericPoints = computed(() => metricChartPoints(visibleValues.value,props
 // 只有两侧都没有连续读数的孤立点需要常显标记，不能因一个孤点打开整条曲线的标记。
 const isolatedIndexes = computed(() => numericPoints.value.flatMap((point,index,points) => point[1]!==null
   && (index===0 || points[index-1][1]===null) && (index===points.length-1 || points[index+1][1]===null) ? [index] : []))
+// 仅当整幅图都没有连续线段时，以最近的离散样本替代空白折线。
+const recentPoints = computed(() => {
+  if (!props.previewLabel || !props.compact || kind.value !== 'number') return []
+  const samples = numericPoints.value.filter((p): p is [number, number] => p[1] !== null)
+  return samples.length === isolatedIndexes.value.length ? samples.slice(-2).reverse() : []
+})
 function selectValue(value:MetricValue) {
   if (props.aggregated) return
   const entry = historyRecords([value],undefined,true)[0]
@@ -158,6 +182,22 @@ const option = computed(() => ({
 .metric-trend { height:280px; width:100% }
 .metric-trend.is-integrated { height:172px }
 .metric-trend-mini { display:flex; flex-direction:column; justify-content:center; min-width:0; min-height:72px }
+.metric-trend-mini.is-preview { min-height:0; }
+.metric-trend-mini__samples,
+.metric-trend-mini__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-4);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  font-variant-numeric: tabular-nums;
+}
+.metric-trend-mini__summary { justify-content: space-between; margin-block-end: var(--space-1); }
+.metric-trend-mini__summary, .metric-trend-mini__samples { overflow-wrap: anywhere; }
+.metric-trend-mini.is-preview svg circle { r: .1px; stroke: var(--accent); stroke-width: 4; }
+.metric-trend-mini__samples span:not(:first-child) { white-space: nowrap; }
+.metric-trend-mini__samples b { margin-inline-start: var(--space-1); color: var(--text-color); font-weight: 500; }
 .metric-trend-mini svg { display:block; width:100%; height:48px; overflow:visible }
 .metric-trend-mini__plot { position:relative; height:48px; flex:none }
 .metric-trend-mini__tooltip { position:absolute; top:-6px; display:flex; align-items:center; gap:8px; padding:3px 8px; font-size:11px; white-space:nowrap; pointer-events:none; line-height:18px; background:var(--bg); border:1px solid var(--line); border-radius:var(--r-2,6px); color:var(--ink-3); z-index:1 }
@@ -169,8 +209,16 @@ const option = computed(() => ({
 .metric-trend-mini circle { fill:var(--accent); stroke:var(--panel-background); stroke-width:1; vector-effect:non-scaling-stroke }
 .metric-trend-mini__peak { position:absolute; width:5px; height:5px; transform:translate(-50%,-50%); border:1px solid var(--accent); border-radius:50%; background:var(--bg); pointer-events:none }
 .metric-trend-mini__times.is-limited { cursor:help }
-.metric-trend-mini__times { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--ink-2); font-size:var(--fs-12,12px) }
-.metric-trend-mini__times { padding-top:6px; color:var(--ink-3); font-size:11px }
+.metric-trend-mini__times {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  padding-top: var(--space-1);
+}
 .metric-trend-mini__empty { color:var(--ink-2); font-size:var(--fs-12,12px); text-align:center }
 .metric-trend-mini__records { display:grid; gap:4px; min-width:0; font-size:var(--fs-12,12px) }
 .metric-trend-mini__records>div { display:flex; align-items:center; gap:8px; min-width:0 }

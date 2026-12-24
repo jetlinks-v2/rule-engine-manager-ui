@@ -1,9 +1,9 @@
 <template>
   <div class="metric-overview-detail">
-    <MetricCardContent v-if="history && chart" :context="context" :configuration="configuration" :template="template"
-      :output="output" :value="samples?.[output.metricId]" :related-results="samples" :history="history" device-detail trend-only hide-empty-trend />
     <MetricDeviceOverviewOutputs v-if="secondaryOutputs.length" :context="context" :configuration="configuration" :template="template"
       :secondary-outputs="secondaryOutputs" :samples="samples" :settings="settings" focusable in-readings />
+    <MetricCardContent v-if="history && chart" :context="context" :configuration="configuration" :template="template"
+      :output="output" :value="samples?.[output.metricId]" :related-results="samples" :history="history" device-detail trend-only hide-empty-trend />
   </div>
 </template>
 
@@ -44,5 +44,23 @@ watch([chartKey, () => props.bounds], async ([key, bounds], previous, onCleanup)
 </script>
 
 <style scoped>
-.metric-overview-detail { display:grid; grid-template-columns:minmax(0,1fr); min-width:0; gap:var(--space-2,8px); padding-inline-start:var(--space-3,12px); border-inline-start:1px solid var(--jet-theme-border-secondary); }
+.metric-overview-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: var(--space-2);
+}
+/* 只有历史图可见时才占位。 */
+.metric-overview-detail :deep(.metric-card-content__trend) {
+  min-height: 0;
+}
+@container metric-overview (min-width: 36rem) {
+  /* 主副读数同排，曲线在下方保留完整时间轴。单输出仍让趋势与读数并排。 */
+  .metric-overview-detail:has(> .metric-overview-outputs) {
+    display: contents;
+  }
+  .metric-overview-detail :deep(.metric-card-content) {
+    grid-column: 1 / -1;
+  }
+}
 </style>

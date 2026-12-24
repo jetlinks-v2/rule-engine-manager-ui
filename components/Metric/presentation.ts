@@ -41,6 +41,20 @@ export function metricDurationText(value: unknown, unit: string | undefined, t: 
 export function resultTime(value: MetricValue): number | undefined {
   return value.evaluationTime ?? value.timestamp ?? value.processTime
 }
+/** 卡片和概览共用读数时间，缺时间时不以刷新时间补齐。 */
+export function metricReadingTime(value: MetricValue | undefined, language: string) {
+  if (!value) return
+  const read = value.state?.readView?.time
+  const evaluated = resultTime(value)
+  const timestamp = read || evaluated || value.eventTime
+  if (timestamp == null || !Number.isFinite(timestamp) || timestamp <= 0) return
+  const date = new Date(timestamp)
+  if (!Number.isFinite(date.getTime())) return
+  const label = read ? 'readAt' : evaluated ? 'updatedAt' : 'sourceTime'
+  return { label, iso: date.toISOString(), short: date.toLocaleString(language, { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit' }),
+    full: date.toLocaleString(language) }
+}
+
 /** 匿名结果使用只读执行引用；值与时间相同不等于同一次计算。 */
 export function metricResultReference(value?:Pick<MetricValue,'resultId' | 'executionId'>):string | undefined {
   return value?.resultId || value?.executionId
@@ -64,16 +78,18 @@ export function metricValidUntil(value?: MetricValue) {
   return typeof until === 'number' && Number.isFinite(until) ? until : undefined
 }
 
+/** 缩略图与空图判定使用同一质量和数值口径，判空无需排序或计算采样间隔。 */
+export function metricChartValue(value: MetricValue): number | null {
+  const raw = metricRecordedState(value)
+  // 精确 JSON 解析会将高精度小数保留为字符串，仅绘图坐标转换为 number。
+  const reading = typeof raw === 'number' || typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN
+  return Number.isFinite(reading) ? reading : null
+}
+
 export function metricChartPoints(values: MetricValue[],sampleInterval?:number): Array<[number, number | null]> {
   const ordered = values.filter(value => Number.isFinite(resultTime(value)))
     .sort((left, right) => resultTime(left)! - resultTime(right)!)
-  const points = ordered.map(value => {
-    // 精确 JSON 解析会将高精度小数保留为字符串，仅绘图坐标转换为 number。
-    const reading = typeof value.value === 'number' || typeof value.value === 'string' && value.value.trim() !== ''
-      ? Number(value.value) : NaN
-    return [resultTime(value)!, ['valid', 'unknownQuality', 'estimatedInput', 'optionalInputMissing'].includes(metricState(value).key)
-      && Number.isFinite(reading) ? reading : null] as [number, number | null]
-  })
+  const points = ordered.map((value): [number, number | null] => [resultTime(value)!, metricChartValue(value)])
   const deltas = points.slice(1).map((point,index)=>point[0] - points[index][0]).filter(delta=>delta > 0).sort((a,b)=>a-b)
   const median = deltas[Math.floor(deltas.length / 2)]
   // 至少五个间隔且四分之三接近中位数；稀疏、不规则事件不推断采样周期。
