@@ -1,7 +1,7 @@
 import { computed, ref } from 'vue'
 import { randomNumber } from '@jetlinks-web/utils'
-import { getSceneProcessProgress, recoverSceneProcess, resolveSceneProcess, querySceneSupportedActions, type SceneProcessProgress } from '../../../api/scene-linkage'
-import { normalizeResult, PROCESS_EXECUTOR } from '../utils'
+import { getSceneProcessProgress, recoverSceneProcess, resolveSceneProcess, querySceneSupportedActions, type SceneProviderInfo, type SceneProcessProgress } from '../../../api/scene-linkage'
+import { normalizeResult, processHost } from '../utils'
 
 // 每条已展开的受理记录按需回读。相同的恢复意图在响应不确定时复用原请求号。
 export function useSceneProcessProgress(id: string) {
@@ -36,8 +36,8 @@ export function useSceneProcessProgress(id: string) {
       problem.value = status === 403 ? 'progressForbidden' : 'progressUnavailable'
       if (status === 404) {
         try {
-          const providers = normalizeResult<{ provider: string; reliableExecution?: boolean }>(await querySceneSupportedActions()).data
-          if (providers.some(item => item.provider === PROCESS_EXECUTOR && item.reliableExecution === false)) problem.value = 'executionDisabled'
+          const providers = normalizeResult<SceneProviderInfo>(await querySceneSupportedActions()).data
+          if (processHost(providers)?.reliable === false) problem.value = 'executionDisabled'
         } catch { /* 保留原始查询错误 */ }
       }
       editing.value = false

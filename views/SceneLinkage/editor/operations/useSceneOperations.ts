@@ -1,13 +1,16 @@
 import { computed, onScopeDispose, shallowRef, watch, type Ref } from 'vue'
 import { useProcessEditor, targetReader, type Reading } from '@jetlinks-web-core/components/ProcessEditor/model'
 import type { SceneProviderInfo } from '../../../../api/scene-linkage'
-import { PROCESS_EXECUTOR, type SceneLinkageForm } from '../../utils'
+import { PROCESS_EXECUTOR, processHost, type SceneLinkageForm } from '../../utils'
 import { triggerObject, loadReading, readingSource } from './service'
 
-export function useSceneOperations(form: SceneLinkageForm, providers: Ref<string[]>, hostReliable: Ref<boolean>,
-  triggers?: Ref<SceneProviderInfo[]>, conditions?: Readonly<Ref<boolean>>) {
+export function useSceneOperations(form: SceneLinkageForm, providers: Readonly<Ref<SceneProviderInfo[]>>,
+  triggers?: Readonly<Ref<SceneProviderInfo[]>>) {
   const current = computed(() => form.actions.find(action => action.type === PROCESS_EXECUTOR))
-  const supported = computed(() => providers.value.includes(PROCESS_EXECUTOR))
+  const host = computed(() => processHost(providers.value))
+  const supported = computed(() => !!host.value)
+  const hostReliable = computed(() => host.value?.reliable === true)
+  const conditions = computed(() => host.value?.inputs === true)
   const target = computed(() => triggerObject(form, triggers?.value || []))
   const source = computed(() => readingSource(form))
   const reading = shallowRef<Reading>()

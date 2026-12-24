@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { effectScope, nextTick, reactive, ref } from 'vue'
-import { buildRequest, toMultiTriggerForm, defaultForm, fixedTriggerDevice, toForm } from '../views/SceneLinkage/utils'
+import { computed, effectScope, nextTick, reactive, ref } from 'vue'
+import { buildRequest, toMultiTriggerForm, defaultForm, fixedTriggerDevice, processHost, toForm } from '../views/SceneLinkage/utils'
 import { getValueOptions } from '../views/SceneLinkage/editor/thingModel'
 import { mergeQuickDraft } from '../views/SceneLinkage/editor/editorMode'
 import { actionNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
@@ -272,7 +272,7 @@ test('an older trigger preview cannot replace the declaration reloaded at save',
     assert.equal(url, '/scene/trigger/fields')
     return new Promise(resolve => calls.push(resolve))
   })
-  const editor = scope.run(() => useSceneOperations(form, ref(['thing-process']), ref(false)))!
+  const editor = scope.run(() => useSceneOperations(form, ref([{ provider: 'thing-process' }])))!
   const latest = editor.refreshReading()
   const response = (type: string) => ({ result: [{ ...reading, valueType: { type } }] })
   calls[1](response('int'))
@@ -408,6 +408,15 @@ test('reliable submission needs host support and a current protocol on every tar
   assert.equal(await checkSceneOperations(scene), true)
 })
 
+test('only explicit capabilities of the process provider enable recovery and conditions', () => {
+  const unrelated = { provider: 'other', reliableExecution: true, processInputs: true }
+  assert.equal(processHost([unrelated]), undefined)
+  assert.deepEqual(processHost([unrelated, { provider: 'thing-process' }]), { reliable: undefined, inputs: false })
+  assert.deepEqual(processHost([{ provider: 'thing-process', reliableExecution: false, processInputs: true }]), { reliable: false, inputs: true })
+  const invalid = JSON.parse('[{"provider":"thing-process","reliableExecution":"false","processInputs":"true"}]')
+  assert.deepEqual(processHost(invalid), { reliable: undefined, inputs: false })
+})
+
 test('reordering preserves reliable intent and receipt semantics even when the host loses support', async t => {
   const accepted = { ...second, completion: 'accepted' as const }
   const other = { ...accepted, target: { ...second.target, id: '3' } }
@@ -421,7 +430,7 @@ test('reordering preserves reliable intent and receipt semantics even when the h
     return { status: 200, result: [pumpModel({ durableIdempotency, completion: 'accepted' })] }
   })
   t.after(() => { scope.stop(); setSceneTestRequestHandler() })
-  const editor = scope.run(() => useSceneOperations(form, ref(['thing-process']), host))!
+  const editor = scope.run(() => useSceneOperations(form, computed(() => [{ provider: 'thing-process', reliableExecution: host.value }])))!
   await new Promise(resolve => setTimeout(resolve, 0))
   assert.equal(editor.canSubmitReliably.value, true)
   editor.setReliable(true)
@@ -937,7 +946,7 @@ test('the shared editor keeps one scene action, its identity and display options
   const form = reactive(defaultForm())
   const scope = effectScope()
   t.after(() => scope.stop())
-  const editor = scope.run(() => useSceneOperations(form, ref(['thing-process']), ref(false)))!
+  const editor = scope.run(() => useSceneOperations(form, ref([{ provider: 'thing-process' }])))!
   editor.editing.value = 0
   assert.equal(await editor.validate(), false)
   editor.apply(second)
@@ -987,7 +996,7 @@ test('action summary and editable sentence use the same presentation, units and 
 test('process steps follow the active host even when its capabilities arrive after setup', () => {
   const scope = effectScope()
   const inputs = ref(false)
-  const editor = scope.run(() => useSceneOperations(reactive(defaultForm()), ref(['thing-process']), ref(false), ref([]), inputs))!
+  const editor = scope.run(() => useSceneOperations(reactive(defaultForm()), computed(() => [{ provider: 'thing-process', processInputs: inputs.value }])))!
   try {
     assert.equal(editor.conditions, false)
     inputs.value = true

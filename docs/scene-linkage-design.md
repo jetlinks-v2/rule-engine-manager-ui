@@ -20,6 +20,10 @@
 
 ## 对象条件与执行边界
 
+[公共执行与恢复 #1933](https://github.com/jetlinks-v2/jetlinks-components/pull/1933)（`7dcd4cb34`）提供按需恢复。[规则 #288](https://github.com/jetlinks-v2/rule-engine-manager/pull/288) 负责向场景公开可用能力。已保存的可靠配置在当前宿主不支持时保留原定义并阻止保存和启用，用户可以明确取消。执行进度或核实权限仍由业务入口控制。
+
+[场景 #158](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/158) 联验中，场景测试 251 项通过，宿主构建通过。类型检查与改动前的 515 项诊断一致。复用中、英、日保存及模板导入的六份配置，通过实际事件总线、条件、过程编译和执行，设备命令使用测试替身。跨进程恢复及统一投递丢失确认由后端集成测试覆盖。
+
 入口条件按本次上报、比较方式和比较值原位编辑。可以直接输入常量，也可以选择可访问的当前属性。切换来源后复核字段身份、单位和类型。取消还原本行，完成仅更新页面草稿。
 
 快捷配置按「当、且、就」组织。入口判断决定是否启动，只读取本次触发值和可访问对象的当前属性。按成员声明核对枚举和单位。后续动作、「如果」和「等到」均由同一个公共过程承载。过程宿主未声明输入能力时只开放顺序动作，已有控制步骤保留原配置。编辑、预览、重开和启用共享过程契约，启用前重新查询关联引用。旧串行动作的时机维持原样。
@@ -284,7 +288,8 @@
 
 快捷表单按参数标识绑定值，预览按目标集合加载能力。更换参数值、切换可靠执行和调序只复用当前编辑器内的实例声明，保存与启用独立复核。对象提供方在受理和派发时共用完成语义与有界响应校验，实际派发仍须验证操作标识、授权和查询能力。投递存储将领取条件交给 ORM，旧构造入口继续使用原仓库条件更新。场景临时编译结果按作用域关闭，运行中的过程仍由节点持有。
 
-- `/scene/action/supports` 只有在装配可靠宿主后，才为 `thing-process` 返回 `reliableExecution: true`。快捷编辑器核对实例动作的自动化资格。整组每项都声明了 `operationProtocol.operationIdParameter`，且具备持久幂等或原操作状态查询时，才允许勾选“可靠执行”。查询必须是可按原操作标识读取的有界实例查询，排除批量专用、数据准备与类型查询。标识由过程注入，不写入业务参数。没有保证的设备写入保持直接执行。
+- 编辑、保存、启用和执行进度通过 `processHost` 读取 `/scene/action/supports` 中同一条 `thing-process` 声明。保存和启用前刷新。只有明确返回 `reliableExecution: true` 或 `processInputs: true` 才开放对应的可靠执行或输入条件。声明缺失时保留原配置，查询进度返回 404 也仅在服务明确关闭恢复时提示已停用。
+- 快捷编辑器核对实例动作的自动化资格。整组每项都声明了 `operationProtocol.operationIdParameter`，且具备持久幂等或原操作状态查询时，才允许勾选“可靠执行”。查询必须是可按原操作标识读取的有界实例查询，排除批量专用、数据准备与类型查询。标识由过程注入，不写入业务参数。没有保证的设备写入保持直接执行。
 - 用户勾选后以 `configuration.reliable=true` 提交。重排和重开保留设置。保存及启用时重新读取实例声明，节点装载、可靠受理及派发时沿原服务再校验。能力撤回后提示并阻止继续，不自动改成直接执行。只支持查询的操作在结果未知时按原标识核对。业务命令的自动重发必须有来源持久幂等保证，结果投递另受公共投递契约约束。
 - `ProcessSubmission` 对应 `attrs.processResult=accepted` 和可复制的 `attrs.processExecutionId`，最终状态由原执行查询或结果回调提供。相同规则、节点及触发身份可重复提交同一请求。不能将不同上报仅按相同的读数合并，也不能从受理推断设备已经生效。
 - ORM 负责有序限量更新并返回成功行，公共投递存储保留租约和预算，规则节点保留执行身份与结果。PostgreSQL 11/16、MySQL 5.7/8.4 与 H2 做过实库测试。Oracle 11g 在本机启动报 ORA-27167，SQL Server 2017 在模拟环境段错误，二者仅通过方言 SQL 及 H2 兼容模式的复合主键、条件复核和事务回滚测试。openGauss 与 KingbaseES MySQL 模式也已通过各自的方言构造和 H2 兼容模式回归，未使用原生实例。原生环境需执行 `mvn -pl hsweb-easy-orm-rdb -am -Dsurefire.failIfNoSpecifiedTests=false '-Dtest=OracleReactiveTests#testConditionalUpdateReturning,MSSQLReactiveTests#testConditionalUpdateReturning,OpengaussReactiveTests#testConditionalUpdateReturning' test`，另需在 KingbaseES MySQL 模式下接入原生测试库，核对投递表并发及大文本。

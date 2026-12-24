@@ -1,6 +1,7 @@
 import { PROCESS_EXECUTOR, type Reading } from '@jetlinks-web-core/components/ProcessEditor/model'
 import { encodeConditions, decodeBranch, triggerComparison, type Comparison } from './editor/operations/conditions'
 import { randomNumber } from '@jetlinks-web/utils'
+import type { SceneProviderInfo } from '../../api/scene-linkage'
 import type { TriggerCollector } from '../Scene/typings'
 import type { SceneEditorMode } from './editor/editorMode'
 import type { MetricConfig } from '../../components/Metric/types'
@@ -25,6 +26,16 @@ export const formatSceneDuration = (t: SceneTranslator, seconds: number) => seco
 /** 与后端 MultiTrigger 约定保持一致，手动、采集及嵌套组合不参与任一触发。 */
 export const MULTI_TRIGGER_PROVIDERS = ['device', 'timer', 'alarm', 'ai-event'] as const
 export { PROCESS_EXECUTOR } from '@jetlinks-web-core/components/ProcessEditor/model'
+
+// 未声明的能力不开放配置，也不能据此认定已有执行记录已被停用。
+export function processHost(providers: SceneProviderInfo[]) {
+  const host = providers.find(item => item.provider === PROCESS_EXECUTOR)
+  if (!host) return
+  return {
+    reliable: typeof host.reliableExecution === 'boolean' ? host.reliableExecution : undefined,
+    inputs: host.processInputs === true,
+  }
+}
 
 export const AI_EVENT_RESULT_COLUMNS = ['hitResults', 'maxTargetScore', 'targetCount', 'results', 'numberResults'] as const
 

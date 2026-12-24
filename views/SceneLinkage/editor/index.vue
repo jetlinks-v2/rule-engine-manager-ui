@@ -608,10 +608,8 @@ const availableTriggerOptions = computed(() => {
     : triggerOptions.value
   return options
 })
-const reliableExecution = computed(() => actionProviders.value.some(item => item.provider === PROCESS_EXECUTOR && item.reliableExecution === true))
-const processInputs = computed(() => actionProviders.value.some(item => item.provider === PROCESS_EXECUTOR && item.processInputs === true))
 const processEditor = ref<InstanceType<typeof ProcessEditor>>()
-const operations = useSceneOperations(form, supportedActions, reliableExecution, triggerProviders, processInputs)
+const operations = useSceneOperations(form, actionProviders, triggerProviders)
 const canRemoveTrigger = computed(() => isEditing.value || (form.multiTriggers?.length || 0) > 1)
 const comparisonEditors = ref<InstanceType<typeof ComparisonEditor>[]>([])
 const newComparison = ref<InstanceType<typeof ComparisonEditor>>()
@@ -1246,6 +1244,7 @@ async function save(navigate: boolean | Event = true) {
       onlyMessage(t(validation.message), 'warning')
       return
     }
+    if (form.actions.some(action => action.type === PROCESS_EXECUTOR)) await loadSceneProviders()
     if (!await validate()) return
     const conditionColumns = await resolveSceneConditionColumns(form)
     const deviceConditionCount = form.additionalConditions.filter(condition => condition.type === 'deviceProperty').length

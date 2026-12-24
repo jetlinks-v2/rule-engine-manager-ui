@@ -3,7 +3,7 @@ import { comparable, matchesTrigger, triggerComparison, triggerField, type Opera
 import { querySceneTriggerFields, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo, type SceneTriggerField } from '../../../../api/scene-linkage'
 import { toThingModelOptions } from '../thingModel'
 import { getSceneCompatibility } from '../../sceneCompatibility'
-import { PROCESS_EXECUTOR, buildTrigger, fixedTriggerDevice, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
+import { PROCESS_EXECUTOR, processHost, buildTrigger, fixedTriggerDevice, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { MetricConfig } from '../../../../components/Metric/types'
 import {
@@ -127,15 +127,15 @@ export async function checkSceneOperations(scene: SavedRule) {
     }
     const actions = processActions(scene)
     if (!actions.length) return true
-    const provider = normalizeResult<SceneProviderInfo>(await querySceneSupportedActions()).data.find(item => item.provider === PROCESS_EXECUTOR)
+    const provider = processHost(normalizeResult<SceneProviderInfo>(await querySceneSupportedActions()).data)
     if (!provider || actions.length !== 1) return false
     const { configuration, options } = actions[0]
     const blocks = readProcess(configuration, options)
     if (!blocks) return false
     const steps = flatten(blocks)
-    if (!provider.processInputs && steps.some(step => 'kind' in step)) return false
+    if (!provider.inputs && steps.some(step => 'kind' in step)) return false
     const reliable = configuration?.reliable === true
-    if (reliable && !provider.reliableExecution) return false
+    if (reliable && !provider.reliable) return false
     let reading: Reading | undefined
     if (hasReadingBinding(form, steps)) {
       reading = await loadReading(readingSource(form))
