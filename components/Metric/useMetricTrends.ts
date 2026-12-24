@@ -3,6 +3,8 @@ import { Observable } from 'rxjs'
 import { bufferOnFrame } from '@jetlinks-web-core/utils/streamFrame'
 import { metricApi } from './api'
 import { errorText, metricDataTarget, metricResultKey, newerMetricValue } from './service'
+import { cardTrendInput, cardTrendOutput } from './extensions/cardTrend'
+import { primaryMetricOutput } from './extensions/presentationSettings'
 import { metricRecordingOutputIds } from './outputStorage'
 import { tracksStateIntervals } from './stateIntervals'
 import { historyIntervals } from './history/projection'
@@ -13,9 +15,11 @@ const recoveryDelays = [1000, 2000, 4000, 8000, 16000, 30000]
 
 export interface MetricTrendTarget { id: string; configId?: string; key: string; outputs: string[]; recordingOutputs?:string[]; intervalOutputs?: string[]; targetType?: string; targetId?: string }
 export function metricTrendTarget(config: MetricConfig, template: MetricTemplate, context: MetricContext): MetricTrendTarget {
-  const outputs = template.outputs.map(output => output.metricId)
+  // 只收窄概览历史。副读数仍从同一订阅的完整最新值取得，属性趋势另有历史来源。
+  const primary = primaryMetricOutput(template, config)
+  const outputs = primary && !cardTrendInput(template, primary) ? [cardTrendOutput(template, primary).metricId] : []
   const recordingOutputs = metricRecordingOutputIds(template.outputs, config.outputStorage || {})
-  const intervalOutputs = outputs.filter(output => tracksStateIntervals(template, output))
+  const intervalOutputs = template.outputs.map(output => output.metricId).filter(id => tracksStateIntervals(template, id))
   const target = metricDataTarget(config, context)
   return { id: config.id!, key: metricResultKey(config, '') + JSON.stringify([outputs, recordingOutputs, intervalOutputs, target]),
     outputs, recordingOutputs, intervalOutputs, ...target }
@@ -40,7 +44,7 @@ export interface MetricHistoryScope {
 }
 export const metricHistoryKey: InjectionKey<MetricHistoryScope> = Symbol('metric-history')
 
-/** 概览分页取样，详情按所选时段流式读取；一次配置查询覆盖其全部输出。 */
+/** 概览按需分页取样，详情只流式读取所选输出在指定时段的历史。 */
 export function metricHistoryRequest(outputs: string[], bounds: [number, number], intervalsOnly = false, paging = true): MetricHistoryRequest {
   return { outputs, ...(intervalsOnly ? { intervalsOnly: true } : {}), query: { paging, pageSize: 200, pageIndex: 0,
     sorts: [{ name: 'timestamp', order: 'desc' }], terms: intervalsOnly
@@ -97,7 +101,8 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       if (entries.value[id] !== job.state) continue
       // 详情只读取当前输出的完整历史，避免把同一配置的其他输出一起下载。
       const output = selected.value?.configId === id ? selected.value.outputId : undefined
-      const target = output ? { ...job.target, outputs: [output], intervalOutputs: job.target.intervalOutputs?.filter(id => id === output) } : job.target
+      const outputs = output ? [output] : job.target.outputs
+      const target = { ...job.target, outputs, intervalOutputs: job.target.intervalOutputs?.filter(id => outputs.includes(id)) }
       running++
       if (api.watchResults) { readStream(target, job.state, job.recovery); continue }
       void readHistory(target, job.state)
@@ -133,16 +138,16 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
         if (frame.kind === 'reset') {
           historyStarted = false
           // Repeated range or frequency changes can restart again before latest arrives.
-          patch({ values: [], loading: true, latestLoading: !initialReset, error: '' })
+          patch({ values: initialReset && state.retrying ? state.values : [], loading: true, latestLoading: !initialReset, error: '' })
         }
-        else if (frame.kind === 'inaccessible') { recovery = undefined; liveSince = undefined; patch({ values: [], loading: false, latestLoading: false }); job.release() }
+        else if (frame.kind === 'inaccessible') { recovery = undefined; liveSince = undefined; patch({ values: [], loading: false, latestLoading: false, retrying: false }); job.release() }
         else if (frame.kind === 'history' && frame.value) {
           if (!historyStarted) state.values = []
           state.values.push(frame.value)
           if (state.values.length > capacity) state.values.splice(capacity)
           historyStarted = true
         }
-        else if (frame.kind === 'ready') { patch({ loading: false, ...(!historyStarted ? { values: [] } : {}) }); job.release() }
+        else if (frame.kind === 'ready') { patch({ loading: false, retrying: false, ...(!historyStarted ? { values: [] } : {}) }); job.release() }
         else if (frame.kind === 'latest' && frame.latest) {
           if (initial.paging !== false && !frame.latest.inaccessible) {
             liveSince ??= Date.now()
@@ -184,10 +189,11 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     }, error(cause) {
       if (streams.get(id) !== job) return
       if (pendingReset) stream?.onFrame(id, { kind:'reset' })
-      entries.value = { ...entries.value, [id]: { ...entries.value[id], error: errorText(cause), loading: false, latestLoading: false } }
       // 反复收到首帧后立即断流仍是同一轮故障。以最长退避间隔作为稳定期，不单独启动定时器。
       const attempt = liveSince !== undefined && Date.now() - liveSince >= recoveryDelays[recoveryDelays.length - 1] ? 0 : recovery
-      if (attempt === undefined || attempt >= recoveryDelays.length) { stopStream(id); return }
+      const retrying = attempt !== undefined && attempt < recoveryDelays.length
+      entries.value = { ...entries.value, [id]: { ...entries.value[id], error: errorText(cause), loading: false, latestLoading: false, retrying } }
+      if (!retrying) { stopStream(id); return }
       // 等待不占历史查询额度。沿用原刷新队列、可见性和对象切换时的取消逻辑。
       job.release()
       pending = setTimeout(() => refresh(id, false, true, attempt + 1), recoveryDelays[attempt])

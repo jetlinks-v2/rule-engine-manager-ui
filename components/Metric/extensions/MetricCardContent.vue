@@ -1,9 +1,10 @@
 <template>
   <div v-if="!hideEmptyTrend || showInputTrend || showRecordedChart" class="metric-card-content" :class="{ 'is-boolean': typeof value?.value === 'boolean', 'has-intervals':intervals, 'is-device-detail': deviceDetail, 'is-overview': overview }">
   <template v-if="!trendOnly">
-  <div v-if="!overview && (deviceDetail || reading.hint || reading.detailHint)" class="metric-card-content__reading-context">
+  <div v-if="!overview && (history?.retrying || deviceDetail || reading.hint || reading.detailHint)" class="metric-card-content__reading-context">
     <MetricOutputLabel :label="readingName" :hint="reading.hint" />
-    <a-tooltip v-if="deviceDetail && configuration.state !== 'disabled' && observedTime && observedTime > 0" :title="timeHint"><time>{{ t(timeLabel) }} {{ shortTime }}</time></a-tooltip>
+    <span v-if="history?.retrying" role="status">{{ t('reconnecting') }}</span>
+    <a-tooltip v-else-if="deviceDetail && configuration.state !== 'disabled' && observedTime && observedTime > 0" :title="timeHint"><time>{{ t(timeLabel) }} {{ shortTime }}</time></a-tooltip>
   </div>
   <MetricOutputLabel v-if="overview && !hideOverviewLabel" class="metric-card-content__overview-label" :label="readingName" :hint="reading.hint" focusable />
   <a-skeleton v-if="showReadingSkeleton" class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2, width: ['45%', '70%'] }" />
@@ -34,7 +35,7 @@
   </div>
   <div v-else-if="!inputTrend && showRecordedChart" class="metric-card-content__trend">
     <MetricOutputLabel v-if="trendOutput !== output" class="metric-card-content__trend-label" :label="metricOutputName(trendOutput, template) || t('unnamedOutput')" />
-    <span v-if="history?.error" class="metric-card-content__error">{{ t('historyFailed') }}</span>
+    <span v-if="history?.error && !history.retrying" class="metric-card-content__error">{{ t('historyFailed') }}</span>
     <a-skeleton v-else-if="!history || history.loading && !history.values.length" class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2 }" />
     <MetricStateHistory v-else-if="trendIntervals" :labels="trendLabels" :values="historyValues" :current="trendValue" :bounds="history.bounds" compact :preview="trendOnly" />
     <MetricTrend v-else :template="template" :values="historyValues" :current="trendValue" :output="trendOutput" :sample-interval="metricSampleInterval(template,trendOutput.metricId)" :state-output="trendPresentation.history === 'state' || trendIntervals" :bounds="history.bounds" :unit="trendOutput.unit" :limited="history.values.length >= 200" :labels="trendLabels" compact />
