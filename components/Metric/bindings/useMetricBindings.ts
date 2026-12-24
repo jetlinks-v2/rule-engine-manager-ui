@@ -14,7 +14,7 @@ export function useMetricBindings(context:Ref<MetricContext>,picker:Ref<MetricSo
   let loadedPages=1,writeGeneration=0,readGeneration=0,timer:ReturnType<typeof setTimeout> | undefined,disposed=false
   const key=computed(()=>JSON.stringify([context.value.ownerType,context.value.ownerId]))
   const types=computed(()=>[...new Set(page.data.value?.items.flatMap(item=>item.reference ? [item.reference.targetType] : []) || [])])
-  let active=true
+  let active=true,hasBindings=false
   const visible=()=>active && (typeof document==='undefined' || !document.hidden)
   async function refresh(cursor?:string, recheck=false) {
     clearTimeout(timer)
@@ -33,10 +33,12 @@ export function useMetricBindings(context:Ref<MetricContext>,picker:Ref<MetricSo
     },!!owner.ownerId,{retainData:true,errorState:cause=>({status:'error',message:errorText(cause)})})
     if(current!==key.value || token!==readGeneration || disposed)return
     readError.value=page.state.value.status==='error' ? page.state.value.message || '' : ''
+    // 复核失败立即清空旧授权数据。只保留上次是否有绑定，避免把暂时失败当作成功空页。
     if(page.state.value.status==='error')page.clear({...page.state.value})
+    else hasBindings=!!page.data.value?.items.length
     if(cursor && page.state.value.status==='ready')loadedPages++
     // 结果订阅负责读数授权，已有显式关联仍需发现其他会话的移除、换绑和撤权。
-    if(visible() && page.data.value?.items.length)timer=setTimeout(()=>void refresh(undefined,true),15000)
+    if(visible() && hasBindings)timer=setTimeout(()=>void refresh(undefined,true),15000)
   }
   function visibility(){
     clearTimeout(timer)
@@ -75,8 +77,8 @@ export function useMetricBindings(context:Ref<MetricContext>,picker:Ref<MetricSo
     const owner={...context.value}
     return mutate(()=>api.unbindObjectMetric!(owner.ownerType,owner.ownerId,id))
   }
-  watch(key,()=>{picker.value?.cancel?.();page.clear();readError.value='';loadedPages=1;writeGeneration++;busy.value=false;cancelAdd();void refresh()},{immediate:true})
-  watch(includeDescendants,()=>{loadedPages=1;page.clear();void refresh()})
+  watch(key,()=>{picker.value?.cancel?.();hasBindings=false;page.clear();readError.value='';loadedPages=1;writeGeneration++;busy.value=false;cancelAdd();void refresh()},{immediate:true})
+  watch(includeDescendants,()=>{loadedPages=1;hasBindings=false;page.clear();void refresh()})
   if(typeof document!=='undefined')document.addEventListener('visibilitychange',visibility)
   onDeactivated(()=>{active=false;clearTimeout(timer)})
   onActivated(()=>{if(!active){active=true;visibility()}})

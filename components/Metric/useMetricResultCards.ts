@@ -31,11 +31,11 @@ const targetKey=(link:MetricResultSource)=>JSON.stringify([link.reference?.targe
 export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<string>,api:MetricApi=metricApi) {
   const query=useDiagnosticQuery<MetricResultCard[]>()
   let identity=''
-  async function refresh(reuse=false){
+  async function refresh(mode:'all'|'changed'|'failed'='all'){
     const snapshot=[...links.value],language=locale.value,previous=new Map(query.data.value?.map(card=>[card.key,card]))
     const nextIdentity=JSON.stringify(snapshot.map(link=>[link.id,metricCardKey(link),link.location,!!link.unavailable]))
     // 同一批关系刷新时保留布局；对象、来源或授权占位改变时立即清掉旧值。
-    const retainData=reuse || identity===nextIdentity
+    const retainData=mode!=='all' || identity===nextIdentity
     identity=nextIdentity
     await query.run(async signal=>{
       const cards=new Map<string,MetricResultCard>(),targets=new Map<string,MetricResultSource[]>()
@@ -53,13 +53,17 @@ export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<
       }
       for(const link of snapshot){
         const key=metricCardKey(link),card=cards.get(key)
+        if(mode==='failed'){
+          const old=previous.get(key)
+          if(old && !old.failed){cards.set(key,old);continue}
+        }
         if(card)card.links.push(link)
         else cards.set(key,{key,links:[link],title:link.configName || '',source:link.name,locations:{},unavailable:link.unavailable || !link.reference})
         if(!link.reference || link.unavailable)continue
         const target=targetKey(link);targets.set(target,[...(targets.get(target)||[]),link])
       }
       // 只保留本次仍可见、来源和授权投影均未变的卡片。显式刷新、配置变化仍走正常重读。
-      if(reuse)for(const [key,card] of cards){
+      if(mode==='changed')for(const [key,card] of cards){
         const old=previous.get(key)
         if(old?.config && !old.failed && !old.unavailable && isEqual(old.links,card.links))cards.set(key,old)
       }
@@ -141,8 +145,12 @@ export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<
   }
   watch([links,locale],([next,language],[before,previousLanguage])=>{
     const appended=before?.length && next.length>before.length && before.every((source,index)=>source===next[index])
-    void refresh(language===previousLanguage && !!before?.length && (!!appended || !!api.watchResults && !isEqual(next,before)))
+    const reuse=language===previousLanguage && !!before?.length && (!!appended || !!api.watchResults && !isEqual(next,before))
+    void refresh(reuse ? 'changed' : 'all')
   },{immediate:true})
   const cards=computed(()=>query.data.value || [])
-  return {query,cards,refresh:()=>refresh(),receiveResult}
+  function retryFailed(){
+    if(query.state.value.status==='ready' && cards.value.some(card=>card.failed))void refresh('failed')
+  }
+  return {query,cards,refresh:()=>refresh(),retryFailed,receiveResult}
 }

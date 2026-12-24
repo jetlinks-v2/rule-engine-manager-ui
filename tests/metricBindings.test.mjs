@@ -95,3 +95,32 @@ test('空页不轮询，已有绑定复核沿用原可见项，撤权清空并�
     assert.equal(reads,5)
   } finally {close()}
 })
+
+test('非空授权页超时立即清空，只按原周期恢复，成功空页停止复核',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  let reads=0
+  const {state,close}=mount(ref({ownerType:'zone',ownerId:'a'}),undefined,{
+    objectBindings:async()=>{
+      reads++
+      if(reads===2 || reads===3)throw new Error('timeout')
+      return {items:reads>=5 ? [] : [{id:'one',reference}]}
+    },
+  })
+  try{
+    await flush()
+    assert.equal(state.page.data.value.items.length,1)
+    for(const count of [2,3]){
+      t.mock.timers.tick(15000);await flush()
+      assert.equal(reads,count)
+      assert.equal(state.page.data.value,undefined)
+      assert.equal(state.readError.value,'timeout')
+    }
+    t.mock.timers.tick(15000);await flush()
+    assert.equal(state.page.data.value.items.length,1)
+    assert.equal(state.readError.value,'')
+    t.mock.timers.tick(15000);await flush()
+    assert.deepEqual(state.page.data.value.items,[])
+    t.mock.timers.tick(60000);await flush()
+    assert.equal(reads,5)
+  }finally{close();t.mock.timers.reset()}
+})
