@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { defineComponent, effectScope, h, inject, provide, onUnmounted, reactive, ref, nextTick, toRaw } from 'vue'
-import { useEventListener, onClickOutside, useIntervalFn } from '@vueuse/core'
+import { useEventListener, onClickOutside, useIntervalFn, createSharedComposable, useTimestamp } from '@vueuse/core'
 import { theme, Empty } from 'ant-design-vue'
 import { resolve } from 'node:path'
 import { reportRegistryLogs, createMetricLoader, createMetricRenderer, flush, walk, textContent, sourceRoot } from './helpers/metricRuntime.mjs'
@@ -51,7 +51,7 @@ const componentStubs = {
         'aria-label': props.label || 'collapsePanel', onClick: () => emit('toggle') }),
     }),
   },
-  '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, useIntersectionObserver:(_element,callback)=>{endObservers.push(callback);return{stop(){}}}, useDocumentVisibility:()=>ref('visible'), useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
+  '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, createSharedComposable, useTimestamp, useIntersectionObserver:(_element,callback)=>{endObservers.push(callback);return{stop(){}}}, useDocumentVisibility:()=>ref('visible'), useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
   '@jetlinks-web-core/utils/consts': { isSubApp: false },
   'vue-i18n': { useI18n: () => ({ t: (key, values) => key === 'confirmDeleteTemplateVersion' ? `${key}:${values.name}:${values.version}` : key, locale: ref('zh'), mergeLocaleMessage() {} }) },
   'ant-design-vue': { theme, Empty, Modal: { confirm: value => { confirmations.push(value);return { destroy() {} } } }, notification: { error: value => notifications.push(value) } },
@@ -3453,7 +3453,7 @@ test('真实Panel轮询展示服务端过期与独立装载反馈，旧值和真
   defaults(); moduleRegistry.clear()
   const props = reactive({ context: { ownerType: 'line', ownerId: 'a', editable: true } })
   let runtime = { nodeId: 'node-a', state: 'loaded', lastSuccessTime: 100 }
-  let observed = { ...value, quality: { valid: true, attributes: { validUntil: 2000 } } }
+  let observed = { ...value, quality: { valid: true, attributes: { validUntil: Date.now() + 60000 } } }
   let empty = false
   const saved = []
   api.latest = async ids => ids.map(configId => ({ configId, outputs: empty ? {} : { value: observed }, ...(runtime ? { runtime } : {}) }))
@@ -3683,4 +3683,35 @@ test('紧凑质量反馈使用带完整说明的图标，详情和错误仍保�
     assert.equal(icons().length, 0); assert.ok(textContent(view.root).includes('issueNoResult'))
     props.disabled = true; await flush(); assert.equal(icons().length, 0)
   } finally { view.close() }
+})
+
+test('实时读数越过有效期后时间提示、状态色和状态优先概览同步降级', async () => {
+  const now = ref(1000)
+  const local = createMetricLoader({
+    ...componentStubs,
+    '@vueuse/core': { ...componentStubs['@vueuse/core'], useTimestamp: () => now },
+  })
+  const Card = local('components/Metric/extensions/MetricCardContent.vue').default
+  const output = {metricId:'state',label:'状态',valueType:'enum',persist:false}
+  const level = {...output,metricId:'level'}
+  const model = {...template,outputs:[output,level],definitions:[output,level].map(item=>({
+    id:item.metricId,resultType:{type:'enum',elements:[{value:2,text:'运行中',icon:'color:#00ee77'}]}
+  }))}
+  const sample = {metricId:'state',value:2,status:'success',evaluationTime:900,quality:{valid:true,attributes:{validUntil:1000}}}
+  const props = {template:model,context:{},configuration:config,output,value:sample,deviceDetail:true}
+  const normal = mount(Card,props)
+  const overview = mount(Card,{...props,overview:true,relatedResults:{level:{...sample,metricId:'level'}},
+    output:{...output,options:{cardReading:{levelFirst:true,levelOutput:'level'}}}})
+  const titles = () => nodes(normal.root,'a-tooltip').map(node=>node.props.title)
+  try {
+    await flush()
+    assert.ok(titles().some(s=>s?.endsWith(' · valid')))
+    assert.ok(nodes(normal.root,'strong').some(n=>n.props.class==='has-state-color'))
+    assert.ok(nodes(overview.root,'strong').some(n=>n.props.class==='metric-value__primary-state'))
+    now.value=1001; await flush()
+    assert.ok(titles().some(s=>s?.endsWith(' · inputExpired')))
+    assert.ok(!nodes(normal.root,'strong').some(n=>n.props.class==='has-state-color'))
+    assert.match(textContent(overview.root),/lastKnownResult/)
+    assert.equal(sample.quality.stale,undefined)
+  } finally { overview.close(); normal.close() }
 })

@@ -134,7 +134,7 @@ watch(summaryScopes,scopes=>{
   if(mode.value!=='metrics')mode.value=scopes.length ? 'overview' : 'metrics'
 })
 watch([()=>props.initialReference,()=>props.initialTemplate],values=>{if(values.some(Boolean))mode.value='metrics'})
-defineExpose({create:async()=>{if(await panel.value?.canLeave()){mode.value='metrics';panel.value?.create()}},refresh:()=>{void panel.value?.refresh();void bindings.refresh()},canLeave:()=>panel.value?.canLeave() ?? Promise.resolve(true)})
+defineExpose({create:async()=>{if(await panel.value?.canLeave()){mode.value='metrics';panel.value?.create()}},refresh:()=>panel.value?.refresh(),canLeave:()=>panel.value?.canLeave() ?? Promise.resolve(true)})
 </script>
 <style scoped>
 .metric-scope-panel__body{display:flex;flex-direction:column;gap:var(--space-4,16px);min-height:0}

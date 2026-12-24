@@ -54,3 +54,63 @@ test('关联卡片共用原展示上下文和有界历史，详情隔离宿主�
     assert.equal(walk(root,node=>node.type==='card-content').length,0);assert.equal(walk(root,node=>node.type==='detail').length,0)
   }finally{app.unmount();globalThis.Element=priorElement}
 })
+
+test('相同授权页仅恢复失败来源，不重读正常卡片，不重复在途请求或重试撤权占位',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const configs=[],templates=[],streams=[]
+  let reads=0,finish
+  const api={
+    objectBindings:async()=>{
+      reads++
+      return {items:['a','b','c'].map(id=>id==='c' ? {id,unavailable:true} : {
+        id,reference:{objectType:'group',objectId:'g',configId:'shared',outputId:'usage',targetType:'device',targetId:id},
+      })}
+    },
+    getResultConfig:async(id,{targetId})=>{
+      configs.push(targetId)
+      if(targetId==='b'){
+        if(reads===1)throw new Error('timeout')
+        await new Promise(resolve=>{finish=resolve})
+      }
+      return {id,state:'enabled'}
+    },
+    resultTemplate:async(id,{targetId})=>{
+      templates.push(targetId)
+      return {id:'t',outputs:[{metricId:'usage',label:'Usage'}],definitions:[],inputDefinitions:[],parameterDefinitions:[]}
+    },
+    watchResults:(id,query)=>{streams.push(query.targetId);return ()=>{}},
+  }
+  const load=createMetricLoader({
+    'vue-i18n':{useI18n:()=>({t:key=>key,locale:ref('en')})},
+    [resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:api},
+    [resolve(sourceRoot,'components/Metric/extensions/registry.ts')]:{collectMetricResources:()=>({dimensions:[]})},
+    [resolve(sourceRoot,'components/Metric/MetricResult.vue')]:{__esModule:true,default:passthrough('detail')},
+    [resolve(sourceRoot,'components/Metric/bindings/MetricBindingCard.vue')]:{__esModule:true,default:defineComponent({props:['card'],setup:props=>()=>h('card',{card:props.card})})},
+  })
+  const {useMetricBindings}=load('components/Metric/bindings/useMetricBindings.ts')
+  const Bindings=load('components/Metric/bindings/MetricObjectBindings.vue').default
+  const {renderer,root}=createMetricRenderer(),context=ref({ownerType:'group',ownerId:'g'})
+  const app=renderer.createApp({setup(){
+    const state=useMetricBindings(context,ref(undefined),api)
+    return()=>h(Bindings,{state,context:context.value})
+  }})
+  const priorElement=globalThis.Element
+  globalThis.Element=Object
+  app.config.warnHandler=()=>{}
+  const card=id=>walk(root,node=>node.type==='card').map(node=>node.props.card).find(card=>card.links[0].id===id)
+  const tick=async()=>{t.mock.timers.tick(15000);await flush();await flush()}
+  try{
+    app.mount(root);await flush();await flush()
+    assert.equal(card('b').failed,true)
+    assert.deepEqual(streams,['a'])
+    await tick();await tick()
+    assert.deepEqual(configs,['a','b','b'])
+    finish();await flush();await flush();await tick()
+    assert.equal(card('b').config.id,'shared')
+    assert.equal(card('c').unavailable,true)
+    assert.equal(reads,4)
+    assert.deepEqual(configs,['a','b','b'])
+    assert.deepEqual(templates,['a','b','b'])
+    assert.deepEqual(streams,['a','b'])
+  }finally{app.unmount();globalThis.Element=priorElement;t.mock.timers.reset()}
+})

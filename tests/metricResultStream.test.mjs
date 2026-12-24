@@ -297,3 +297,108 @@ test('stream failure delivers queued history before failure and releases its sou
     assert.equal(f.calls[0].stopped, true)
   } finally { f.close() }
 })
+
+function interrupt(call) {
+  call.frame({ kind: 'latest', latest: { configId: call.id, outputs: { value: value(1) } } })
+  call.frame({ kind: 'ready' })
+  call.error(new Error('service lost'))
+}
+
+test('只恢复中断的可见卡片，沿用历史队列上限，首次失败不重试', async t => {
+  const f = fixture(['a','b','c','d','e','f'])
+  try {
+    f.visible(['a','b','c','d','e','f']); await flush()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    f.calls.slice(0, 3).forEach(interrupt)
+    await nextTick()
+    assert.equal(f.calls.length, 6)
+    t.mock.timers.tick(1000)
+    assert.equal(f.calls.length, 6, '其余三项正在读历史')
+    const [d,e,g] = f.calls.slice(3)
+    d.error(new Error('denied'))
+    await nextTick()
+    assert.equal(f.calls.length, 7)
+    const resumed = f.calls[6]
+    assert.equal(resumed.id, 'a')
+    assert.equal(f.calls[0].stopped, true)
+    resumed.frame({ kind: 'reset' })
+    resumed.frame({ kind: 'latest', latest: { configId:'a', outputs:{value:value(2)} } })
+    resumed.frame({ kind: 'ready' })
+    t.mock.timers.tick(0); await nextTick()
+    assert.equal(f.received.at(-2)[1].latest.outputs.value.value, 2)
+    assert.equal(f.model.entries.value.a.error, '')
+    assert.equal(e.stopped || g.stopped, false)
+    assert.equal(f.calls.filter(c => c.id === 'd').length, 1)
+    assert.equal(f.calls.filter(c => c.id === 'a' && !c.stopped).length, 1)
+  } finally { f.close() }
+})
+
+test('停止恢复已撤权或离开视区的卡片，用户重试与退避不重复订阅', async t => {
+  const f = fixture(['a','b','c'])
+  try {
+    f.visible(['a','b','c']); await flush()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const [a,b,c] = f.calls
+    a.frame({kind:'latest',latest:{configId:'a', outputs:{}}})
+    a.frame({kind:'inaccessible'})
+    a.error(new Error('closed'))
+    interrupt(b); interrupt(c)
+    f.visible(['a','b']); await nextTick()
+    f.model.retry('b')
+    t.mock.timers.tick(60000); await nextTick()
+    assert.deepEqual(f.calls.map(c=>c.id), ['a','b','c','b'])
+    interrupt(f.calls.at(-1))
+    globalThis.document.hidden = true; f.listeners.visibilitychange()
+    t.mock.timers.tick(60000)
+    assert.equal(f.calls.length, 4)
+    assert.ok(f.calls.every(call => call.stopped))
+  } finally { f.close() }
+})
+
+test('重试期间持续失败会退避并停止，切换目标取消恢复', async t => {
+  const f = fixture(['a','b'])
+  try {
+    f.visible(['a','b']); await flush()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    f.calls.forEach(interrupt)
+    f.targets.value = [target('a'), {...target('b'),key:'new'}]
+    await nextTick()
+    assert.equal(f.calls.length, 3)
+    for (const delay of [1000,2000,4000,8000,16000,30000]) {
+      const before = f.calls.length
+      t.mock.timers.tick(delay-1); assert.equal(f.calls.length, before)
+      t.mock.timers.tick(1); await nextTick()
+      assert.equal(f.calls.length, before+1)
+      assert.equal(f.calls.at(-1).id,'a')
+      f.calls.at(-1).error(new Error('offline'))
+    }
+    t.mock.timers.tick(120000)
+    assert.equal(f.calls.length, 9)
+    assert.equal(f.model.entries.value.a.error, 'offline')
+  } finally { f.close() }
+})
+
+test('重放首帧后反复中断仍退避，稳定运行后才重置次数', async t => {
+  const f = fixture(['a'])
+  try {
+    f.visible(['a']); await flush()
+    t.mock.timers.enable({ apis: ['setTimeout','Date'], now: 10000 })
+    for (const delay of [1000,2000,4000]) {
+      const before = f.calls.length
+      interrupt(f.calls.at(-1))
+      t.mock.timers.tick(delay-1); await nextTick()
+      assert.equal(f.calls.length, before)
+      t.mock.timers.tick(1); await nextTick()
+      assert.equal(f.calls.length, before+1)
+    }
+    const live = f.calls.at(-1)
+    live.frame({ kind:'latest', latest:{configId:'a', outputs:{value:value(1)}} })
+    live.frame({kind:'ready'})
+    t.mock.timers.tick(0); await nextTick()
+    t.mock.timers.tick(31000)
+    live.error(new Error('connection closed'))
+    t.mock.timers.tick(1000); await nextTick()
+    assert.equal(f.calls.length,5)
+    assert.equal(f.calls.filter(c=>!c.stopped).length,1)
+  } finally { f.close() }
+})
