@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { defineComponent, effectScope, h, inject, provide, onUnmounted, reactive, ref, nextTick, toRaw } from 'vue'
-import { useEventListener, onClickOutside, useIntervalFn } from '@vueuse/core'
+import { useEventListener, onClickOutside, useIntervalFn, createSharedComposable, useTimestamp } from '@vueuse/core'
 import { theme, Empty } from 'ant-design-vue'
 import { resolve } from 'node:path'
 import { reportRegistryLogs, createMetricLoader, createMetricRenderer, flush, walk, textContent, sourceRoot } from './helpers/metricRuntime.mjs'
@@ -51,7 +51,7 @@ const componentStubs = {
         'aria-label': props.label || 'collapsePanel', onClick: () => emit('toggle') }),
     }),
   },
-  '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, useIntersectionObserver:(_element,callback)=>{endObservers.push(callback);return{stop(){}}}, useDocumentVisibility:()=>ref('visible'), useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
+  '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, createSharedComposable, useTimestamp, useIntersectionObserver:(_element,callback)=>{endObservers.push(callback);return{stop(){}}}, useDocumentVisibility:()=>ref('visible'), useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
   '@jetlinks-web-core/utils/consts': { isSubApp: false },
   'vue-i18n': { useI18n: () => ({ t: (key, values) => key === 'confirmDeleteTemplateVersion' ? `${key}:${values.name}:${values.version}` : key, locale: ref('zh'), mergeLocaleMessage() {} }) },
   'ant-design-vue': { theme, Empty, Modal: { confirm: value => { confirmations.push(value);return { destroy() {} } } }, notification: { error: value => notifications.push(value) } },

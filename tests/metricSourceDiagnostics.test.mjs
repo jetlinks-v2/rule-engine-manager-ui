@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { defineComponent, h } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { createMetricLoader, createMetricRenderer, flush, textContent, walk } from './helpers/metricRuntime.mjs'
 const load=createMetricLoader()
 const {metricInputDiagnostics,metricIssueCaption,metricIssueReason,metricIssueInputId,metricIssueNextStep}=load('components/Metric/sourceDiagnostics.ts')
@@ -151,4 +151,32 @@ test('old failed history records disclose missing diagnostics without inventing 
     assert.match(textContent(view.root),/当时未保留具体原因/)
     assert.doesNotMatch(textContent(view.root),/成员没有所选指标/)
   }finally{view.close()}
+})
+
+test('有效期只影响实时展示，沿用服务端截至时刻与原质量优先级', async () => {
+  const value = {metricId:'volume', value:0, status:'success', quality:{valid:true,attributes:{validUntil:1000}}}
+  assert.equal(metricState(value,1000).key,'valid')
+  assert.equal(metricState(value,1001).key,'inputExpired')
+  assert.equal(metricState(value).key,'valid')
+  assert.equal(metricState({...value,status:'invalid',reason:'inputInvalid'},1001).key,'inputInvalid')
+  assert.equal(metricState({...value,quality:{}},1001).key,'unknownQuality')
+  assert.equal(metricState({...value,quality:{stale:true}},100).key,'inputExpired')
+
+  const now=ref(999)
+  const localLoad=createMetricLoader({
+    'vue-i18n':{useI18n:()=>({t:key=>metricMessages.zh[key],locale:{value:'zh'}})},
+    './useMetricClock':{useMetricClock:()=>now},
+  })
+  const view=localLoad('components/Metric/MetricValue.vue').default
+  const currentSource={context:{ownerType:'device',ownerId:'a'},configuration:{id:'config'}}
+  const primary=mount(view,{value,currentSource,compact:true,summary:true,hideQuality:true})
+  const secondary=mount(view,{value,currentSource,inline:true,hideQuality:true})
+  const history=mount(view,{value,inline:true,hideQuality:true})
+  try {
+    const labels=()=>[primary,secondary,history].map(v=>textContent(v.root).includes(metricMessages.zh.lastKnownResult))
+    await flush();assert.deepEqual(labels(),[false,false,false])
+    now.value=1001;await flush()
+    assert.deepEqual(labels(),[true,true,false])
+    assert.equal(value.quality.stale,undefined)
+  } finally { primary.close(); secondary.close(); history.close() }
 })

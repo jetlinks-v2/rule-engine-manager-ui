@@ -52,6 +52,7 @@ import { computed, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useValueUnit } from '@jetlinks-web-core/hooks/useValueUnit'
 import { metricInputDisplayUnit, metricStatisticUnit, metricStatisticSigned, statisticMessages } from './statisticPresentation'
+import { useMetricClock } from './useMetricClock'
 import { useMetricSourceTemplate } from './useMetricSourceTemplate'
 import { metricDurationText, metricState, resultTime } from './presentation'
 import { formatMetricValue } from './extensions/presentationSettings'
@@ -66,7 +67,10 @@ import { canColorMetricState, stateAppearance, stateLabel } from './stateInterva
 import { canShowEstimatedCardReading, metricResultSummary } from './resultSummary'
 const props = defineProps<{ value?: MetricValue; cardDetail?: string; cardDetailColor?: string; cardDetailHint?: string; cardPrimaryState?: { text:string; color?:string; showValue:boolean }; cardObservation?: { label:string; value:number; unit?:string }; resultFacts?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; currentSource?: { context:MetricContext; configuration:MetricConfig }; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; overview?: boolean; wrapReading?: boolean; hideQuality?: boolean; hideFeedback?:boolean; explainErrors?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
-const state = computed(() => props.disabled ? { key: 'disabled', tone: 'default' } : metricState(props.value))
+const clock = useMetricClock()
+// 历史样本和试算按原截点展示，不随当前时间过期。
+const state = computed(() => props.disabled ? { key: 'disabled', tone: 'default' }
+  : metricState(props.value, props.currentSource && props.value?.quality?.attributes?.validUntil != null ? clock.value : undefined))
 const issueCaption = computed(()=>metricIssueCaption(props.value,props.template,t))
 const iconFeedback = computed(() => !props.disabled && !(props.explainErrors && state.value.tone==='error') && (props.inline
   ? !['valid', 'unknownQuality', 'waiting', 'noValue'].includes(state.value.key)

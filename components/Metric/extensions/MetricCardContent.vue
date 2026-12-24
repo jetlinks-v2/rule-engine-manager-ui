@@ -49,7 +49,7 @@
 </template>
 <script setup lang="ts">
 import { computed, inject, ref, toRef, watch } from 'vue'
-import { useIntervalFn } from '@vueuse/core'
+import { useMetricClock } from '../useMetricClock'
 import { useI18n } from 'vue-i18n'
 import MetricValueView from '../MetricValue.vue'
 import MetricOutputLabel from '../MetricOutputLabel.vue'
@@ -102,12 +102,9 @@ const inputHistory = useCardInputHistory(computed(() => showInputTrend.value ? p
   toRef(props, 'configuration'), computed(() => inputTrend.value?.metricId), inputTarget, computed(() => history.value?.bounds),
   computed(() => !!shared?.customRange?.value || !!props.history))
 const countdownEnabled = computed(() => !!(props.output.options?.cardReading as { countdown?: unknown } | undefined)?.countdown)
-const clockTime = ref(Date.now())
-const clock = useIntervalFn(() => { clockTime.value = Date.now() }, 1000, { immediate: false })
-watch([() => props.value?.evaluationTime, () => props.resultFacts, () => props.relatedResults], () => { clockTime.value = Date.now() })
+const clockTime = useMetricClock()
 const countdown = computed(() => countdownEnabled.value && props.configuration.state !== 'disabled'
   ? metricCardCountdown(props.output, props.value, props.relatedResults, props.configuration.parameters, clockTime.value, String(locale.value), t, props.resultFacts) : undefined)
-watch(() => !props.overview && !props.trendOnly && !!countdown.value, active => { if (active) clock.resume(); else clock.pause() }, { immediate: true })
 // 区间输出有明确的状态语义时，以状态为主读数、时长为补充；旧声明也可从规则的枚举识别。
 const stateFirst = computed(() => intervals.value && isStateOutput(props.output, labels.value))
 const readingName = computed(() => metricOutputName(props.output, props.template) || t('unnamedOutput'))

@@ -8,6 +8,9 @@ import { tracksStateIntervals } from './stateIntervals'
 import { historyIntervals } from './history/projection'
 import type { MetricReadApi, MetricConfig, MetricHistoryRequest, MetricReference, MetricResultFrame, MetricValue, MetricContext, MetricTemplate } from './types'
 
+// 只恢复单项已建立的实时流。平台连接断线由 WebSocket 客户端自行重放。
+const recoveryDelays = [1000, 2000, 4000, 8000, 16000, 30000]
+
 export interface MetricTrendTarget { id: string; configId?: string; key: string; outputs: string[]; recordingOutputs?:string[]; intervalOutputs?: string[]; targetType?: string; targetId?: string }
 export function metricTrendTarget(config: MetricConfig, template: MetricTemplate, context: MetricContext): MetricTrendTarget {
   const outputs = template.outputs.map(output => output.metricId)
@@ -54,7 +57,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   const elements = new Map<string, Element>()
   const owners = new WeakMap<Element, string>()
   const intersections = new Set<Element>()
-  const queued = new Map<string, { target: MetricTrendTarget; state: MetricHistoryState }>()
+  const queued = new Map<string, { target: MetricTrendTarget; state: MetricHistoryState; recovery?: number }>()
   const keys = new Map<string, string>()
   const streams = new Map<string, { stop: () => void; release: () => void }>()
   let active = true
@@ -96,7 +99,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       const output = selected.value?.configId === id ? selected.value.outputId : undefined
       const target = output ? { ...job.target, outputs: [output], intervalOutputs: job.target.intervalOutputs?.filter(id => id === output) } : job.target
       running++
-      if (api.watchResults) { readStream(target, job.state); continue }
+      if (api.watchResults) { readStream(target, job.state, job.recovery); continue }
       void readHistory(target, job.state)
         .then(values => update(id, job.state, { values, loading: false }))
         .catch(cause => update(id, job.state, { error: errorText(cause), values: [], loading: false }))
@@ -104,7 +107,8 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     }
   }
   function stopStream(id: string) { const current = streams.get(id); streams.delete(id); current?.stop(); current?.release() }
-  function readStream(target: MetricTrendTarget, initial: MetricHistoryState) {
+  function readStream(target: MetricTrendTarget, initial: MetricHistoryState, recovery?: number) {
+    let pending: ReturnType<typeof setTimeout> | undefined
     const id = target.id
     const capacity = initial.paging === false ? Infinity : 400
     let released = false
@@ -130,7 +134,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
           // Repeated range or frequency changes can restart again before latest arrives.
           patch({ values: [], loading: true, latestLoading: !initialReset, error: '' })
         }
-        else if (frame.kind === 'inaccessible') { patch({ values: [], loading: false, latestLoading: false }); job.release() }
+        else if (frame.kind === 'inaccessible') { recovery = undefined; patch({ values: [], loading: false, latestLoading: false }); job.release() }
         else if (frame.kind === 'history' && frame.value) {
           if (!historyStarted) state.values = []
           state.values.push(frame.value)
@@ -139,6 +143,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
         }
         else if (frame.kind === 'ready') { patch({ loading: false, ...(!historyStarted ? { values: [] } : {}) }); job.release() }
         else if (frame.kind === 'latest' && frame.latest) {
+          recovery = initial.paging !== false && !frame.latest.inaccessible ? 0 : undefined
           const end = customRange.value ? state.bounds[1] : Date.now()
           const nextBounds: [number, number] = customRange.value ? state.bounds : [end - range.value, end]
           const retained = (historyStarted ? state.values : []).filter(value => {
@@ -174,9 +179,13 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       if (streams.get(id) !== job) return
       if (pendingReset) stream?.onFrame(id, { kind:'reset' })
       entries.value = { ...entries.value, [id]: { ...entries.value[id], error: errorText(cause), loading: false, latestLoading: false } }
-      stopStream(id)
+      const attempt = recovery
+      if (attempt === undefined || attempt >= recoveryDelays.length) { stopStream(id); return }
+      // 等待不占历史查询额度。沿用原刷新队列、可见性和对象切换时的取消逻辑。
+      job.release()
+      pending = setTimeout(() => refresh(id, false, true, attempt + 1), recoveryDelays[attempt])
     } })
-    if (streams.get(id) === job) job.stop = () => subscription.unsubscribe()
+    if (streams.get(id) === job) job.stop = () => { clearTimeout(pending); subscription.unsubscribe() }
     else subscription.unsubscribe()
   }
   async function readHistory(target: MetricTrendTarget, state: MetricHistoryState) {
@@ -209,7 +218,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     }
     drain()
   }
-  function refresh(id?: string, restart = false, retrying = false) {
+  function refresh(id?: string, restart = false, retrying = false, recovery?: number) {
     const end = Date.now()
     bounds = customRange.value || [end - range.value, end]
     const next = { ...entries.value }
@@ -220,7 +229,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
         stopStream(key)
         const state = { ...previous, bounds: [...bounds] as [number, number], loading: true, retrying, error: '', paging:historyPaging(key) }
         next[key] = state
-        queued.set(key, { target, state })
+        queued.set(key, { target, state, recovery })
       }
     }
     entries.value = next
