@@ -115,7 +115,7 @@ export async function runCases({ page, host, check }) {
     await page.getByText('快速配置', { exact: true }).click()
     await dialog().locator('.ant-btn-primary').click()
     await page.locator('.scene-editor').waitFor()
-    assert.equal(await page.locator('.scene-editor__name').inputValue(), '前端集成-修改名称')
+    assert.equal(await page.locator('.scene-editor__name .input-editable__text').innerText(), '前端集成-修改名称')
     assert.equal(await page.locator('.scene-node-card--action').count(), 0)
   })
   await page.goto(host.url + '/#/editor')

@@ -12,7 +12,8 @@
 
     <div ref="body" :class="['scene-workspace__body', { 'has-preview': $slots.preview && railVisible, 'is-wide': $slots.preview && wide, 'is-inline': !$slots.preview }]">
       <div class="scene-workspace__editor">
-        <div class="scene-workspace__metadata">
+        <slot v-if="$slots.heading" name="heading" />
+        <div v-else class="scene-workspace__metadata">
           <div class="scene-workspace__name"><slot name="name" /></div>
           <div class="scene-workspace__description">
             <label :for="`${mode}-scene-description`">{{ $t('IotSceneLinkage.form.description') }}</label>

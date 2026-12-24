@@ -6,12 +6,13 @@ import { useEditorDismiss } from '@jetlinks-web-core/components/InlineEditSurfac
 import { comparisonOperators, scalar, type TriggerObject, type Reading } from '@jetlinks-web-core/components/ProcessEditor/model'
 import { sceneUnitLabel } from '../thingModel'
 import ConditionOperand from './ConditionOperand.vue'
-import { comparable, comparisonValue, matchesTrigger, operandText, triggerField, type Comparison, type Operand } from './conditions'
+import { comparable, comparisonValue, matchesTrigger, operandSource, operandText, triggerField, type Comparison, type Operand } from './conditions'
 
 const props = defineProps<{ initial?: Comparison; subject?: TriggerObject; reading?: Reading; disabled?: boolean; editing: boolean }>()
 const emit = defineEmits<{ edit: []; cancel: []; remove: []; apply: [row: Comparison] }>()
 const { t } = useI18n()
 const panel = ref<HTMLElement>()
+const choosingTarget = ref(false)
 const active = ref<'left' | 'operator' | 'value' | 'reference'>()
 const draft = shallowRef<Partial<Comparison>>({})
 const row = computed(() => props.editing ? draft.value : props.initial || {})
@@ -46,7 +47,8 @@ function finish() {
   emit('apply', { left: left.value, operator: operator.value, right: right.value })
   return true
 }
-function open(word: NonNullable<typeof active.value>) {
+function open(word: NonNullable<typeof active.value>, target = false) {
+  choosingTarget.value = target
   if (!props.editing) {
     draft.value = { ...props.initial }
     emit('edit')
@@ -103,25 +105,35 @@ defineExpose({ finish })
       <strong>{{ t('IotSceneLinkage.rule.and') }}</strong>
       <a-popover placement="bottomLeft" trigger="click" :open="active === 'left'">
         <template #content>
-          <ConditionOperand v-if="active === 'left'" :initial="left" :reading="reading" :subject="subject"
+          <ConditionOperand v-if="active === 'left'" :key="String(choosingTarget)" :selecting="choosingTarget" :initial="left" :reading="reading" :subject="subject"
             :operator="operator" @select="chooseLeft" @keydown.esc="cancel" />
         </template>
-        <ProcessPhrase :text="left ? operandText(left, t) : t('IotSceneLinkage.compare.choose')" :disabled="disabled"
+        <span v-if="left?.object">
+          <ProcessPhrase :text="operandSource(left, t)" :disabled="disabled" @edit="open('left', true)" />
+          {{ t('IotSceneLinkage.summary.deviceThingModelConnector') }}
+          <ProcessPhrase :text="left.label" :disabled="disabled" @edit="open('left')" />
+        </span>
+        <ProcessPhrase v-else :text="left ? operandText(left, t) : t('IotSceneLinkage.compare.choose')" :disabled="disabled"
           :expanded="active === 'left'" @edit="open('left')" />
       </a-popover>
       <ProcessComparison v-if="left" :operator="operator" :choices="choices" :active="active"
         :field="active === 'value' ? field : undefined" :value="literal" :numeric="typeof literal === 'number' && field?.valueType.type !== 'enum'"
         :unit="left.unit && sceneUnitLabel(left.unit)" :text="text" :incomplete="incomplete" :disabled="disabled || sourceChanged"
         @edit="open" @dismiss="cancel" @select="select" @change="change" @enter="finish">
+        <template v-if="current?.object" #value>
+          <ProcessPhrase :text="operandSource(current, t)" :disabled="disabled || sourceChanged" @edit="open('reference', true)" />
+          {{ t('IotSceneLinkage.summary.deviceThingModelConnector') }}
+          <ProcessPhrase :text="current.label" :disabled="disabled || sourceChanged" @edit="open('reference')" />
+        </template>
         <template v-if="!['like', 'nlike'].includes(operator)" #valueMenu>
           <div @keydown.esc.prevent.stop="cancel">
-            <template v-if="active === 'reference'">
-              <ConditionOperand :initial="current" :left="left" :operator="operator" :subject="subject" @select="reference" />
+            <ConditionOperand v-if="active === 'reference'" :key="String(choosingTarget)" :initial="current"
+              :left="left" :operator="operator" :subject="subject" :selecting="choosingTarget" @select="reference">
               <a-button type="link" size="small" @click="change(undefined); active = 'value'">
                 {{ t('IotSceneLinkage.compare.enter') }}
               </a-button>
-            </template>
-            <a-button v-else type="link" size="small" @click="active = 'reference'">
+            </ConditionOperand>
+            <a-button v-else type="link" size="small" @click="open('reference')">
               <AIcon type="SwapOutlined" />{{ t('IotSceneLinkage.compare.other') }}
             </a-button>
           </div>

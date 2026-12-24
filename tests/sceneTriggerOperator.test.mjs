@@ -28,7 +28,12 @@ function loadSwitch(file, binding, state) {
   const handler = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'changeDeviceTriggerKind')
   assert.ok(handler)
   const code = ts.transpileModule(handler.getText(source), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText
-  return new Function(binding, 'deviceTriggerChosen', `${code}; return changeDeviceTriggerKind`)(state, ref(false))
+  const helpers = ts.transpileModule(readFileSync(new URL('deviceTrigger.ts', editor), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+  const exports = {}
+  new Function('exports', helpers)(exports)
+  return new Function(binding, 'deviceTriggerChosen', 'resetDeviceFields', 'isDeviceKind', `${code}; return changeDeviceTriggerKind`)(state, ref(false), exports.resetDeviceFields, exports.isDeviceKind)
 }
 
 for (const [name, file, binding] of [['single', 'index.vue', 'form'], ['combined', 'components/MultiTriggerCard.vue', 'trigger']]) {

@@ -55,6 +55,7 @@
 </template>
 
 <script setup lang="ts">
+import { deviceKinds, resetDeviceFields, isDeviceKind } from '../deviceTrigger'
 import SceneConfigPreview from './SceneConfigPreview.vue'
 import { quickTimerValidation } from '../quickTimerValidation'
 import SceneTriggerSummary from './SceneTriggerSummary.vue'
@@ -86,7 +87,8 @@ const deviceTriggerChosen = ref(true)
 const selectedDeviceTriggerKind = computed(() => !metadataLoading.value && !metadataFailed.value && deviceTriggerChosen.value && deviceTriggerKinds.value.some(item => item.value === trigger.value.triggerKind) ? trigger.value.triggerKind : undefined)
 const isDevice = computed(() => ['property', 'event', 'online', 'offline', 'state'].includes(trigger.value.triggerKind))
 const isTimer = computed(() => ['repeat', 'interval', 'date'].includes(trigger.value.triggerKind))
-const deviceTriggerKinds = computed(() => [['property', 'RiseOutlined'], ['event', 'NotificationOutlined'], ['online', 'LoginOutlined'], ['offline', 'LogoutOutlined'], ['state', 'SyncOutlined']].filter(([value]) => value === 'property' ? propertyOptions.value.length : value === 'event' ? eventOptions.value.length : true).map(([value, icon]) => ({ value, icon, label: t(`IotSceneLinkage.trigger.${value}`), description: t(`IotSceneLinkage.triggerDesc.${value}`) })))
+const deviceTriggerKinds = computed(() => deviceKinds(propertyOptions.value.length, eventOptions.value.length)
+  .map(({ value, icon }) => ({ value, icon, label: t(`IotSceneLinkage.trigger.${value}`), description: t(`IotSceneLinkage.triggerDesc.${value}`) })))
 const triggerIcons: Partial<Record<SceneMultiTriggerForm['triggerKind'], string>> = {
   metric: 'LineChartOutlined', manual: 'ThunderboltOutlined', repeat: 'ClockCircleOutlined', date: 'CalendarOutlined', interval: 'SyncOutlined', property: 'RiseOutlined', event: 'NotificationOutlined', online: 'LoginOutlined', offline: 'LogoutOutlined', state: 'SyncOutlined', alarm: 'AlertOutlined', 'ai-event': 'RadarChartOutlined',
 }
@@ -115,7 +117,11 @@ function changeProduct(product: Record<string, any>) { if (!product?.id) return;
 function openDeviceScope() { if (!trigger.value.productId) { onlyMessage(t('IotSceneLinkage.message.selectProductFirst'), 'warning'); return } productSelectorVisible.value = false; deviceEditorVisible.value = true }
 function changeProductStep() { deviceEditorVisible.value = false; productSelectorVisible.value = true }
 /** 与单触发器一致，切换类型时清空物模型字段并恢复有效的默认运算符。 */
-function changeDeviceTriggerKind(value: unknown) { if (!['property', 'event', 'online', 'offline', 'state'].includes(String(value))) return; deviceTriggerChosen.value = true; if (trigger.value.triggerKind === value) return; Object.assign(trigger.value, { triggerReading: undefined, triggerKind: value as SceneMultiTriggerForm['triggerKind'], propertyId: undefined, propertyName: undefined, termType: 'eq', termValue: undefined, eventId: undefined, eventName: undefined, eventOutputId: undefined, eventOutputName: undefined, eventTermType: 'eq', eventTermValue: undefined }) }
+function changeDeviceTriggerKind(value: unknown) {
+  if (!isDeviceKind(value)) return
+  deviceTriggerChosen.value = true
+  if (trigger.value.triggerKind !== value) Object.assign(trigger.value, resetDeviceFields(value))
+}
 function optionValue(option: any) { return option?.data?.value ? option.data : option }
 function changeTimerTriggerKind(event: { target?: { value?: unknown } }) { const value = event.target?.value; if (value === 'repeat' || value === 'interval' || value === 'date') trigger.value.triggerKind = value }
 function validateDeviceTrigger() {

@@ -137,10 +137,14 @@ export function decodeBranch(branch: Record<string, any>) {
 type Translate = (key: string, params?: Record<string, unknown>) => string
 export function operandText(field: Operand, t: Translate) {
   if (!field.object) return t('components.ProcessEditor.current', { name: field.label })
+  return operandSource(field, t) + t('IotSceneLinkage.summary.deviceThingModelConnector') + field.label
+}
+
+export function operandSource(field: Operand, t: Translate) {
+  if (!field.object) return ''
   const { objectType, objectId, related } = field.object
-  const root = targetText({ type: objectType, id: objectId || '', name: field.rootName,
+  return targetText({ type: objectType, id: objectId || '', name: field.rootName,
     related, relationNames: field.relationNames }, t)
-  return root + t('IotSceneLinkage.summary.deviceThingModelConnector') + field.label
 }
 
 export function comparisonValue(left: Operand, right: Comparison['right'], t: Translate) {

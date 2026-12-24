@@ -81,7 +81,7 @@ const t = key => key
 for (const file of ['index.vue', 'components/MultiTriggerCard.vue']) {
   test(file + ': no-model triggers hide property and event, keeping state triggers available', () => {
     const propertyOptions=ref([]), eventOptions=ref([])
-    const kinds=expression(file,'deviceTriggerKinds',{computed,t,propertyOptions,eventOptions})
+    const kinds=expression(file,'deviceTriggerKinds',{computed,t,propertyOptions,eventOptions,deviceKinds:load('deviceTrigger.ts').deviceKinds})
     assert.deepEqual(kinds.value.map(item=>item.value), ['online','offline','state'])
     propertyOptions.value=[{value:'temp'}]
     assert.deepEqual(kinds.value.map(item=>item.value), ['property','online','offline','state'])
@@ -109,4 +109,20 @@ test('device action starts unselected and never exposes an unsupported internal 
   metadataLoading.value=false; config.value.message.messageType=''; assert.equal(selected.value,undefined)
   readableProperties.value=[{value:'temperature'}]; writableProperties.value=[{value:'target'}]
   assert.deepEqual(options.value.map(item=>item.value),['READ_PROPERTY','WRITE_PROPERTY','INVOKE_FUNCTION'])
+})
+
+test('changing a device trigger clears only the previous source and preserves the scope and state settings', () => {
+  const { isDeviceKind, deviceKinds, resetDeviceFields } = load('deviceTrigger.ts')
+  assert.equal(isDeviceKind('constructor'), false)
+  assert.equal(isDeviceKind('alarm'), false)
+  assert.deepEqual(deviceKinds(0, 1).map(row => row.value), ['event', 'online', 'offline', 'state'])
+  const original = { triggerKind: 'event', deviceIds: ['d'], eventId: 'power', eventOutputId: 'v',
+    triggerReading: { id: 'v' }, eventTermValue: 12, propertyId: 'old', termValue: 4, deviceStateSustainedTime: 40 }
+  const draft = { ...original, ...resetDeviceFields('property') }
+  assert.equal(original.triggerReading.id, 'v')
+  assert.equal(draft.triggerKind, 'property')
+  assert.equal(draft.deviceStateSustainedTime, 40)
+  assert.deepEqual(draft.deviceIds, ['d'])
+  for (const key of ['eventId','eventOutputId','triggerReading','eventTermValue','propertyId','termValue'])
+    assert.equal(draft[key], undefined)
 })
