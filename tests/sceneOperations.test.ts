@@ -19,7 +19,7 @@ import { parseProductMetadata, useProductMetadata } from '../views/SceneLinkage/
 import coreMessages from '../../../jetlinks-web-core/src/locales/lang/zh.json'
 import sceneMessages from '../locales/lang/zh.json'
 import { comparable, comparisonText, encodeConditions, decodeConditions, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
-import { withTriggerFields, checkConditions, checkSceneOperations, triggerObject } from '../views/SceneLinkage/editor/operations/service'
+import { usesTriggerReading, withTriggerFields, checkConditions, checkSceneOperations, triggerObject } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
 
@@ -1069,4 +1069,19 @@ test('multi trigger leaves use independent segmented paths and keep the outer ga
   assert.equal(opened.comparisons[0].left.property, 'p')
   assert.deepEqual(JSON.parse(JSON.stringify(buildRequest(opened))).trigger.multi.triggers.map((item: any) => item.condition),
     leaves.map((item: any) => item.condition))
+})
+
+test('a new trigger needs its declared field before any metadata arrives, even with a constant action', () => {
+  const form = toForm(request())
+  Object.assign(form, { triggerKind: 'property', propertyId: 'zone.temp', termType: 'notnull',
+    legacyActions: false, triggerReading: undefined, comparisons: [], multiTriggers: undefined })
+  assert.equal(usesTriggerReading(form, []), true)
+  assert.equal(triggerReading(readingSource(form), []), undefined)
+  const path = ['properties', 'zone.temp']
+  const reading = triggerReading(readingSource(form), [{ id: 'zone.temp', path, valueType: { type: 'double' } }])!
+  const scene = buildRequest(form, {}, reading)
+  assert.deepEqual(scene.branches[0].when, [])
+  assert.ok(Object.values(scene.branches[0].condition.inputs).some((input: any) => input.path?.[1] === 'zone.temp'))
+  form.legacyActions = true
+  assert.equal(usesTriggerReading(form, []), false)
 })

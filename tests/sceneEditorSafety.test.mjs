@@ -434,3 +434,28 @@ test('cancelling a newly selected detailed trigger restores the exact draft and 
   assert.equal(changes.dirty.value, false)
   assert.equal(triggerPending.value, false)
 })
+
+test('concurrent saves share the guard from the first await and release it on validation failure', async () => {
+  const saving = vue.ref(false)
+  let finish, attempts = 0
+  const { save } = sfcBindings('index.vue', ['save'], {
+    saving,
+    commitHeading: () => { attempts++; return new Promise(resolve => { finish = resolve }) },
+  })
+  const first = save()
+  const second = save()
+  assert.equal(attempts, 1)
+  finish(false)
+  await Promise.all([first, second])
+  assert.equal(saving.value, false)
+})
+
+test('execution permissions belong to the scene menu and keep recovery separate from query', () => {
+  const menus = JSON.parse(readFileSync(new URL('../baseMenu.json', import.meta.url), 'utf8'))
+  const tree = nodes => nodes.flatMap(node => [node, ...tree(node.children || [])])
+  const owners = tree(menus).filter(node => node.buttons?.some(button => button.id === 'executionView'))
+  assert.deepEqual(owners.map(node => node.code), ['rule-engine/Scene'])
+  const actions = id => owners[0].buttons.find(button => button.id === id).permissions
+  assert.deepEqual(actions('executionView'), [{ permission: 'process-execution', actions: ['query'] }])
+  assert.deepEqual(actions('executionRecover'), [{ permission: 'process-execution', actions: ['query', 'recover'] }])
+})

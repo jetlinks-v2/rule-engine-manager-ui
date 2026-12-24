@@ -2,7 +2,7 @@ import { ref } from 'vue'
 import { parseJsonWithPrecision } from '@jetlinks-web-core/utils/json'
 import { getDeviceDetail, getProduct } from '../../../api/scene-linkage'
 
-type ProductMetadata = { properties: any[]; functions: any[]; events: any[] }
+export type ProductMetadata = { properties: any[]; functions: any[]; events: any[] }
 export function parseProductMetadata(raw?: unknown): ProductMetadata {
   const value = (typeof raw === 'string' ? parseJsonWithPrecision(raw || '{}') : raw) as Partial<ProductMetadata> | undefined
   return {
@@ -41,5 +41,12 @@ export function useProductMetadata(productId: () => string | undefined, fetchPro
       if (current === request) loading.value = false
     }
   }
-  return { product, metadata, loading, failed, load }
+  function useInstance(value: ProductMetadata) {
+    // 句内选择已取得该实例的物模型，取消旧产品或实例的在途回填。
+    request++
+    product.value = undefined
+    metadata.value = value
+    loading.value = failed.value = false
+  }
+  return { product, metadata, loading, failed, load, useInstance }
 }

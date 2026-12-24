@@ -389,8 +389,7 @@ import SceneConfigPreview from './components/SceneConfigPreview.vue'
 import SceneEditorFooter from './components/SceneEditorFooter.vue'
 import DelayDurationField from './components/DelayDurationField.vue'
 import SceneTriggerSummary from './components/SceneTriggerSummary.vue'
-import { sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
-import { parseProductMetadata, useProductMetadata } from './useProductMetadata'
+import { parseProductMetadata, useProductMetadata, type ProductMetadata } from './useProductMetadata'
 import { quickTimerValidation } from './quickTimerValidation'
 import { useSceneDraftChanges, useSceneLeaveGuard } from './useSceneLeaveGuard'
 import SceneActionSummary from './components/SceneActionSummary.vue'
@@ -456,7 +455,7 @@ const notifyUsersTotal = ref(0)
 const sceneRoutePermissionKey = computed(() => String(route.name || permissionKey).replace(/\/Editor$/, ''))
 const savePermission = computed(() => `${sceneRoutePermissionKey.value}:${route.params.id ? 'update' : 'add'}`)
 // 新编辑路由按当前菜单分别使用 SaaS 的 add/update 与私有化菜单的 add/update 动作权限。
-const route = useRoute(); const { t } = useI18n(); const permissionKey = useScenePermission(); const menuStore = useMenuStore(); const sceneRouteKey = computed(() => String(route.name || permissionKey).replace(/\/Editor$/, '')); const form = reactive<SceneLinkageForm>(defaultForm()); const { metadata: productMetadata, loading: metadataLoading, failed: metadataFailed, load: reloadMetadata } = useProductMetadata(() => form.productId, getProduct, () => fixedTriggerDevice(form)); const properties = computed(() => productMetadata.value.properties); const events = computed(() => productMetadata.value.events); const saving = ref(false); const triggerPickerVisible = ref(false); const actionPickerVisible = ref(false); const scopeVisible = ref(false); const conditionVisible = ref(false); const delayEditorVisible = ref(false); const delayEditingIndex = ref<number>(); const delayCreating = ref(false); const delayDraft = reactive<{ time: number | null; unit: 'seconds' | 'minutes' | 'hours' }>({ time: 1, unit: 'seconds' }); const autoOpenActionIndex = ref<number>(); const autoOpenConditionIndex = ref<number>(); const notifyMethods = ref<SceneNotifyMethod[]>([]); const notifyUsers = ref<SceneNotifyUser[]>([]); const notifyMethodsLoading = ref(false); const notifyUsersLoading = ref(false);
+const route = useRoute(); const { t } = useI18n(); const permissionKey = useScenePermission(); const menuStore = useMenuStore(); const sceneRouteKey = computed(() => String(route.name || permissionKey).replace(/\/Editor$/, '')); const form = reactive<SceneLinkageForm>(defaultForm()); const { metadata: productMetadata, loading: metadataLoading, failed: metadataFailed, load: reloadMetadata, useInstance } = useProductMetadata(() => form.productId, getProduct, () => fixedTriggerDevice(form)); const properties = computed(() => productMetadata.value.properties); const events = computed(() => productMetadata.value.events); const saving = ref(false); const triggerPickerVisible = ref(false); const actionPickerVisible = ref(false); const scopeVisible = ref(false); const conditionVisible = ref(false); const delayEditorVisible = ref(false); const delayEditingIndex = ref<number>(); const delayCreating = ref(false); const delayDraft = reactive<{ time: number | null; unit: 'seconds' | 'minutes' | 'hours' }>({ time: 1, unit: 'seconds' }); const autoOpenActionIndex = ref<number>(); const autoOpenConditionIndex = ref<number>(); const notifyMethods = ref<SceneNotifyMethod[]>([]); const notifyUsers = ref<SceneNotifyUser[]>([]); const notifyMethodsLoading = ref(false); const notifyUsersLoading = ref(false);
 const triggerProviders = ref<SceneProviderInfo[]>([])
 const actionProviders = ref<SceneProviderInfo[]>([])
 const supportedTriggers = computed(() => triggerProviders.value.map(item => item.provider))
@@ -845,11 +844,10 @@ const simpleDeviceTrigger = computed(() => {
   return form.triggerKind !== 'event' || !hasTriggerTerm(form.eventTermType, form.eventTermValue)
 })
 
-function applyDeviceTrigger(change: Partial<SceneLinkageForm>) {
-  const previous = fixedTriggerDevice(form)
+function applyDeviceTrigger(change: Partial<SceneLinkageForm>, metadata: ProductMetadata) {
   Object.assign(form, change)
+  useInstance(metadata)
   validation.field = ''
-  if (fixedTriggerDevice(form) !== previous) void loadMetadata(true)
 }
 function clearTrigger() {
   Object.assign(form, resetDeviceFields(), {
@@ -1077,10 +1075,7 @@ async function validate() {
     if (!latest || form.metric !== selected || form.triggerKind !== 'metric') return invalid('trigger', 'IotSceneLinkage.metric.unavailable')
     form.metric = latest
   }
-  const threshold = form.triggerKind === 'property' ? selectedProperty.value : form.triggerKind === 'event'
-    && form.eventOutputId ? selectedEventOutput.value : undefined
-  if ((usesTriggerReading(form, operations.steps.value || []) || (!form.legacyActions && !form.multiTriggers?.length
-    && sourceScalarType(threshold?.valueType))) && !await operations.refreshReading())
+  if (usesTriggerReading(form, operations.steps.value || []) && !await operations.refreshReading())
     return invalid('trigger', 'IotSceneLinkage.operations.check')
   const origin = operations.target.value
   const read = targetReader(origin)
@@ -1216,6 +1211,7 @@ async function persistCanonicalDraft(scene: SceneRuleRecord) {
 }
 
 async function saveDetailed(scene: SceneRuleRecord, navigate = true) {
+  if (saving.value) return false
   if (hasUnsupportedLegacyAction(scene)) {
     onlyMessage(t('IotSceneLinkage.message.legacyConfigurationUnsupported'), 'warning')
     return false
@@ -1239,17 +1235,18 @@ async function saveDetailed(scene: SceneRuleRecord, navigate = true) {
 }
 
 async function save(navigate: boolean | Event = true) {
-  if (!await commitHeading()) return
-  if (form.id && !quickResetFromDetailed.value && !await ensureSceneCompatible(form.id)) return
-  if (form.additionalConditions.some(condition => condition.type === 'alarmState' && !hasValidAlarmStateCondition(condition.alarm))) {
-    validation.field = 'condition'
-    validation.message = 'IotSceneLinkage.message.alarmTriggerRequired'
-    onlyMessage(t(validation.message), 'warning')
-    return
-  }
-  if (!await validate()) return
+  if (saving.value) return
   saving.value = true
   try {
+    if (!await commitHeading()) return
+    if (form.id && !quickResetFromDetailed.value && !await ensureSceneCompatible(form.id)) return
+    if (form.additionalConditions.some(condition => condition.type === 'alarmState' && !hasValidAlarmStateCondition(condition.alarm))) {
+      validation.field = 'condition'
+      validation.message = 'IotSceneLinkage.message.alarmTriggerRequired'
+      onlyMessage(t(validation.message), 'warning')
+      return
+    }
+    if (!await validate()) return
     const conditionColumns = await resolveSceneConditionColumns(form)
     const deviceConditionCount = form.additionalConditions.filter(condition => condition.type === 'deviceProperty').length
     const alarmStateConditionCount = form.additionalConditions.filter(condition => condition.type === 'alarmState').length

@@ -80,21 +80,27 @@ export async function currentMetric(selection: NonNullable<SceneLinkageForm['met
   if (config.id === selection.configId && output) return metricSelection(config, output)
 }
 
-export const usesTriggerReading = (form: SceneLinkageForm, steps: Step[]) =>
+function hasFieldCondition(form: SceneLinkageForm) {
+  if (form.triggerKind === 'property') return !!form.propertyId && hasTriggerTerm(form.termType, form.termValue)
+  return form.triggerKind === 'event' && !!form.eventOutputId && hasTriggerTerm(form.eventTermType, form.eventTermValue)
+}
+
+// 已保存的旧条件可能仍以列名表示，启用时只核对实际绑定的字段。
+const hasReadingBinding = (form: SceneLinkageForm, steps: Step[]) =>
   !!form.triggerReading || steps.some(step => !('kind' in step) && step.args.some(arg => arg.reading))
     || form.comparisons.some(row => row.left.path || ('path' in row.right && row.right.path))
+
+// 新写入的条件必须取得声明，不能依赖物模型预览是否及时返回。
+export const usesTriggerReading = (form: SceneLinkageForm, steps: Step[]) =>
+  hasReadingBinding(form, steps) || (!form.legacyActions && !form.multiTriggers?.length && hasFieldCondition(form))
 
 /** 各叶子独立声明读数。未配置阈值的事件、时间和历史动作保留原语义。 */
 export async function withTriggerFields(form: SceneLinkageForm) {
   if (!form.multiTriggers?.length || form.legacyActions) return form
   const multiTriggers = await Promise.all(form.multiTriggers.map(async item => {
     const leaf = { ...form, ...item, multiTriggers: undefined, additionalConditions: [] }
-    const source = readingSource(leaf)
-    const threshold = leaf.triggerKind === 'event'
-      ? hasTriggerTerm(leaf.eventTermType, leaf.eventTermValue)
-      : hasTriggerTerm(leaf.termType, leaf.termValue)
-    if (!source || !threshold) return { ...item, triggerReading: undefined }
-    const reading = await loadReading(source)
+    if (!hasFieldCondition(leaf)) return { ...item, triggerReading: undefined }
+    const reading = await loadReading(readingSource(leaf))
     if (!reading || !await checkConditions({ ...leaf, comparisons: [], triggerReading: item.triggerReading || reading }, reading))
       throw new Error('Invalid trigger field')
     return { ...item, triggerReading: reading }
@@ -124,7 +130,7 @@ export async function checkSceneOperations(scene: SavedRule) {
     const reliable = configuration?.reliable === true
     if (reliable && !provider.reliableExecution) return false
     let reading: Reading | undefined
-    if (usesTriggerReading(form, steps)) {
+    if (hasReadingBinding(form, steps)) {
       reading = await loadReading(readingSource(form))
       if (!reading) return false
     }

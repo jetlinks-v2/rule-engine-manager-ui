@@ -6,7 +6,7 @@ import { onClickOutside, useEventListener } from '@vueuse/core'
 import { getDeviceDetail } from '../../../../api/scene-linkage'
 import { fixedTriggerDevice, type SceneMultiTriggerForm } from '../../utils'
 import { deviceKinds, resetDeviceFields, type DeviceKind } from '../deviceTrigger'
-import { parseProductMetadata } from '../useProductMetadata'
+import { parseProductMetadata, type ProductMetadata } from '../useProductMetadata'
 import { toThingModelOptions, type ThingModelOption } from '../thingModel'
 import { eventOutputs } from '../operations/service'
 import DeviceStateTriggerRow from './DeviceStateTriggerRow.vue'
@@ -14,7 +14,7 @@ import DeviceStateTriggerRow from './DeviceStateTriggerRow.vue'
 type Trigger = Omit<SceneMultiTriggerForm, 'clientId'>
 type Part = 'device' | 'kind' | 'field' | 'output' | 'state'
 const props = defineProps<{ trigger: Trigger; disabled?: boolean }>()
-const emit = defineEmits<{ apply: [change: Partial<Trigger>]; cancel: [] }>()
+const emit = defineEmits<{ apply: [change: Partial<Trigger>, metadata: ProductMetadata]; cancel: [] }>()
 const { t } = useI18n()
 const label = (key: string) => t('IotSceneLinkage.source.' + key)
 const anchor = ref<HTMLElement>(), panel = ref<HTMLElement>()
@@ -56,7 +56,7 @@ function cancel() {
 function apply(change: Partial<Trigger> = {}) {
   const patch = { ...draft.value, ...change }
   close()
-  emit('apply', patch)
+  emit('apply', patch, meta.value)
 }
 function open(next: Part) {
   close()
