@@ -1,4 +1,5 @@
-import {computed,onScopeDispose,ref,shallowRef,watch,type Ref} from 'vue'
+import {isEqual} from 'lodash-es'
+import {computed,onActivated,onDeactivated,onScopeDispose,ref,shallowRef,watch,type Ref} from 'vue'
 import {useDiagnosticQuery} from '@jetlinks-web-core/hooks/useDiagnosticQuery'
 import { metricApi } from '../api'
 import { errorText } from '../service'
@@ -13,11 +14,13 @@ export function useMetricBindings(context:Ref<MetricContext>,picker:Ref<MetricSo
   let loadedPages=1,writeGeneration=0,readGeneration=0,timer:ReturnType<typeof setTimeout> | undefined,disposed=false
   const key=computed(()=>JSON.stringify([context.value.ownerType,context.value.ownerId]))
   const types=computed(()=>[...new Set(page.data.value?.items.flatMap(item=>item.reference ? [item.reference.targetType] : []) || [])])
-  async function refresh(cursor?:string) {
+  let active=true
+  const visible=()=>active && (typeof document==='undefined' || !document.hidden)
+  async function refresh(cursor?:string, recheck=false) {
     clearTimeout(timer)
     const token=++readGeneration
     const owner={...context.value},current=key.value,descendants=includeDescendants.value,previous=cursor ? page.data.value?.items || [] : []
-    const pages=cursor ? 1 : loadedPages
+    const pages=cursor ? 1 : loadedPages, shown=page.data.value
     await page.run(async()=>{
       let next=cursor,items=[...previous]
       for(let index=0;index<pages;index++){
@@ -25,16 +28,20 @@ export function useMetricBindings(context:Ref<MetricContext>,picker:Ref<MetricSo
         items.push(...value.items);next=value.nextCursor
         if(!next || key.value!==current || token!==readGeneration)break
       }
-      return {items,nextCursor:next}
+      // 原对象已重新授权。相同的可见项沿用原引用，不触发下游重读模板和重建结果流。
+      return {items:recheck && shown && isEqual(shown.items,items) ? shown.items : items,nextCursor:next}
     },!!owner.ownerId,{retainData:true,errorState:cause=>({status:'error',message:errorText(cause)})})
     if(current!==key.value || token!==readGeneration || disposed)return
     readError.value=page.state.value.status==='error' ? page.state.value.message || '' : ''
     if(page.state.value.status==='error')page.clear({...page.state.value})
     if(cursor && page.state.value.status==='ready')loadedPages++
-    // 与原结果面板同频重新授权；显式加载的页数有界保留，不因后台刷新丢掉后续页。
-    scheduleRefresh()
+    // 结果订阅负责读数授权，已有显式关联仍需发现其他会话的移除、换绑和撤权。
+    if(visible() && page.data.value?.items.length)timer=setTimeout(()=>void refresh(undefined,true),15000)
   }
-  function scheduleRefresh(){timer=setTimeout(()=>{if(typeof document==='undefined' || !document.hidden)void refresh();else scheduleRefresh()},15000)}
+  function visibility(){
+    clearTimeout(timer)
+    if(visible())void refresh(undefined,true)
+  }
   async function add(invalidMessage:string) {
     if (!picker.value || busy.value) return
     const current=key.value,owner={...context.value}
@@ -70,6 +77,12 @@ export function useMetricBindings(context:Ref<MetricContext>,picker:Ref<MetricSo
   }
   watch(key,()=>{picker.value?.cancel?.();page.clear();readError.value='';loadedPages=1;writeGeneration++;busy.value=false;cancelAdd();void refresh()},{immediate:true})
   watch(includeDescendants,()=>{loadedPages=1;page.clear();void refresh()})
-  onScopeDispose(()=>{disposed=true;clearTimeout(timer);picker.value?.cancel?.()})
+  if(typeof document!=='undefined')document.addEventListener('visibilitychange',visibility)
+  onDeactivated(()=>{active=false;clearTimeout(timer)})
+  onActivated(()=>{if(!active){active=true;visibility()}})
+  onScopeDispose(()=>{
+    disposed=true;clearTimeout(timer);picker.value?.cancel?.()
+    if(typeof document!=='undefined')document.removeEventListener('visibilitychange',visibility)
+  })
   return {page,busy,readError,mutationError,pendingAdd,retryAdd,cancelAdd,types,includeDescendants,refresh,add,remove}
 }

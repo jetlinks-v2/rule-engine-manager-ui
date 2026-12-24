@@ -1,3 +1,4 @@
+import {isEqual} from 'lodash-es'
 import {computed,watch,type Ref} from 'vue'
 import {useDiagnosticQuery} from '@jetlinks-web-core/hooks/useDiagnosticQuery'
 import { metricApi } from './api'
@@ -43,6 +44,7 @@ export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<
         const current=new Map(query.data.value?.map(card=>[card.key,card]))
         query.data.value=[...cards.values()].map(card=>{
           const before=current.get(card.key)
+          if(card===previous.get(card.key))return before || card
           return {...card,...(before?.value && card.config && metricValueMatches(card.config,card.links[0].reference,before.value)
             ? {value:card.value ? newerMetricValue(before.value,card.value) : before.value,runtime:before.runtime || card.runtime} : {}),
             ...(before?.resultFacts && card.config && metricValueMatches(card.config,card.links[0].reference,before.resultFacts)
@@ -52,9 +54,14 @@ export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<
       for(const link of snapshot){
         const key=metricCardKey(link),card=cards.get(key)
         if(card)card.links.push(link)
-        else cards.set(key,reuse && previous.has(key) ? {...previous.get(key)!,links:[link]} : {key,links:[link],title:link.configName || '',source:link.name,locations:{},unavailable:link.unavailable || !link.reference})
+        else cards.set(key,{key,links:[link],title:link.configName || '',source:link.name,locations:{},unavailable:link.unavailable || !link.reference})
         if(!link.reference || link.unavailable)continue
         const target=targetKey(link);targets.set(target,[...(targets.get(target)||[]),link])
+      }
+      // 只保留本次仍可见、来源和授权投影均未变的卡片。显式刷新、配置变化仍走正常重读。
+      if(reuse)for(const [key,card] of cards){
+        const old=previous.get(key)
+        if(old?.config && !old.failed && !old.unavailable && isEqual(old.links,card.links))cards.set(key,old)
       }
       publish()
       const jobs=[...targets.values()]
@@ -69,8 +76,9 @@ export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<
           }
           for(const id of ids){
             if(signal.aborted)return
-            const matching=[...cards.values()].filter(card=>card.links[0].reference?.configId===id && targetKey(card.links[0])===targetKey(group[0]))
-            if(reuse && matching.every(card=>previous.get(card.key)?.config && !card.failed && !card.unavailable))continue
+            const matching=[...cards.values()].filter(card=>card!==previous.get(card.key)
+              && card.links[0].reference?.configId===id && targetKey(card.links[0])===targetKey(group[0]))
+            if(!matching.length)continue
             const value=latest.get(id)
             if(readFailed || !api.watchResults && (!value || value.inaccessible)){for(const card of matching){card.failed=readFailed;card.unavailable=!readFailed};continue}
             try{
@@ -107,6 +115,7 @@ export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<
         }
       }
       for(const card of cards.values()){
+        if(card===previous.get(card.key))continue
         if(card.unavailable || card.failed){card.title='';card.source=undefined;continue}
         const source=card.links[0].reference!
         card.source=resolved.get(JSON.stringify([source.targetType,source.targetId])) || card.source
@@ -130,7 +139,10 @@ export function useMetricResultCards(links:Ref<MetricResultSource[]>,locale:Ref<
         resultFacts:facts && metricValueMatches(card.config,card.links[0].reference,facts) ? newerMetricValue(card.resultFacts,facts) : card.resultFacts,runtime:frame.latest.runtime || card.runtime}
     })
   }
-  watch([links,locale],([next,language],[before,previousLanguage])=>void refresh(language===previousLanguage && !!before?.length && next.length>before.length && before.every((source,index)=>source===next[index])),{immediate:true})
+  watch([links,locale],([next,language],[before,previousLanguage])=>{
+    const appended=before?.length && next.length>before.length && before.every((source,index)=>source===next[index])
+    void refresh(language===previousLanguage && !!before?.length && (!!appended || !!api.watchResults && !isEqual(next,before)))
+  },{immediate:true})
   const cards=computed(()=>query.data.value || [])
   return {query,cards,refresh:()=>refresh(),receiveResult}
 }

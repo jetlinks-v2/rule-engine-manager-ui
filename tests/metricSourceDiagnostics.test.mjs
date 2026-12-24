@@ -155,21 +155,20 @@ test('old failed history records disclose missing diagnostics without inventing 
 
 test('有效期只影响实时展示，沿用服务端截至时刻与原质量优先级', async () => {
   const value = {metricId:'volume', value:0, status:'success', quality:{valid:true,attributes:{validUntil:1000}}}
-  assert.equal(metricState(value,1000).key,'valid')
-  assert.equal(metricState(value,1001).key,'inputExpired')
   assert.equal(metricState(value).key,'valid')
-  assert.equal(metricState({...value,status:'invalid',reason:'inputInvalid'},1001).key,'inputInvalid')
-  assert.equal(metricState({...value,quality:{}},1001).key,'unknownQuality')
-  assert.equal(metricState({...value,quality:{stale:true}},100).key,'inputExpired')
+  assert.equal(metricState({...value,status:'invalid',reason:'inputInvalid'}).key,'inputInvalid')
+  assert.equal(metricState({...value,quality:{}}).key,'unknownQuality')
+  assert.equal(metricState({...value,quality:{stale:true}}).key,'inputExpired')
 
-  const now=ref(999)
+  const now=ref(1000)
   const localLoad=createMetricLoader({
     'vue-i18n':{useI18n:()=>({t:key=>metricMessages.zh[key],locale:{value:'zh'}})},
-    './useMetricClock':{useMetricClock:()=>now},
+    '@vueuse/core':{createSharedComposable:fn=>fn,useTimestamp:()=>now},
   })
   const view=localLoad('components/Metric/MetricValue.vue').default
   const currentSource={context:{ownerType:'device',ownerId:'a'},configuration:{id:'config'}}
-  const primary=mount(view,{value,currentSource,compact:true,summary:true,hideQuality:true})
+  let updates=0
+  const primary=mount({...view,updated:()=>updates++},{value,currentSource,compact:true,summary:true,hideQuality:true})
   const secondary=mount(view,{value,currentSource,inline:true,hideQuality:true})
   const history=mount(view,{value,inline:true,hideQuality:true})
   try {
@@ -177,6 +176,9 @@ test('有效期只影响实时展示，沿用服务端截至时刻与原质量�
     await flush();assert.deepEqual(labels(),[false,false,false])
     now.value=1001;await flush()
     assert.deepEqual(labels(),[true,true,false])
+    const atExpiry=updates
+    now.value=2000;await flush()
+    assert.equal(updates,atExpiry)
     assert.equal(value.quality.stale,undefined)
   } finally { primary.close(); secondary.close(); history.close() }
 })

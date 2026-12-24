@@ -109,6 +109,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   function stopStream(id: string) { const current = streams.get(id); streams.delete(id); current?.stop(); current?.release() }
   function readStream(target: MetricTrendTarget, initial: MetricHistoryState, recovery?: number) {
     let pending: ReturnType<typeof setTimeout> | undefined
+    let liveSince: number | undefined
     const id = target.id
     const capacity = initial.paging === false ? Infinity : 400
     let released = false
@@ -134,7 +135,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
           // Repeated range or frequency changes can restart again before latest arrives.
           patch({ values: [], loading: true, latestLoading: !initialReset, error: '' })
         }
-        else if (frame.kind === 'inaccessible') { recovery = undefined; patch({ values: [], loading: false, latestLoading: false }); job.release() }
+        else if (frame.kind === 'inaccessible') { recovery = undefined; liveSince = undefined; patch({ values: [], loading: false, latestLoading: false }); job.release() }
         else if (frame.kind === 'history' && frame.value) {
           if (!historyStarted) state.values = []
           state.values.push(frame.value)
@@ -143,7 +144,12 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
         }
         else if (frame.kind === 'ready') { patch({ loading: false, ...(!historyStarted ? { values: [] } : {}) }); job.release() }
         else if (frame.kind === 'latest' && frame.latest) {
-          recovery = initial.paging !== false && !frame.latest.inaccessible ? 0 : undefined
+          if (initial.paging !== false && !frame.latest.inaccessible) {
+            liveSince ??= Date.now()
+            recovery ??= 0
+          } else {
+            liveSince = recovery = undefined
+          }
           const end = customRange.value ? state.bounds[1] : Date.now()
           const nextBounds: [number, number] = customRange.value ? state.bounds : [end - range.value, end]
           const retained = (historyStarted ? state.values : []).filter(value => {
@@ -179,7 +185,8 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       if (streams.get(id) !== job) return
       if (pendingReset) stream?.onFrame(id, { kind:'reset' })
       entries.value = { ...entries.value, [id]: { ...entries.value[id], error: errorText(cause), loading: false, latestLoading: false } }
-      const attempt = recovery
+      // 反复收到首帧后立即断流仍是同一轮故障。以最长退避间隔作为稳定期，不单独启动定时器。
+      const attempt = liveSince !== undefined && Date.now() - liveSince >= recoveryDelays[recoveryDelays.length - 1] ? 0 : recovery
       if (attempt === undefined || attempt >= recoveryDelays.length) { stopStream(id); return }
       // 等待不占历史查询额度。沿用原刷新队列、可见性和对象切换时的取消逻辑。
       job.release()

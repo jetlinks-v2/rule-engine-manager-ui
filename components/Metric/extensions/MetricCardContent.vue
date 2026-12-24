@@ -14,9 +14,9 @@
   <MetricStateDuration v-else-if="intervals" :labels="labels" :value="value" :disabled="configuration.state === 'disabled'" :live="!overview && configuration.state === 'enabled'" :state-first="stateFirst" compact :overview="overview" :wrap-reading="wrapReading">
     <template #result-action><slot name="result-action" /></template>
   </MetricStateDuration>
-  <MetricValueView v-else-if="value || configuration.state === 'disabled' || runtime?.state === 'loaded'" compact summary hide-quality :hide-feedback="overview" :overview="overview" :wrap-reading="wrapReading" :value="value" :result-facts="resultFacts" :card-primary-state="provider?.card ? undefined : reading.primaryState" :card-observation="provider?.card ? undefined : reading.observation" :card-detail="countdownEnabled ? countdown : reading.detail" :card-detail-color="reading.detailColor" :card-detail-hint="reading.detailHint" :template="template" :output="output" :unit="output.unit" :current-source="{ context, configuration }" :disabled="configuration.state === 'disabled'" :settings="settings" :labels="labels">
+  <MetricValueView v-else-if="value || configuration.state === 'disabled' || runtime?.state === 'loaded'" compact summary hide-quality :hide-feedback="overview" :overview="overview" :wrap-reading="wrapReading" :value="current" :result-facts="resultFacts" :card-primary-state="provider?.card ? undefined : reading.primaryState" :card-observation="provider?.card ? undefined : reading.observation" :card-detail="countdownEnabled ? countdown : reading.detail" :card-detail-color="reading.detailColor" :card-detail-hint="reading.detailHint" :template="template" :output="output" :unit="output.unit" :current-source="{ context, configuration }" :disabled="configuration.state === 'disabled'" :settings="settings" :labels="labels">
     <template v-if="provider?.card" #default="{ text }">
-      <MetricExtension :content="provider.card" :content-props="{ context, configuration, template, output, value, settings }" @failed="failed = true">
+      <MetricExtension :content="provider.card" :content-props="{ context, configuration, template, output, value: current, settings }" @failed="failed = true">
         <template #fallback><strong :title="wrapReading ? undefined : text">{{ text }}</strong></template>
       </MetricExtension>
     </template>
@@ -49,7 +49,7 @@
 </template>
 <script setup lang="ts">
 import { computed, inject, ref, toRef, watch } from 'vue'
-import { useMetricClock } from '../useMetricClock'
+import { useCurrentMetricValue, useMetricClock } from '../useMetricClock'
 import { useI18n } from 'vue-i18n'
 import MetricValueView from '../MetricValue.vue'
 import MetricOutputLabel from '../MetricOutputLabel.vue'
@@ -92,7 +92,8 @@ const trendIntervals = computed(() => trendPresentation.value.history === 'inter
 const trendLabels = computed(() => metricRuleStateLabels(props.template, trendOutput.value.metricId))
 const trendValue = computed(() => trendOutput.value === props.output ? props.value : props.relatedResults?.[trendOutput.value.metricId])
 const historyValues = computed(() => history.value?.values.filter(value => value.metricId === trendOutput.value.metricId) || [])
-const reading = computed(() => metricCardReading(props.output, props.value, props.resultFacts, props.template, props.relatedResults, String(locale.value), t))
+const current = useCurrentMetricValue(() => props.value)
+const reading = computed(() => metricCardReading(props.output, current.value, props.resultFacts, props.template, props.relatedResults, String(locale.value), t))
 const inputTrend = computed(() => cardTrendInput(props.template, props.output))
 const inputTarget = computed(() => metricDataTarget(props.configuration, props.context))
 // An explicitly selected property trend should explain an empty window instead of disappearing.
@@ -104,7 +105,7 @@ const inputHistory = useCardInputHistory(computed(() => showInputTrend.value ? p
 const countdownEnabled = computed(() => !!(props.output.options?.cardReading as { countdown?: unknown } | undefined)?.countdown)
 const clockTime = useMetricClock()
 const countdown = computed(() => countdownEnabled.value && props.configuration.state !== 'disabled'
-  ? metricCardCountdown(props.output, props.value, props.relatedResults, props.configuration.parameters, clockTime.value, String(locale.value), t, props.resultFacts) : undefined)
+  ? metricCardCountdown(props.output, current.value, props.relatedResults, props.configuration.parameters, clockTime.value, String(locale.value), t, props.resultFacts) : undefined)
 // 区间输出有明确的状态语义时，以状态为主读数、时长为补充；旧声明也可从规则的枚举识别。
 const stateFirst = computed(() => intervals.value && isStateOutput(props.output, labels.value))
 const readingName = computed(() => metricOutputName(props.output, props.template) || t('unnamedOutput'))
@@ -125,7 +126,7 @@ const hasInputHistory = computed(() => hasHistoryReading(inputHistory.value.valu
 const showRecordedChart = computed(() => showTrend.value && (!props.hideEmptyTrend || history.value?.loading || history.value?.error
   || (trendIntervals.value ? stateIntervalHistory(historyValues.value, trendValue.value, history.value?.bounds).length > 0
     : hasHistoryReading(historyValues.value, trendPresentation.value.history === 'number'))))
-const state = computed(() => intervals.value && stateIntervalSummary(props.value).state === 'unknown' ? { key:'inputExpired', tone:'warning' } : metricState(props.value))
+const state = computed(() => intervals.value && stateIntervalSummary(props.value).state === 'unknown' ? { key:'inputExpired', tone:'warning' } : metricState(current.value))
 const evaluated = computed(() => props.value && resultTime(props.value))
 const observedTime = computed(() => props.value?.state?.readView?.time || evaluated.value || props.value?.eventTime)
 const fullTime = computed(() => observedTime.value ? new Date(observedTime.value).toLocaleString(String(locale.value)) : '')

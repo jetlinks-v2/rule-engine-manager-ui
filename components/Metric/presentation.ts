@@ -5,15 +5,13 @@ export function matchesMetricSearch(keyword:string|undefined,...names:Array<stri
   const query=keyword?.trim().toLocaleLowerCase()
   return !query || names.some(name=>name?.toLocaleLowerCase().includes(query))
 }
-export function metricState(value?: MetricValue, now?: number): { key: string; tone: MetricTone } {
+export function metricState(value?: MetricValue): { key: string; tone: MetricTone } {
   if (!value) return { key: 'waiting', tone: 'default' }
   if (value.reason === 'notApplicable') return { key: 'notApplicable', tone: 'default' }
   // noValue 表示本轮没有可用结果；invalid 还承担阻止空值参与后续计算的职责。
   if (value.reason === 'noValue') return { key: 'noValue', tone: 'default' }
   if (value.status === 'invalid' || value.quality?.valid === false) return { key: value.reason || 'inputInvalid', tone: 'error' }
-  const until = value.quality?.attributes?.validUntil
-  if (value.quality?.stale || value.reason === 'inputExpired' ||
-    (now !== undefined && typeof until === 'number' && now > until)) return { key: 'inputExpired', tone: 'warning' }
+  if (value.quality?.stale || value.reason === 'inputExpired') return { key: 'inputExpired', tone: 'warning' }
   if (value.value === undefined || value.value === null) return { key: 'noValue', tone: 'default' }
   if (value.status === 'fallback' || value.quality?.estimated) return { key: 'estimatedInput', tone: 'warning' }
   if (value.status === 'partial') return { key: value.reason || 'optionalInputMissing', tone: 'warning' }

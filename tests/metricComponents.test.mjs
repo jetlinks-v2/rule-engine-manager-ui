@@ -3453,7 +3453,7 @@ test('真实Panel轮询展示服务端过期与独立装载反馈，旧值和真
   defaults(); moduleRegistry.clear()
   const props = reactive({ context: { ownerType: 'line', ownerId: 'a', editable: true } })
   let runtime = { nodeId: 'node-a', state: 'loaded', lastSuccessTime: 100 }
-  let observed = { ...value, quality: { valid: true, attributes: { validUntil: 2000 } } }
+  let observed = { ...value, quality: { valid: true, attributes: { validUntil: Date.now() + 60000 } } }
   let empty = false
   const saved = []
   api.latest = async ids => ids.map(configId => ({ configId, outputs: empty ? {} : { value: observed }, ...(runtime ? { runtime } : {}) }))
@@ -3683,4 +3683,35 @@ test('紧凑质量反馈使用带完整说明的图标，详情和错误仍保�
     assert.equal(icons().length, 0); assert.ok(textContent(view.root).includes('issueNoResult'))
     props.disabled = true; await flush(); assert.equal(icons().length, 0)
   } finally { view.close() }
+})
+
+test('实时读数越过有效期后时间提示、状态色和状态优先概览同步降级', async () => {
+  const now = ref(1000)
+  const local = createMetricLoader({
+    ...componentStubs,
+    '@vueuse/core': { ...componentStubs['@vueuse/core'], useTimestamp: () => now },
+  })
+  const Card = local('components/Metric/extensions/MetricCardContent.vue').default
+  const output = {metricId:'state',label:'状态',valueType:'enum',persist:false}
+  const level = {...output,metricId:'level'}
+  const model = {...template,outputs:[output,level],definitions:[output,level].map(item=>({
+    id:item.metricId,resultType:{type:'enum',elements:[{value:2,text:'运行中',icon:'color:#00ee77'}]}
+  }))}
+  const sample = {metricId:'state',value:2,status:'success',evaluationTime:900,quality:{valid:true,attributes:{validUntil:1000}}}
+  const props = {template:model,context:{},configuration:config,output,value:sample,deviceDetail:true}
+  const normal = mount(Card,props)
+  const overview = mount(Card,{...props,overview:true,relatedResults:{level:{...sample,metricId:'level'}},
+    output:{...output,options:{cardReading:{levelFirst:true,levelOutput:'level'}}}})
+  const titles = () => nodes(normal.root,'a-tooltip').map(node=>node.props.title)
+  try {
+    await flush()
+    assert.ok(titles().some(s=>s?.endsWith(' · valid')))
+    assert.ok(nodes(normal.root,'strong').some(n=>n.props.class==='has-state-color'))
+    assert.ok(nodes(overview.root,'strong').some(n=>n.props.class==='metric-value__primary-state'))
+    now.value=1001; await flush()
+    assert.ok(titles().some(s=>s?.endsWith(' · inputExpired')))
+    assert.ok(!nodes(normal.root,'strong').some(n=>n.props.class==='has-state-color'))
+    assert.match(textContent(overview.root),/lastKnownResult/)
+    assert.equal(sample.quality.stale,undefined)
+  } finally { overview.close(); normal.close() }
 })

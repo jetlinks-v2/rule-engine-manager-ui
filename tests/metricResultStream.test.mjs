@@ -377,3 +377,28 @@ test('重试期间持续失败会退避并停止，切换目标取消恢复', as
     assert.equal(f.model.entries.value.a.error, 'offline')
   } finally { f.close() }
 })
+
+test('重放首帧后反复中断仍退避，稳定运行后才重置次数', async t => {
+  const f = fixture(['a'])
+  try {
+    f.visible(['a']); await flush()
+    t.mock.timers.enable({ apis: ['setTimeout','Date'], now: 10000 })
+    for (const delay of [1000,2000,4000]) {
+      const before = f.calls.length
+      interrupt(f.calls.at(-1))
+      t.mock.timers.tick(delay-1); await nextTick()
+      assert.equal(f.calls.length, before)
+      t.mock.timers.tick(1); await nextTick()
+      assert.equal(f.calls.length, before+1)
+    }
+    const live = f.calls.at(-1)
+    live.frame({ kind:'latest', latest:{configId:'a', outputs:{value:value(1)}} })
+    live.frame({kind:'ready'})
+    t.mock.timers.tick(0); await nextTick()
+    t.mock.timers.tick(31000)
+    live.error(new Error('connection closed'))
+    t.mock.timers.tick(1000); await nextTick()
+    assert.equal(f.calls.length,5)
+    assert.equal(f.calls.filter(c=>!c.stopped).length,1)
+  } finally { f.close() }
+})
