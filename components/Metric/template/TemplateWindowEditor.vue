@@ -88,12 +88,41 @@ function changeMode(value: TemplateWindow['mode']) {
   emit('patch', { type:value === 'none' ? 'raw' : 'feature', aggregation:value === 'none' || props.rule.timeAggregation ? undefined : props.rule.aggregation || 'avg', timeAggregation:value === 'none' ? undefined : props.rule.timeAggregation, window:windowFields(value === 'none' ? statisticWindow() : window.value,value) })
 }
 </script>
-<style scoped>
-.window-editor { display:grid; gap:8px }
-.window-editor__range,.window-editor__statistic { min-width:40px; max-width:100%; color:var(--accent) }
-.window-editor__choice { width:auto; max-width:180px; color:var(--accent) }
-.window-editor__amount { min-width:40px; color:var(--accent) }
-.window-editor__count { min-width:20px; color:var(--accent) }
-.window-editor__help { display:inline-flex; align-items:center; color:var(--ink-3); margin-inline:4px; font-size:12px; cursor:help; line-height:20px }
-.window-editor__help:focus-visible { outline:1px solid var(--accent); outline-offset:2px }
+<style scoped lang="less">
+.window-editor {
+  display: grid;
+  gap: var(--space-2);
+}
+.window-editor__range,
+.window-editor__statistic {
+  min-width: 2.5rem;
+  max-width: 100%;
+  color: var(--primary-color);
+}
+.window-editor__choice {
+  width: auto;
+  max-width: 11.25rem;
+  color: var(--primary-color);
+}
+.window-editor__amount {
+  min-width: 2.5rem;
+  color: var(--primary-color);
+}
+.window-editor__count {
+  min-width: 1.25rem;
+  color: var(--primary-color);
+}
+.window-editor__help {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-color-secondary);
+  margin-inline: var(--space-1);
+  font-size: var(--fs-12);
+  cursor: help;
+  line-height: 1.25rem;
+}
+.window-editor__help:focus-visible {
+  outline: 1px solid var(--primary-color);
+  outline-offset: 2px;
+}
 </style>

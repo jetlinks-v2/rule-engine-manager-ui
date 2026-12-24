@@ -51,9 +51,15 @@ const primaryOutput = computed(() => {
 })
 const summaryOutputs = computed(() => props.template ? summaryMetricOutputs(props.template, { presentation:{ ...props.defaults, ...props.modelValue } }).map(outputId) : [])
 const summaryOptions = computed(() => outputOptions.value.filter(output => output.value !== primaryOutput.value).map(output => ({ ...output, disabled:summaryOutputs.value.length >= 2 && !summaryOutputs.value.includes(output.value) })))
-function setSummaryOutputs(value: string[]) { change({ ...props.modelValue, summaryOutputs: value.slice(0, 2) }) }
+function setSummaryOutputs(value: unknown) {
+  if (Array.isArray(value) && value.every(id => typeof id === 'string')) {
+    change({ ...props.modelValue, summaryOutputs: value.slice(0, 2) })
+  }
+}
 function inheritSummary() { const next = { ...props.modelValue }; delete next.summaryOutputs; change(next) }
-function setPrimaryOutput(value: string) { change({ ...props.modelValue, primaryOutput: value }) }
+function setPrimaryOutput(value: unknown) {
+  if (typeof value === 'string') change({ ...props.modelValue, primaryOutput: value })
+}
 function inheritOutput() { const next = { ...props.modelValue }; delete next.primaryOutput; change(next) }
 function change(value: Record<string, unknown>) { if (!props.disabled) emit('update:modelValue', value) }
 function inherit() { const next = { ...props.modelValue }; delete next.decimals; change(next) }

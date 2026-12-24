@@ -26,13 +26,13 @@ import type { ExpressionExplanation,ExpressionNode } from '@jetlinks-web-core/co
 import type { ExplanationFormatter } from '@jetlinks-web-core/components/Expression/explanation'
 import type { TemplateRule } from '../designer'
 import type { MetricCalculatorDescriptor, MetricTemplate } from '../../types'
-const props = withDefaults(defineProps<{ template: MetricTemplate; rule: TemplateRule; expression: string; calculators?: MetricCalculatorDescriptor[]; compact?: boolean; summary?:boolean; thumbnail?:boolean; semanticOnly?: boolean; explanation?:ExpressionExplanation; format?:ExplanationFormatter;showResult?:boolean }>(),{showResult:true})
+const props = withDefaults(defineProps<{ template: MetricTemplate; rule: TemplateRule; expression: string; calculators?: MetricCalculatorDescriptor[]; compact?: boolean; summary?:boolean; thumbnail?:boolean; thumbnailScale?:number; semanticOnly?: boolean; explanation?:ExpressionExplanation; format?:ExplanationFormatter;showResult?:boolean }>(),{showResult:true, thumbnailScale:1})
 const emit=defineEmits<{(event:'expandedChange',value:boolean):void}>()
 const { label, tree, context } = useFormulaDisplay(props)
 const thumbnailViewport=ref<HTMLElement>(),thumbnailContent=ref<HTMLElement>()
 // 缩略图优先容纳全部分支；长条件保留横向淡出，避免按整式宽度缩成不可辨认的细线。
 const thumbnailFontSize='--formula-thumbnail-size'
-const {fontSize,refresh}=useContentFit({viewport:thumbnailViewport,content:thumbnailContent,minSize:() => props.thumbnail ? 4 : 12,maxSize:12,
+const {fontSize,refresh}=useContentFit({viewport:thumbnailViewport,content:thumbnailContent,minSize:() => (props.thumbnail ? 4 : 12) * props.thumbnailScale, maxSize:() => 12 * props.thumbnailScale,
   axis:'height',fontSizeVariable:thumbnailFontSize})
 watch([tree,context,() => props.thumbnail],refresh,{flush:'post'})
 const { t }=useI18n({useScope:'local',messages:editorMessages})
@@ -50,23 +50,96 @@ function countConditions(node:ExpressionNode):number {
 // 图画布有缩放和裁切，预览留在所属顶层对话框或 body，避免跟随节点一起裁切。
 const summaryPopupContainer=(trigger:HTMLElement)=>trigger.closest('dialog') || trigger.ownerDocument.body
 </script>
-<style scoped>
-.template-formula-source { display:block; font-size:13px; line-height:1.85; white-space:pre-wrap; overflow-wrap:anywhere }
-.template-formula-source.is-compact { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:12px }
-.template-formula-summary { display:flex; align-items:center; gap:8px; width:100%; min-width:0; height:32px }
-.template-formula-summary>:first-child { flex:1; min-width:0; overflow:hidden }
-.template-formula-summary__cases { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--ink-2) }
-.template-formula-summary__inspect { flex:none; font-size:12px; color:var(--ink-3) }
-.template-formula-summary__source { text-overflow:ellipsis; white-space:nowrap }
-/* 单层分式在 12px 字号下约 31px；保留完整基线空间，不裁掉分母。 */
-.template-formula-summary :deep(.expression-math) { overflow:hidden; max-height:32px; padding:0; font-size:12px }
+<style scoped lang="less">
+.template-formula-source {
+  display: block;
+  font-size: var(--fs-13);
+  line-height: 1.85;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.template-formula-source.is-compact {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--fs-12);
+}
+.template-formula-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  height: 2rem;
+}
+.template-formula-summary > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+.template-formula-summary__cases {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+}
+.template-formula-summary__inspect {
+  flex: none;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+}
+.template-formula-summary__source {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 单层分式在 0.75rem 字号下约 1.9375rem；保留完整基线空间，不裁掉分母。 */
+.template-formula-summary :deep(.expression-math) {
+  overflow: hidden;
+  max-height: 2rem;
+  padding: 0;
+  font-size: var(--fs-12);
+}
 /* 缩略图按分支高度减小字号；过长条件保留淡出与完整原式浮层。 */
-.template-formula-summary.is-thumbnail { position:relative; height:50px; align-items:center }
-.template-formula-summary.is-thumbnail>:first-child { max-height:50px; mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent calc(100% - 12px)) }
-.template-formula-summary.is-thumbnail .template-formula-summary__math { font-size:var(--formula-thumbnail-size,12px) }
-.template-formula-summary.is-thumbnail :deep(.expression-math) { max-height:none; max-width:none; overflow:visible; padding:0; font-size:var(--formula-thumbnail-size,12px) }
-.template-formula-summary.is-thumbnail :deep(.expression-math-equation) { justify-content:safe center }
-.template-formula-summary.is-thumbnail .template-formula-summary__inspect { position:absolute; right:0; top:50%; transform:translateY(-50%) }
-.template-formula-preview { max-width:min(560px,80vw); max-height:55vh; overflow:auto }
-.template-formula-preview small { display:block; margin-top:8px; font-size:12px; color:var(--ink-3) }
+.template-formula-summary.is-thumbnail {
+  position: relative;
+  height: 3.125rem;
+  align-items: center;
+}
+.template-formula-summary.is-thumbnail > :first-child {
+  max-height: 3.125rem;
+  mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent calc(100% - 0.75rem));
+}
+.template-formula-summary.is-thumbnail .template-formula-summary__math {
+  font-size: var(--formula-thumbnail-size, 0.75rem);
+}
+.template-formula-summary.is-thumbnail :deep(.expression-math) {
+  max-height: none;
+  max-width: none;
+  overflow: visible;
+  padding: 0;
+  font-size: var(--formula-thumbnail-size, 0.75rem);
+}
+.template-formula-summary.is-thumbnail :deep(.expression-math-equation) {
+  justify-content: safe center;
+}
+.template-formula-summary.is-thumbnail .template-formula-summary__inspect {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.template-formula-preview {
+  max-width: min(35rem, 80vw);
+  max-height: 55vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.template-formula-preview small {
+  display: block;
+  margin-top: var(--space-2);
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+}
 </style>

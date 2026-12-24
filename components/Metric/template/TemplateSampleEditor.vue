@@ -8,9 +8,9 @@
         <div class="sample-editor__sentence">
           <TemplateReference :metric-id="entry.input.id"><span>{{ entry.input.name || entry.input.id }}</span></TemplateReference><span class="sample-editor__is">{{ t('sentenceValue') }}</span>
           <TemplateSampleValue :ref="editor => setValueEditor(entry.index, editor)" class="sample-editor__value" :template="template" :input="entry.input" :value="entry.value" :disabled="loading" show-hint @change="emit('change',patchSimulationInput(facts,entry.index,entry.input.id,$event))" />
-          <small>{{ entry.sample.unit || entry.input.unit }}</small>
+          <small>{{ templateUnitText(entry.sample.unit || entry.input.unit, t) }}</small>
           <a-popover trigger="click" placement="bottom">
-            <template #content><a-input type="datetime-local" :value="sampleDate(entry.sample.eventTime)" :disabled="loading" :aria-label="`${entry.input.name || entry.input.id} · ${t('sampleTime')}`" step="1" @change="changeTime(entry.index, $event.target.value)" /></template>
+            <template #content><a-input type="datetime-local" :value="sampleDate(entry.sample.eventTime)" :disabled="loading" :aria-label="`${entry.input.name || entry.input.id} · ${t('sampleTime')}`" step="1" @change="changeTime(entry.index, $event.target.value ?? '')" /></template>
             <a-button class="sample-editor__action" type="text" size="small" :danger="timeErrors.has(entry.index)" :disabled="loading" :aria-label="`${entry.input.name || entry.input.id} · ${t('editSampleTime')}`"><AIcon type="ClockCircleOutlined" /></a-button>
           </a-popover>
           <a-button class="sample-editor__action" type="text" size="small" :disabled="loading" :aria-label="t('removeSample')" @click="remove(entry.index)"><AIcon type="CloseOutlined" /></a-button>
@@ -19,18 +19,19 @@
       </div>
       <a-dropdown v-if="moment.time === selectedTime && template.inputDefinitions.length" :trigger="['click']" :disabled="loading">
         <a-button type="text" size="small" class="sample-editor__at-add" :disabled="loading" :aria-label="t('trialAddHere')"><AIcon type="PlusOutlined" />{{ t('trialAddHere') }}</a-button>
-        <template #overlay><a-menu @click="addAt(moment.time, String($event.key))"><a-menu-item v-for="input in template.inputDefinitions" :key="input.id"><SelectOption :label="input.name || input.id" icon="ImportOutlined" :description="input.unit" /></a-menu-item></a-menu></template>
+        <template #overlay><a-menu @click="addAt(moment.time, String($event.key))"><a-menu-item v-for="input in template.inputDefinitions" :key="input.id"><SelectOption :label="input.name || input.id" icon="ImportOutlined" :description="templateUnitText(input.unit, t)" /></a-menu-item></a-menu></template>
       </a-dropdown>
     </section>
     <a-button v-if="selectedInput" type="text" class="sample-editor__add" :disabled="loading" @click="add(selectedInput)"><AIcon type="PlusCircleOutlined" />{{ t('addSample') }}</a-button>
     <a-dropdown v-else-if="template.inputDefinitions.length" :trigger="['click']" :disabled="loading">
       <a-button type="text" class="sample-editor__add" :disabled="loading"><AIcon type="PlusCircleOutlined" />{{ t('trialAddMoment') }}</a-button>
-      <template #overlay><a-menu @click="add(String($event.key))"><a-menu-item v-for="input in template.inputDefinitions" :key="input.id"><SelectOption :label="input.name || input.id" icon="ImportOutlined" :description="input.unit" /></a-menu-item></a-menu></template>
+      <template #overlay><a-menu @click="add(String($event.key))"><a-menu-item v-for="input in template.inputDefinitions" :key="input.id"><SelectOption :label="input.name || input.id" icon="ImportOutlined" :description="templateUnitText(input.unit, t)" /></a-menu-item></a-menu></template>
     </a-dropdown>
     <a-alert v-if="timeErrors.size" type="error" show-icon :message="t('sampleTimeRequired')" />
   </div>
 </template>
 <script setup lang="ts">
+import { templateUnitText } from './durationPresentation'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import TemplateSampleValue from './TemplateSampleValue.vue'
@@ -102,27 +103,132 @@ function remove(index:number) {
   emit('change', { ...props.facts, samples:props.facts.samples.filter((_, position) => position !== index) })
 }
 </script>
-<style scoped>
-.sample-editor { min-width:0 }
-.sample-editor__moment { position:relative; margin:0 0 8px; padding:0 0 10px 20px; min-width:0 }
-.sample-editor__moment::before { content:''; position:absolute; left:5px; top:18px; bottom:-8px; width:1px; background:var(--line) }
-.sample-editor__moment:last-of-type::before { display:none }
-.sample-editor__moment::after { content:''; position:absolute; left:1px; top:13px; width:9px; height:9px; border:1px solid var(--ink-3); background:var(--panel-background); border-radius:50% }
-.sample-editor__moment.selected::after { border-color:var(--accent); background:var(--accent) }
-.sample-editor__moment-time { display:flex; align-items:center; flex-wrap:wrap; gap:6px; width:100%; min-height:34px; padding:0; border:0; background:transparent; color:var(--ink-3); cursor:pointer; font-size:12px; text-align:left; font-variant-numeric:tabular-nums }
-.sample-editor__moment-time[aria-pressed=true] { color:var(--accent) }
-.sample-editor__sentence { display:flex; align-items:center; flex-wrap:wrap; gap:2px; min-height:34px; min-width:0; font-size:12px }
-.sample-editor__sentence > :first-child { max-width:100%; overflow-wrap:anywhere }
-.sample-editor__is,.sample-editor small { color:var(--ink-3); font-size:11px }
-.sample-editor__value { min-width:44px; max-width:100%; color:var(--accent); font-size:13px }
-.sample-editor__value :deep(.editable-field) { max-width:130px; min-width:40px }
-.sample-editor__value :deep(.ant-select) { min-width:76px; max-width:160px }
-.sample-editor__row.incomplete .sample-editor__value { border-bottom:1px dashed var(--accent) }
-.sample-editor__action.ant-btn { padding:0 3px; height:24px; color:var(--ink-3); opacity:0 }
-.sample-editor__row:hover .sample-editor__action,.sample-editor__row:focus-within .sample-editor__action { opacity:1 }
-.sample-editor__data-time { display:block }
-.sample-editor__at-add.ant-btn { height:24px; padding:0; font-size:11px; color:var(--ink-3) }
-.sample-editor__add.ant-btn { padding-left:0; color:var(--accent); font-size:12px }
-.sample-editor__filter { display:flex; align-items:center; gap:6px; margin-bottom:12px; font-size:12px; color:var(--ink-3) }
-@media(hover:none) { .sample-editor__action.ant-btn { opacity:1 } }
+<style scoped lang="less">
+.sample-editor {
+  min-width: 0;
+}
+.sample-editor__moment {
+  position: relative;
+  margin: 0 0 var(--space-2);
+  padding: 0 0 0.625rem var(--space-5);
+  min-width: 0;
+}
+.sample-editor__moment::before {
+  content: '';
+  position: absolute;
+  left: 0.3125rem;
+  top: 1.125rem;
+  bottom: -0.5rem;
+  width: 1px;
+  background: var(--line);
+}
+.sample-editor__moment:last-of-type::before {
+  display: none;
+}
+.sample-editor__moment::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 0.8125rem;
+  width: 0.5625rem;
+  height: 0.5625rem;
+  border: 1px solid var(--text-color-secondary);
+  background: var(--bg);
+  border-radius: 50%;
+}
+.sample-editor__moment.selected::after {
+  border-color: var(--primary-color);
+  background: var(--primary-color);
+}
+.sample-editor__moment-time {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  width: 100%;
+  min-height: 2.125rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-color-secondary);
+  cursor: pointer;
+  font-size: var(--fs-12);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.sample-editor__moment-time[aria-pressed='true'] {
+  color: var(--primary-color);
+}
+.sample-editor__sentence {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  min-height: 2.125rem;
+  min-width: 0;
+  font-size: var(--fs-12);
+}
+.sample-editor__sentence > :first-child {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.sample-editor__is,
+.sample-editor small {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.sample-editor__value {
+  min-width: 2.75rem;
+  max-width: 100%;
+  color: var(--primary-color);
+  font-size: var(--fs-13);
+}
+.sample-editor__value :deep(.editable-field) {
+  max-width: 8.125rem;
+  min-width: 2.5rem;
+}
+.sample-editor__value :deep(.ant-select) {
+  min-width: 4.75rem;
+  max-width: 10rem;
+}
+.sample-editor__row.incomplete .sample-editor__value {
+  border-bottom: 1px dashed var(--primary-color);
+}
+.sample-editor__action.ant-btn {
+  padding: 0 0.1875rem;
+  height: 1.5rem;
+  color: var(--text-color-secondary);
+  opacity: 0;
+}
+.sample-editor__row:hover .sample-editor__action,
+.sample-editor__row:focus-within .sample-editor__action {
+  opacity: 1;
+}
+.sample-editor__data-time {
+  display: block;
+}
+.sample-editor__at-add.ant-btn {
+  height: 1.5rem;
+  padding: 0;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+}
+.sample-editor__add.ant-btn {
+  padding-left: 0;
+  color: var(--primary-color);
+  font-size: var(--fs-12);
+}
+.sample-editor__filter {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin-bottom: var(--space-3);
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+}
+@media (hover: none) {
+  .sample-editor__action.ant-btn {
+    opacity: 1;
+  }
+}
 </style>

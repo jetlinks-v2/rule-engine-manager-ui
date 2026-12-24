@@ -53,11 +53,37 @@ function leave(event: FocusEvent) {
 // 自定义文本在输入期间保持原控件，清空和可解析的中间值都不触发重建。
 watch(() => props.modelValue, () => { if (!editing.value) syncMode() })
 </script>
-<style scoped>
-.template-duration { display:inline-flex; vertical-align:middle; align-items:center; gap:0; width:auto; height:32px; max-width:100%; flex:0 1 auto; color:var(--accent) }
-.template-duration__amount { width:56px; min-width:0; flex:0 1 56px }
-.template-duration__unit { width:auto; min-width:max-content; flex:none }
-.template-duration.is-empty .template-duration__amount { width:auto; min-width:0; flex:none }
-.template-duration.is-empty .template-duration__unit { display:none }
-.template-duration :deep(.ant-input) { width:100% }
+<style scoped lang="less">
+.template-duration {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  gap: 0;
+  width: auto;
+  height: 2rem;
+  max-width: 100%;
+  flex: 0 1 auto;
+  color: var(--primary-color);
+}
+.template-duration__amount {
+  width: 3.5rem;
+  min-width: 0;
+  flex: 0 1 3.5rem;
+}
+.template-duration__unit {
+  width: auto;
+  min-width: max-content;
+  flex: none;
+}
+.template-duration.is-empty .template-duration__amount {
+  width: auto;
+  min-width: 0;
+  flex: none;
+}
+.template-duration.is-empty .template-duration__unit {
+  display: none;
+}
+.template-duration :deep(.ant-input) {
+  width: 100%;
+}
 </style>

@@ -31,6 +31,8 @@ const options = computed(() => [
 function change(presentation: NonNullable<MetricTemplate['options']>['presentation']) {
   if (!props.disabled) emit('update:template', { ...props.template, options: { ...props.template.options, presentation } })
 }
-function setProvider(value: string) { change({ ...props.template.options?.presentation, provider: value }) }
+function setProvider(value: unknown) {
+  if (typeof value === 'string') change({ ...props.template.options?.presentation, provider: value })
+}
 function setSettings(value: Record<string, unknown>) { change({ ...props.template.options?.presentation, settings: value }) }
 </script>

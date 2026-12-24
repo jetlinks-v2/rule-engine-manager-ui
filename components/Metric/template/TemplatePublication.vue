@@ -2,7 +2,7 @@
   <section class="template-publication">
     <header class="template-publication__release">
       <div class="template-publication__status">
-        <div><AIcon :type="entity?.released ? 'CheckCircleOutlined' : 'EditOutlined'" /><strong>{{ t(entity?.released ? 'published' : 'draft') }}<template v-if="entity?.released"> r{{ entity.revision || 1 }}</template></strong><a-tag v-if="pending && entity?.released" color="processing">{{ t('pendingChanges') }}</a-tag></div>
+        <div><AIcon :type="entity?.released ? 'CheckCircleOutlined' : 'EditOutlined'" /><strong>{{ t(entity?.released ? 'published' : 'draft') }}<template v-if="entity?.released"> r{{ entity.revision || 1 }}</template></strong><StatusTag v-if="pending && entity?.released" status="processing">{{ t('pendingChanges') }}</StatusTag></div>
         <small>{{ t('revisionPublishBrief') }} <a-tooltip :title="t('revisionPublishHint')"><AIcon type="InfoCircleOutlined" /></a-tooltip></small>
       </div>
     </header>
@@ -16,8 +16,8 @@
           <tbody>
             <tr v-for="output in outputRows" :key="output.id">
               <th scope="row">{{ output.name }}</th>
-              <td :class="{ 'is-unset':!output.metadata }">{{ output.metadata || '—' }}</td>
-              <td :class="{ 'is-unset':!output.description }">{{ output.description || '—' }}</td>
+              <td>{{ output.metadata || '—' }}</td>
+              <td>{{ output.description || '—' }}</td>
             </tr>
           </tbody>
         </table>
@@ -25,34 +25,34 @@
     </MetricDisclosure>
     <template v-if="entity?.released">
       <div class="template-publication__tools">
-        <h4><AIcon type="LinkOutlined" />{{ t('templateUses') }}<span class="template-publication__count">{{ updates.references.value.length }}{{ updates.hasMore.value ? '+' : '' }}</span></h4>
+        <h4><AIcon type="LinkOutlined" />{{ t('templateUses') }}<span class="template-publication__count">{{ readable ? updates.references.value.length : '—' }}{{ updates.hasMore.value ? '+' : '' }}</span></h4>
         <a-tooltip :title="t('revisionApplyHint')"><AIcon type="InfoCircleOutlined" class="template-publication__help" /></a-tooltip>
-        <a-button type="text" size="small" :loading="updates.loading.value" :disabled="updates.applying.value" @click="updates.load"><AIcon type="ReloadOutlined" />{{ t('refresh') }}</a-button>
+        <j-permission-button :has-permission="readable" type="text" size="small" :loading="updates.loading.value" :disabled="updates.applying.value" @click="updates.load"><AIcon type="ReloadOutlined" />{{ t('refresh') }}</j-permission-button>
       </div>
       <MetricRequestFailure v-if="updates.error.value" :description="updates.error.value" />
       <div v-if="updates.targetRevision.value !== entity.revision" class="template-publication__target">
         <AIcon type="HistoryOutlined" />{{ t('publicationTarget', { revision:updates.targetRevision.value }) }}
-        <a-button type="link" size="small" :disabled="updates.applying.value" @click="chooseRevision(entity.revision || 1)">{{ t('publicationLatest') }}</a-button>
+        <j-permission-button :has-permission="editable" type="link" size="small" :disabled="updates.applying.value" @click="chooseRevision(entity.revision || 1)">{{ t('publicationLatest') }}</j-permission-button>
       </div>
-      <div v-if="editable && updates.selectedIds.value.length" class="template-publication__selection" role="status">
+      <div v-if="updates.selectedIds.value.length" class="template-publication__selection" role="status">
         <span>{{ t('publicationSelected', { count:updates.selectedIds.value.length }) }}</span>
-        <a-button size="small" :loading="updates.applying.value" :disabled="saving" @click="updates.apply(false)">{{ t('applySelected') }}</a-button>
-        <a-popconfirm :title="t('applyAllConfirm')" :ok-text="t('applyAll')" :cancel-text="t('cancel')" @confirm="updates.apply(true)"><a-button type="text" size="small" :disabled="updates.applying.value || saving">{{ t('applyAll') }}</a-button></a-popconfirm>
+        <j-permission-button :has-permission="editable" size="small" :loading="updates.applying.value" :disabled="saving" @click="updates.apply(false)">{{ t('applySelected') }}</j-permission-button>
+        <a-popconfirm :disabled="!editable || saving || updates.applying.value" :title="t('applyAllConfirm')" :ok-text="t('applyAll')" :cancel-text="t('cancel')" @confirm="updates.apply(true)"><j-permission-button :has-permission="editable" type="text" size="small" :disabled="updates.applying.value || saving">{{ t('applyAll') }}</j-permission-button></a-popconfirm>
         <a-button type="text" size="small" :disabled="updates.applying.value" @click="updates.selectedIds.value = []">{{ t('publicationClear') }}</a-button>
       </div>
       <small v-if="updates.summary.value.saved || updates.summary.value.failed" role="status">{{ t('applySummary', updates.summary.value) }}</small>
       <a-spin :spinning="updates.loading.value">
         <div v-if="updates.referencesLoaded.value && !updates.references.value.length && !updates.loading.value" class="template-publication__list template-publication__empty-uses" role="status">{{ t('noTemplateUses') }}</div>
-        <div v-if="editable && selectable.length" class="template-publication__select-all"><a-checkbox :checked="allSelected" :indeterminate="!allSelected && selectable.some(item => updates.selectedIds.value.includes(item.id!))" :disabled="updates.applying.value" @update:checked="selectVisible">{{ t('publicationSelectVisible') }}</a-checkbox></div>
+        <div v-if="selectable.length" class="template-publication__select-all"><a-checkbox :checked="allSelected" :indeterminate="!allSelected && selectable.some(item => updates.selectedIds.value.includes(item.id!))" :disabled="!editable || updates.applying.value" @update:checked="selectVisible">{{ t('publicationSelectVisible') }}</a-checkbox></div>
         <div v-if="updates.references.value.length" class="template-publication__list">
           <article v-for="config in updates.references.value" :key="config.id" class="template-publication__reference">
-            <a-checkbox v-if="editable" :checked="updates.selectedIds.value.includes(config.id!)" :disabled="updates.applying.value || !canApply(config)" :aria-label="referenceName(config)" @update:checked="select(config.id!, $event)" />
+            <a-checkbox :checked="updates.selectedIds.value.includes(config.id!)" :disabled="!editable || updates.applying.value || !canApply(config)" :aria-label="referenceName(config)" @update:checked="select(config.id!, $event)" />
             <div class="template-publication__identity" :title="config.id">
               <strong>{{ referenceName(config) }}</strong>
               <small><AIcon :type="dimension(config)?.icon || 'DatabaseOutlined'" /><span>{{ ownerName(config) }}</span><span class="template-publication__kind">{{ dimensionLabel(config) }}</span></small>
             </div>
             <div class="template-publication__version"><span>r{{ config.templateRevision || 1 }}</span><small :class="{ 'is-current':isApplied(config) }"><AIcon :type="isApplied(config) ? 'CheckCircleOutlined' : 'SyncOutlined'" />{{ t(isApplied(config) ? 'publicationApplied' : updates.targetRevision.value === entity.revision ? 'updateAvailable' : 'publicationDifferent') }}</small></div>
-            <a-button v-if="editable" type="link" size="small" :disabled="updates.applying.value || saving || !canApply(config)" @click="updates.apply(false, [config.id!])">{{ t(updates.outcomes.value[config.id!]?.error ? 'retry' : updates.targetRevision.value === entity.revision ? 'publicationUpdate' : 'publicationApplyRevision') }}</a-button>
+            <j-permission-button :has-permission="editable" type="link" size="small" :disabled="updates.applying.value || saving || !canApply(config)" @click="updates.apply(false, [config.id!])">{{ t(updates.outcomes.value[config.id!]?.error ? 'retry' : updates.targetRevision.value === entity.revision ? 'publicationUpdate' : 'publicationApplyRevision') }}</j-permission-button>
             <small v-if="updates.outcomes.value[config.id!]?.error" role="alert" class="template-publication__feedback template-publication__failure">{{ updates.outcomes.value[config.id!].error }}</small>
             <small v-else-if="updates.outcomes.value[config.id!]?.state" class="template-publication__feedback">{{ t('applyState_' + updates.outcomes.value[config.id!].state) }}</small>
           </article>
@@ -61,7 +61,7 @@
       <a-button v-if="updates.hasMore.value" type="text" :loading="updates.loading.value" :disabled="updates.applying.value" @click="updates.loadMore">{{ t('loadMore') }}</a-button>
       <footer class="template-publication__footer">
         <MetricDisclosure :title="t('revisionHistory')" icon="HistoryOutlined">
-          <div v-for="revision in updates.revisions.value" :key="revision.revision" class="template-publication__history"><b>r{{ revision.revision }}</b><time>{{ time(revision.publishedAt) }}</time><a-tag v-if="revision.revision === entity.revision">{{ t('currentRevision') }}</a-tag><a-button v-if="editable" type="link" size="small" :disabled="updates.applying.value || saving || revision.revision === updates.targetRevision.value" @click="chooseRevision(revision.revision)">{{ t('publicationChooseRevision') }}</a-button></div>
+          <div v-for="revision in updates.revisions.value" :key="revision.revision" class="template-publication__history"><b>r{{ revision.revision }}</b><time>{{ time(revision.publishedAt) }}</time><StatusTag v-if="revision.revision === entity.revision">{{ t('currentRevision') }}</StatusTag><j-permission-button :has-permission="editable" type="link" size="small" :disabled="updates.applying.value || saving || revision.revision === updates.targetRevision.value" @click="chooseRevision(revision.revision)">{{ t('publicationChooseRevision') }}</j-permission-button></div>
           <a-button v-if="updates.hasMoreRevisions.value" type="text" :loading="updates.loadingRevisions.value" :disabled="updates.applying.value" @click="updates.loadRevisions">{{ t('loadMore') }}</a-button>
         </MetricDisclosure>
         <slot />
@@ -70,7 +70,9 @@
   </section>
 </template>
 <script setup lang="ts">
+import StatusTag from '@jetlinks-web-core/components/StatusTag/index.vue'
 import MetricRequestFailure from '../MetricRequestFailure.vue'
+import { templateUnitText } from './durationPresentation'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { i18nText } from '@jetlinks-web-core/components/I18n/text'
@@ -83,13 +85,13 @@ import MetricDisclosure from '../MetricDisclosure.vue'
 import { useTemplateReferenceLabels } from './useTemplateReferenceLabels'
 import type { MetricConfig, MetricTemplate, MetricTemplateEntity } from '../types'
 import type { useTemplateUpdates } from './useTemplateUpdates'
-const props = defineProps<{ template: MetricTemplate; entity?: MetricTemplateEntity; editable: boolean; pending: boolean; saving: boolean; updates: ReturnType<typeof useTemplateUpdates> }>()
+const props = defineProps<{ template: MetricTemplate; entity?: MetricTemplateEntity; editable: boolean; readable: boolean; pending: boolean; saving: boolean; updates: ReturnType<typeof useTemplateUpdates> }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
 // 待发布时预览当前草稿，只展示声明的类型、单位和说明，不使用试算值。
 const outputRows = computed(() => props.template.outputs.map(output => {
   const type = output.valueType || metricValueSchema(props.template, output.metricId)?.type
   const typeKey = type === 'date' ? 'inputDateType' : typeof type === 'string' && Object.hasOwn(parameterTypeKeys, type) ? parameterTypeKeys[type] : undefined
-  const unit = metricValueUnit(props.template, output.metricId)
+  const unit = templateUnitText(metricValueUnit(props.template, output.metricId), t)
   const hints = Object.fromEntries(Object.entries(output.displayHint || {}).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
   const description = i18nText(hints.zh?.trim(), hints, String(locale.value)).trim()
   return { id:output.metricId, name:output.label?.trim() || t('unnamedOutput'), metadata:[typeKey && t(typeKey), unit].filter(Boolean).join(' · '), description }
@@ -105,63 +107,281 @@ const isApplied = (config: MetricConfig) => (config.templateRevision || 1) === p
 const canApply = (config: MetricConfig) => !isApplied(config) || !!props.updates.outcomes.value[config.id!]?.error
 const selectable = computed(() => props.updates.references.value.filter(item => item.id && canApply(item)))
 const allSelected = computed(() => selectable.value.length > 0 && selectable.value.every(item => props.updates.selectedIds.value.includes(item.id!)))
-function select(id: string, checked: boolean) { props.updates.selectedIds.value = checked ? [...props.updates.selectedIds.value, id] : props.updates.selectedIds.value.filter(value => value !== id) }
-function selectVisible(checked: boolean) { props.updates.selectedIds.value = checked ? selectable.value.map(item => item.id!) : [] }
-function chooseRevision(revision: number) { props.updates.targetRevision.value = revision; props.updates.selectedIds.value = [] }
-</script>
-<style scoped>
-.template-publication { display:grid; gap:12px; max-width:1120px; margin:0 auto; padding:2px 0; width:100%; font-size:13px }
-.template-publication__release { padding-bottom:4px }
-.template-publication__status > div,.template-publication__tools,.template-publication__tools h4 { display:flex; align-items:center; gap:8px }
-.template-publication__status strong { font-size:14px; font-weight:600; color:var(--ink-1) }
-.template-publication__status > div > .anticon { color:var(--accent); font-size:14px }
-.template-publication__status small { display:block; color:var(--ink-3); font-size:12px; margin-top:4px }
-.template-publication__status :deep(.ant-tag) { margin:0 }
-.template-publication__outputs :deep(summary) { font-size:13px; font-weight:600; color:var(--ink-1) }
-.template-publication__list { min-width:0; border:1px solid var(--line); border-radius:var(--r-2,6px); overflow:hidden }
-.template-publication__output-table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:start; line-height:1.5 }
-.template-publication__output-name-col { width:24% }
-.template-publication__output-type-col { width:16% }
-.template-publication__output-table th,.template-publication__output-table td { padding:10px 12px; text-align:start; vertical-align:top; overflow-wrap:anywhere; border:0 }
-.template-publication__output-table thead th { background:var(--bg-sunken); color:var(--ink-2); font-size:var(--fs-12,12px); font-weight:600 }
-.template-publication__output-table tbody tr { border-top:1px solid var(--line) }
-.template-publication__output-table tbody th { color:var(--ink-1); font-weight:500 }
-.template-publication__output-table td { color:var(--ink-2); font-size:var(--fs-12,12px) }
-.template-publication__output-table td.is-unset { color:var(--ink-3) }
-.template-publication__empty-uses { display:flex; align-items:center; min-height:56px; box-sizing:border-box; padding:10px 12px; color:var(--ink-3); font-size:var(--fs-12,12px) }
-.template-publication__tools h4 { flex:1; margin:0; font-size:13px; font-weight:600 }
-.template-publication__tools h4 > .anticon { color:var(--accent) }
-.template-publication__count { padding:0 6px; border-radius:10px; background:var(--bg-sunken); color:var(--ink-3); font-size:12px; font-weight:400 }
-.template-publication__help { color:var(--ink-3) }
-.template-publication__selection,.template-publication__target { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:6px 10px; background:var(--bg-sunken); border-radius:var(--r-2,6px); font-size:12px }
-.template-publication__select-all { padding-bottom:8px; color:var(--ink-3); font-size:12px }
-.template-publication__reference { display:grid; grid-template-columns:auto minmax(0,1fr) 116px auto; align-items:center; gap:6px 12px; min-height:56px; padding:8px 12px; box-sizing:border-box }
-.template-publication__reference + .template-publication__reference { border-top:1px solid var(--line) }
-.template-publication__reference > .template-publication__identity:first-child { grid-column:span 2 }
-.template-publication__identity { min-width:0 }
-.template-publication__identity strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:500; color:var(--ink-1) }
-.template-publication__identity small { display:flex; align-items:center; gap:5px; min-width:0; font-size:12px; color:var(--ink-3) }
-.template-publication__identity small > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.template-publication__kind { flex:none; font-size:11px; color:var(--ink-3) }
-.template-publication__version { display:flex; align-items:center; justify-content:flex-start; gap:10px; font-size:12px; color:var(--ink-2); font-variant-numeric:tabular-nums }
-.template-publication__version small { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; color:var(--ink-3); font-size:12px }
-.template-publication__version .is-current > .anticon { color:var(--color-success) }
-.template-publication__feedback { grid-column:2/-1; font-size:12px; color:var(--ink-3); overflow-wrap:anywhere }
-.template-publication__failure { color:var(--danger) }
-.template-publication__footer { display:flex; align-items:flex-start; gap:12px; padding-top:2px }
-.template-publication__footer > .metric-disclosure { flex:1; border-top:0 }
-.template-publication__history { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:5px 0; color:var(--ink-3); font-size:12px }
-.template-publication__history b { color:var(--ink-2); font-weight:500 }
-.template-publication__history :deep(.ant-tag) { margin:0 }
-@container metric-template (max-width:600px) {
-  .template-publication__output-name-col { width:29% }
-  .template-publication__output-type-col { width:23% }
-  .template-publication__output-table th,.template-publication__output-table td { padding:8px }
+function select(id: string, checked: boolean) {
+  if (!props.editable || props.updates.applying.value) return
+  const ids = props.updates.selectedIds
+  ids.value = checked ? [...ids.value, id] : ids.value.filter(value => value !== id)
 }
-@media(max-width:600px) {
-  .template-publication__reference { grid-template-columns:auto minmax(0,1fr) auto; gap:5px 8px }
-  .template-publication__version { grid-column:2; grid-row:2 }
-  .template-publication__reference > .ant-btn { grid-column:3; grid-row:1/3 }
-  .template-publication__feedback { grid-column:2/-1 }
+function selectVisible(checked: boolean) {
+  if (!props.editable || props.updates.applying.value) return
+  props.updates.selectedIds.value = checked ? selectable.value.map(item => item.id!) : []
+}
+function chooseRevision(revision: number) {
+  if (!props.editable || props.updates.applying.value) return
+  props.updates.targetRevision.value = revision
+  props.updates.selectedIds.value = []
+}
+</script>
+<style scoped lang="less">
+.template-publication {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 70rem;
+  margin: 0 auto;
+  padding: 2px 0;
+  width: 100%;
+  font-size: var(--fs-13);
+}
+.template-publication__release {
+  padding-bottom: var(--space-1);
+}
+.template-publication__status > div,
+.template-publication__tools,
+.template-publication__tools h4 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.template-publication__status strong {
+  font-size: var(--fs-14);
+  font-weight: 600;
+  color: var(--text-color);
+}
+.template-publication__status > div > .anticon {
+  color: var(--primary-color);
+  font-size: var(--fs-14);
+}
+.template-publication__status small {
+  display: block;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  margin-top: var(--space-1);
+}
+.template-publication__status :deep(.status-tag) {
+  margin: 0;
+}
+.template-publication__outputs :deep(summary) {
+  font-size: var(--fs-13);
+  font-weight: 600;
+  color: var(--text-color);
+}
+.template-publication__list {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-2);
+  overflow: hidden;
+}
+.template-publication__output-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: start;
+  line-height: 1.5;
+}
+.template-publication__output-name-col {
+  width: 24%;
+}
+.template-publication__output-type-col {
+  width: 16%;
+}
+.template-publication__output-table th,
+.template-publication__output-table td {
+  padding: 0.625rem var(--space-3);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  border: 0;
+}
+.template-publication__output-table thead th {
+  background: transparent;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+.template-publication__output-table tbody tr {
+  border-top: 1px solid var(--line);
+}
+.template-publication__output-table tbody th {
+  color: var(--text-color);
+  font-weight: 500;
+}
+.template-publication__output-table td {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-publication__empty-uses {
+  display: flex;
+  align-items: center;
+  min-height: 3.5rem;
+  box-sizing: border-box;
+  padding: 0.625rem var(--space-3);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-publication__tools h4 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--fs-13);
+  font-weight: 600;
+}
+.template-publication__tools h4 > .anticon {
+  color: var(--primary-color);
+}
+.template-publication__count {
+  font-variant-numeric: tabular-nums;
+  padding: 0 0.375rem;
+  border-radius: var(--r-4);
+  background: var(--bg-sunken);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  font-weight: 400;
+}
+.template-publication__help {
+  color: var(--text-color-secondary);
+}
+.template-publication__selection,
+.template-publication__target {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0.375rem 0.625rem;
+  background: var(--bg-sunken);
+  border-radius: var(--r-2);
+  font-size: var(--fs-12);
+}
+.template-publication__select-all {
+  padding-bottom: var(--space-2);
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-publication__reference {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 7.25rem auto;
+  align-items: center;
+  gap: 0.375rem var(--space-3);
+  min-height: 3.5rem;
+  padding: var(--space-2) var(--space-3);
+  box-sizing: border-box;
+}
+.template-publication__reference + .template-publication__reference {
+  border-top: 1px solid var(--line);
+}
+.template-publication__reference > .template-publication__identity:first-child {
+  grid-column: span 2;
+}
+.template-publication__identity {
+  min-width: 0;
+}
+.template-publication__identity strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-13);
+  font-weight: 500;
+  color: var(--text-color);
+}
+.template-publication__identity small {
+  display: flex;
+  align-items: center;
+  gap: 0.3125rem;
+  min-width: 0;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+}
+.template-publication__identity small > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.template-publication__kind {
+  flex: none;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+}
+.template-publication__version {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.625rem;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.template-publication__version small {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-publication__version .is-current > .anticon {
+  color: var(--success);
+}
+.template-publication__feedback {
+  grid-column: 2/-1;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+  overflow-wrap: anywhere;
+}
+.template-publication__failure {
+  color: var(--danger);
+}
+.template-publication__footer {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-top: 2px;
+}
+.template-publication__footer > .metric-disclosure {
+  flex: 1;
+  border-top: 0;
+}
+.template-publication__history {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: 0.3125rem 0;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-publication__history b {
+  color: var(--text-color-secondary);
+  font-weight: 500;
+}
+.template-publication__history :deep(.status-tag) {
+  margin: 0;
+}
+@container metric-template (max-width:37.5rem) {
+  .template-publication__output-name-col {
+    width: 29%;
+  }
+  .template-publication__output-type-col {
+    width: 23%;
+  }
+  .template-publication__output-table th,
+  .template-publication__output-table td {
+    padding: var(--space-2);
+  }
+}
+@media (max-width: 37.5rem) {
+  .template-publication__reference {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.3125rem var(--space-2);
+  }
+  .template-publication__version {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .template-publication__reference > .ant-btn {
+    grid-column: 3;
+    grid-row: 1/3;
+  }
+  .template-publication__feedback {
+    grid-column: 2/-1;
+  }
 }
 </style>

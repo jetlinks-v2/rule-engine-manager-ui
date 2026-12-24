@@ -67,12 +67,38 @@ function add() {
   elements([...values, { value:`option${sequence}`, text:'' }])
 }
 </script>
-<style scoped>
-.parameter-settings { margin-top:10px; color:var(--ink-3); font-size:12px }
-.parameter-settings summary { cursor:pointer; line-height:24px }
-.parameter-settings__line { display:flex; align-items:center; gap:6px; min-height:36px; max-width:100% }
-.parameter-settings__line > :first-child { flex:none }
-.parameter-settings__line > :deep(.editable-field) { min-width:72px; max-width:100%; color:var(--ink-2); flex:1 }
-.parameter-settings__choice { padding:6px 0; border-bottom:1px solid var(--line) }
-.parameter-settings__hint { line-height:1.6; margin:8px 0 0 }
+<style scoped lang="less">
+.parameter-settings {
+  margin-top: 0.625rem;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.parameter-settings summary {
+  cursor: pointer;
+  line-height: 1.5rem;
+}
+.parameter-settings__line {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  max-width: 100%;
+}
+.parameter-settings__line > :first-child {
+  flex: none;
+}
+.parameter-settings__line > :deep(.editable-field) {
+  min-width: 4.5rem;
+  max-width: 100%;
+  color: var(--text-color-secondary);
+  flex: 1;
+}
+.parameter-settings__choice {
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.parameter-settings__hint {
+  line-height: 1.6;
+  margin: var(--space-2) 0 0;
+}
 </style>
