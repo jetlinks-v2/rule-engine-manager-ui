@@ -182,7 +182,7 @@ export interface SceneLinkageForm {
 export type SceneMultiTriggerForm = Pick<SceneLinkageForm,
   'triggerKind' | 'productId' | 'productName' | 'metric'
   | 'dynamicScope' | 'dynamicScopeType' | 'scopeOptions' | 'allDevices' | 'groupIds' | 'deviceIds'
-  | 'propertyId' | 'propertyName' | 'eventId' | 'eventName' | 'eventOutputId' | 'eventOutputName'
+  | 'triggerReading' | 'propertyId' | 'propertyName' | 'eventId' | 'eventName' | 'eventOutputId' | 'eventOutputName'
   | 'eventTermType' | 'eventTermValue' | 'deviceState' | 'deviceStateTriggerMode' | 'deviceStateSustainedTime'
   | 'termType' | 'termValue' | 'repeatTime' | 'repeatMode' | 'repeatCustomMode' | 'repeatWeekdays'
   | 'repeatMonthDays' | 'dateTime' | 'interval' | 'intervalUnit' | 'alarm' | 'aiEvent'> & {
@@ -193,7 +193,7 @@ export type SceneMultiTriggerForm = Pick<SceneLinkageForm,
 const triggerFormFields: Array<Exclude<keyof SceneMultiTriggerForm, 'clientId'>> = [
   'triggerKind', 'productId', 'productName',
   'dynamicScope', 'dynamicScopeType', 'scopeOptions', 'allDevices', 'groupIds', 'deviceIds',
-  'propertyId', 'propertyName', 'eventId', 'eventName', 'eventOutputId', 'eventOutputName',
+  'triggerReading', 'propertyId', 'propertyName', 'eventId', 'eventName', 'eventOutputId', 'eventOutputName',
   'eventTermType', 'eventTermValue', 'deviceState', 'deviceStateTriggerMode', 'deviceStateSustainedTime',
   'termType', 'termValue', 'repeatTime', 'repeatMode', 'repeatCustomMode', 'repeatWeekdays',
   'repeatMonthDays', 'dateTime', 'interval', 'intervalUnit', 'alarm',
@@ -433,11 +433,13 @@ export const toForm = (detail: any): SceneLinkageForm => {
       terms: [],
       options: { ...scene.options, trigger: item.options || scene.options?.trigger },
       // 叶子的识别计数与全局分支防抖独立；详细模式尚无分支时也要还原叶子条件。
-      branches: [{ ...scene.branches?.[0], when: item.terms || [], shakeLimit: item.shakeLimit }],
+      branches: [{ ...scene.branches?.[0], when: item.terms || [], condition: item.condition, options: item.options, shakeLimit: item.shakeLimit }],
     })
     const first = items[0]
     if (first) {
       const form = toLeafForm(first)
+      form.triggerReading = undefined
+      form.comparisons = decodeBranch(scene.branches?.[0] || {})?.rows || []
       form.multiTriggers = items.map(toLeafForm).map(item => toMultiTriggerForm(item))
       const shakeLimit = scene.branches?.[0]?.shakeLimit || {}
       form.debounceEnabled = Boolean(shakeLimit.enabled)
@@ -609,6 +611,15 @@ export const toForm = (detail: any): SceneLinkageForm => {
   }
   else if (trigger.type === 'ai-event') form.triggerKind = 'ai-event'
   else form.triggerKind = 'property'
+  // 旧标签只有路径。用原草稿的触发来源补全身份，避免换源后按新字段回填。
+  const fieldId = form.metric?.outputId || (form.triggerKind === 'event' ? form.eventOutputId : form.propertyId)
+  const origin = form.metric?.configId ? ['metric', form.metric.configId] : form.eventId ? ['event', form.eventId] : undefined
+  if (form.triggerReading && origin && !form.triggerReading.origin) form.triggerReading.origin = origin
+  if (fieldId && origin) {
+    for (const { left } of form.comparisons) {
+      if (left.path && !left.fieldId) Object.assign(left, { fieldId, origin })
+    }
+  }
   return form
 }
 
@@ -821,13 +832,15 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
             comparisons: [],
             additionalConditions: [],
             multiTriggers: undefined,
+            triggerReading: item.triggerReading,
           })
           return {
             index: index + 1,
             trigger: leaf.trigger,
             terms: leaf.branches?.[0]?.when || [],
             shakeLimit: leaf.branches?.[0]?.shakeLimit,
-            options: leaf.options.trigger,
+            ...(leaf.branches?.[0]?.condition && { condition: leaf.branches[0].condition }),
+            options: { ...leaf.options.trigger, ...leaf.branches?.[0]?.options },
           }
         }),
       },

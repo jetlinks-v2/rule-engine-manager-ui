@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { effectScope, nextTick, reactive, ref } from 'vue'
-import { buildRequest, defaultForm, fixedTriggerDevice, toForm } from '../views/SceneLinkage/utils'
+import { buildRequest, toMultiTriggerForm, defaultForm, fixedTriggerDevice, toForm } from '../views/SceneLinkage/utils'
 import { getValueOptions } from '../views/SceneLinkage/editor/thingModel'
 import { mergeQuickDraft } from '../views/SceneLinkage/editor/editorMode'
 import { actionNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
@@ -19,7 +19,7 @@ import { parseProductMetadata, useProductMetadata } from '../views/SceneLinkage/
 import coreMessages from '../../../jetlinks-web-core/src/locales/lang/zh.json'
 import sceneMessages from '../locales/lang/zh.json'
 import { comparable, comparisonText, encodeConditions, decodeConditions, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
-import { checkConditions, checkSceneOperations, triggerObject } from '../views/SceneLinkage/editor/operations/service'
+import { withTriggerFields, checkConditions, checkSceneOperations, triggerObject } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
 
@@ -1028,4 +1028,45 @@ test('enabling a branch and wait checks the host, nested actions and readable fi
   allowed = true
   readable = false
   assert.equal(await checkSceneOperations(scene), false)
+})
+
+test('a comparison keeps its source across serialization and cannot follow a different metric or event by path', async () => {
+  const form = defaultForm()
+  form.triggerKind = 'metric'
+  const original = { ...reading, configId: 'inside', id: 'avg', path: ['value'] }
+  form.comparisons = [{ left: triggerField(original), operator: 'gt', right: { value: 25 } }]
+  const encoded = JSON.parse(JSON.stringify(encodeConditions(form.comparisons)))
+  assert.equal(encoded.condition.inputs.v0.origin, undefined)
+  form.comparisons = decodeConditions(encoded.condition, encoded.labels)!
+  assert.equal(await checkConditions(form, original), true)
+  assert.equal(await checkConditions(form, { ...original, id: 'max' }), false)
+  assert.equal(await checkConditions(form, { ...original, configId: 'outside' }), false)
+  const legacy = toForm({ ...request(), trigger: { type: 'metric', configuration: { configId: 'inside', outputId: 'avg' } },
+    branches: [{ condition: encoded.condition, options: { conditionLabels: { v0: { label: '平均值' } } } }] })
+  assert.equal(await checkConditions(legacy, original), true)
+  assert.equal(await checkConditions(legacy, { ...original, configId: 'outside' }), false)
+  form.comparisons = [{ left: triggerField({ ...reading, eventId: 'a' }), operator: 'gt', right: { value: 25 } }]
+  assert.equal(await checkConditions(form, { ...reading, eventId: 'b' }), false)
+})
+
+test('multi trigger leaves use independent segmented paths and keep the outer gate on reopen', async t => {
+  const form = toForm(request())
+  form.actions = [sequenceAction([second])]
+  form.multiTriggers = ['room.temp', 'room.other'].map(propertyId => toMultiTriggerForm({ ...form, propertyId, termType: 'gt', termValue: 25 }))
+  const target: Operand = { label: 'pressure', valueType: 'number', memberProvider: 'source', property: 'p',
+    object: { objectType: 'pump', objectId: '2' } }
+  form.comparisons = [{ left: target, operator: 'gt', right: { value: 0 } }]
+  setSceneTestRequestHandler(async () => ({ result: ['room.temp', 'room.other'].map(id => ({ id,
+    path: ['properties', id], name: id, valueType: { type: 'double' } })) }))
+  t.after(() => setSceneTestRequestHandler(undefined))
+  const scene = JSON.parse(JSON.stringify(buildRequest(await withTriggerFields(form))))
+  const leaves = scene.trigger.multi.triggers
+  assert.deepEqual(leaves.map((item: any) => item.condition.inputs.v0.path), [['properties', 'room.temp'], ['properties', 'room.other']])
+  assert.deepEqual(leaves.map((item: any) => item.terms), [[], []])
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  const opened = toForm(scene)
+  assert.deepEqual(opened.multiTriggers?.map(item => item.propertyId), ['room.temp', 'room.other'])
+  assert.equal(opened.comparisons[0].left.property, 'p')
+  assert.deepEqual(JSON.parse(JSON.stringify(buildRequest(opened))).trigger.multi.triggers.map((item: any) => item.condition),
+    leaves.map((item: any) => item.condition))
 })

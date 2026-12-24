@@ -1,7 +1,7 @@
 import { sceneUnitLabel } from '../thingModel'
 import { isEqual } from 'lodash-es'
 import type { ObjectPropertyMetadata, ObjectSpec } from '@jetlinks-web-core/components'
-import { comparisonOperators, matchesValue, scalarLabel, targetText, scalar, type Reading, type ScalarType } from '@jetlinks-web-core/components/ProcessEditor/model'
+import { comparisonOperators, matchesValue, readingOrigin, sameReading, scalarLabel, targetText, scalar, type Reading, type ScalarType } from '@jetlinks-web-core/components/ProcessEditor/model'
 
 export type Field = {
   valueType: ScalarType
@@ -12,12 +12,17 @@ export type Field = {
   memberProvider?: string
   property?: string
 }
-export type Operand = Field & { label: string; metadata?: ObjectPropertyMetadata; providerName?: string; rootName?: string; relationNames?: string[] }
+export type Operand = Field & { fieldId?: string; origin?: string[]; label: string; metadata?: ObjectPropertyMetadata; providerName?: string; rootName?: string; relationNames?: string[] }
 export type Constant = { value: string | boolean | number | null }
 export type Comparison = { left: Operand; operator: string; right: Operand | Constant }
 export const triggerField = (reading: Reading & { metadata?: ObjectPropertyMetadata }): Operand => ({
-  label: reading.name, ...(reading.metadata && { metadata: reading.metadata }), unit: reading.unit, valueType: reading.type, path: reading.path,
+  fieldId: reading.id, ...(readingOrigin(reading) && { origin: readingOrigin(reading) }), label: reading.name, ...(reading.metadata && { metadata: reading.metadata }), unit: reading.unit, valueType: reading.type, path: reading.path,
 })
+export function matchesTrigger(field: Operand, reading?: Reading) {
+  if (!reading || !field.path) return false
+  return sameReading({ id: field.fieldId ?? reading.id, name: field.label, path: field.path, type: field.valueType,
+    unit: field.unit, origin: field.fieldId ? field.origin : readingOrigin(reading) }, reading)
+}
 export const operators: Record<string, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' }
 export const comparable = (left: Operand, right: Comparison['right'], operator: string) => {
   const a = left.metadata, b = 'value' in right ? undefined : right.metadata
@@ -34,7 +39,7 @@ export const comparable = (left: Operand, right: Comparison['right'], operator: 
   return left.valueType === right.valueType && (left.unit || '') === (right.unit || '')
 }
 
-type Label = Pick<Operand, 'label' | 'rootName' | 'relationNames'>
+type Label = Pick<Operand, 'label' | 'rootName' | 'relationNames' | 'fieldId' | 'origin'>
 type Node = Record<string, unknown>
 const record = (value: unknown): value is Node => !!value && typeof value === 'object' && !Array.isArray(value)
 const json = (value: unknown) => JSON.parse(JSON.stringify(value, (_, node) =>
@@ -43,10 +48,10 @@ const json = (value: unknown) => JSON.parse(JSON.stringify(value, (_, node) =>
 /** 编辑标签只写 options。运行时按引用绑定变量，不从显示名称猜测成员或取值路径。 */
 export function encodeConditions(rows: Comparison[]) {
   const inputs: Record<string, Field> = {}, labels: Record<string, Label> = {}
-  const reference = ({ label, rootName, relationNames, metadata: _metadata, providerName: _providerName, ...field }: Operand) => {
+  const reference = ({ label, rootName, relationNames, fieldId, origin, metadata: _metadata, providerName: _providerName, ...field }: Operand) => {
     const id = Object.keys(inputs).find(key => isEqual(inputs[key], field)) || 'v' + Object.keys(inputs).length
     inputs[id] = field
-    labels[id] = { label, rootName, ...(relationNames?.length && { relationNames }) }
+    labels[id] = { label, rootName, ...(fieldId && { fieldId, origin }), ...(relationNames?.length && { relationNames }) }
     return { type: 'reference', id, path: [] }
   }
   const operands = rows.map(({ left, operator, right }) => {
@@ -83,6 +88,7 @@ export function decodeConditions(condition: unknown, labels: Record<string, Labe
     const display = labels?.[ref.id]
     return { ...field as Field, label: display?.label || String(field.property || ref.id),
       rootName: display?.rootName,
+      ...(Array.isArray(field.path) && display?.fieldId && { fieldId: display.fieldId, ...(display.origin && { origin: display.origin }) }),
       ...(Array.isArray(display?.relationNames) && display.relationNames.every(name => typeof name === 'string') && { relationNames: display.relationNames }) }
   }
   const rows: Comparison[] = []
@@ -124,23 +130,34 @@ export function decodeBranch(branch: Record<string, any>) {
   const { value } = first.right
   const termType = comparisonTerm(first.operator, value)
   if (!termType) return
-  const reading: Reading = { id, path: first.left.path, name: first.left.label, type: first.left.valueType, unit: first.left.unit }
+  const reading: Reading = { id, ...(first.left.origin && { origin: first.left.origin }), path: first.left.path, name: first.left.label, type: first.left.valueType, unit: first.left.unit }
   return { rows, reading, term: { termType, value: value ?? undefined } }
 }
 
-export function comparisonText(row: Comparison, t: (key: string, params?: Record<string, unknown>) => string) {
-  const display = (field: Operand) => {
-    if (!field.object) return t('components.ProcessEditor.current', { name: field.label })
-    const { objectType, objectId, related } = field.object
-    const root = targetText({ type: objectType, id: objectId || '', name: field.rootName,
-      related, relationNames: field.relationNames }, t)
-    return root + t('IotSceneLinkage.summary.deviceThingModelConnector') + field.label
+type Translate = (key: string, params?: Record<string, unknown>) => string
+export function operandText(field: Operand, t: Translate) {
+  if (!field.object) return t('components.ProcessEditor.current', { name: field.label })
+  const { objectType, objectId, related } = field.object
+  const root = targetText({ type: objectType, id: objectId || '', name: field.rootName,
+    related, relationNames: field.relationNames }, t)
+  return root + t('IotSceneLinkage.summary.deviceThingModelConnector') + field.label
+}
+
+export function comparisonValue(left: Operand, right: Comparison['right'], t: Translate) {
+  if (!('value' in right)) return operandText(right, t)
+  const value = right.value
+  if (left.metadata) {
+    const label = scalarLabel(left.metadata.valueType, value)
+    if (label) return label
   }
-  const literal = (value: Constant['value']) => typeof value === 'boolean'
-    ? t('components.ProcessEditor.' + value) : [value, typeof value === 'number' && row.left.unit ? sceneUnitLabel(row.left.unit) : undefined].join(' ').trim()
+  if (typeof value === 'boolean') return t('components.ProcessEditor.' + value)
+  return [value, typeof value === 'number' && left.unit ? sceneUnitLabel(left.unit) : undefined].join(' ').trim()
+}
+
+export function comparisonText(row: Comparison, t: Translate) {
   const term = comparisonTerm(row.operator, 'value' in row.right ? row.right.value : undefined)
   return t('IotSceneLinkage.sentence.comparison', {
-    left: display(row.left), term: t('IotSceneLinkage.term.' + term),
-    right: 'value' in row.right ? (row.left.metadata && scalarLabel(row.left.metadata.valueType, row.right.value)) || literal(row.right.value) : display(row.right),
+    left: operandText(row.left, t), term: t('IotSceneLinkage.term.' + term),
+    right: comparisonValue(row.left, row.right, t),
   }).trim()
 }

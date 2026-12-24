@@ -1,58 +1,152 @@
 <script setup lang="ts">
-import { sceneUnitLabel } from '../thingModel'
-import { computed, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ProcessComparison, ProcessPhrase, type ObjectPropertyMetadata } from '@jetlinks-web-core/components'
+import { useEditorDismiss } from '@jetlinks-web-core/components/InlineEditSurface/useEditorDismiss'
+import { comparisonOperators, scalar, type TriggerObject, type Reading } from '@jetlinks-web-core/components/ProcessEditor/model'
+import { sceneUnitLabel } from '../thingModel'
 import ConditionOperand from './ConditionOperand.vue'
-import { comparable, operators, type Comparison, type Operand } from './conditions'
-import { comparisonOperators, type TriggerObject, type Reading } from '@jetlinks-web-core/components/ProcessEditor/model'
+import { comparable, comparisonValue, matchesTrigger, operandText, triggerField, type Comparison, type Operand } from './conditions'
 
-const props = defineProps<{ initial?: Comparison; subject?: TriggerObject; reading?: Reading }>()
-const emit = defineEmits<{ cancel: []; apply: [value: Comparison] }>()
+const props = defineProps<{ initial?: Comparison; subject?: TriggerObject; reading?: Reading; disabled?: boolean; editing: boolean }>()
+const emit = defineEmits<{ edit: []; cancel: []; remove: []; apply: [row: Comparison] }>()
 const { t } = useI18n()
-const left = shallowRef<Operand>(), field = shallowRef<Operand>()
-const operator = ref(props.initial?.operator || 'eq')
-const initial = props.initial?.right
-const constant = ref(!initial || 'value' in initial)
-const literal = ref(initial && 'value' in initial ? initial.value : undefined)
-const right = computed(() => constant.value ? literal.value == null ? undefined : { value: literal.value } : field.value)
-const comparisons = computed(() => left.value?.metadata ? comparisonOperators(left.value.metadata)
-  : left.value?.valueType === 'number' ? Object.keys(operators) : ['eq', 'ne'])
-watch(comparisons, keys => { if (left.value && !keys.includes(operator.value)) operator.value = 'eq' })
-const choices = computed(() => left.value?.metadata?.valueType.type === 'enum'
-  ? left.value.metadata.valueType.elements?.map(item => ({ value: item.value, label: item.text })) : undefined)
-const result = computed(() => left.value && right.value && comparable(left.value, right.value, operator.value)
-  ? { left: left.value, right: right.value, operator: operator.value } : undefined)
+const panel = ref<HTMLElement>()
+const active = ref<'left' | 'operator' | 'value' | 'reference'>()
+const draft = shallowRef<Partial<Comparison>>({})
+const row = computed(() => props.editing ? draft.value : props.initial || {})
+const left = computed(() => row.value.left)
+const right = computed(() => row.value.right)
+const operator = computed(() => row.value.operator || 'eq')
+const literal = computed(() => right.value && 'value' in right.value ? right.value.value : undefined)
+const sourceChanged = computed(() => !!left.value?.path && !!props.reading && !matchesTrigger(left.value, props.reading))
+const field = computed<ObjectPropertyMetadata | undefined>(() => {
+  const current = left.value
+  if (!current || sourceChanged.value) return
+  return current.metadata || { id: current.property || current.fieldId || current.label, name: current.label,
+    valueType: { type: current.valueType === 'number' ? 'double' : current.valueType, unit: current.unit } }
+})
+const choices = computed(() => {
+  if (!field.value) return []
+  const keys: string[] = [...comparisonOperators(field.value)]
+  if (left.value?.valueType === 'string' && field.value.valueType.type !== 'enum' && (!right.value || 'value' in right.value))
+    keys.push('like', 'nlike')
+  return keys.map(value => ({ value, label: t(['like', 'nlike'].includes(value)
+    ? 'IotSceneLinkage.term.' + value : 'components.ProcessEditor.' + value) }))
+})
+const valid = computed(() => !sourceChanged.value && left.value && (!left.value.path || !!props.reading) && right.value && comparable(left.value, right.value, operator.value))
+const current = computed(() => right.value && !('value' in right.value) ? right.value : undefined)
+const text = computed(() => left.value && right.value ? comparisonValue(left.value, right.value, t) : t('components.ProcessEditor.fill'))
+const incomplete = ref(false)
+function finish() {
+  if (!valid.value || !left.value || !right.value) {
+    incomplete.value = true
+    return false
+  }
+  emit('apply', { left: left.value, operator: operator.value, right: right.value })
+  return true
+}
+function open(word: NonNullable<typeof active.value>) {
+  if (!props.editing) {
+    draft.value = { ...props.initial }
+    emit('edit')
+  }
+  incomplete.value = false
+  active.value = word === 'value' && current.value ? 'reference' : word
+}
+watch(() => props.editing, editing => {
+  if (!editing) {
+    active.value = undefined
+    incomplete.value = false
+  } else if (!props.initial) {
+    draft.value = props.reading ? { left: triggerField(props.reading) } : {}
+    active.value = props.reading ? 'operator' : 'left'
+  }
+}, { immediate: true })
+function chooseLeft(value: Operand) {
+  draft.value = { ...draft.value, left: value }
+  if (!choices.value.some(item => item.value === operator.value)) draft.value = { left: value }
+  if (valid.value) finish()
+  else {
+    draft.value = { left: value, operator: operator.value }
+    active.value = 'operator'
+  }
+}
+function select(operator: string) {
+  draft.value = { ...draft.value, operator }
+  if (valid.value) finish()
+  else active.value = 'value'
+}
+function change(value: unknown) {
+  draft.value = { ...draft.value, right: scalar(value) ? { value } : undefined }
+}
+function reference(value: Operand) {
+  draft.value = { ...draft.value, right: value }
+  finish()
+}
+function cancel() {
+  const trigger = panel.value?.querySelector<HTMLElement>('button[aria-expanded=true]')
+  emit('cancel')
+  void nextTick(() => (trigger?.isConnected ? trigger : panel.value?.querySelector('button'))?.focus({ preventScroll: true }))
+}
+watch([active, panel], ([part, root]) => {
+  if (part === 'value') root?.querySelector<HTMLElement>('input,textarea')?.focus({ preventScroll: true })
+}, { flush: 'post' })
+useEditorDismiss({ active: computed(() => props.editing), panel, anchor: () => panel.value,
+  dismiss(escape) { if (escape) cancel(); else finish() } })
+defineExpose({ finish })
 </script>
 
 <template>
-  <a-modal open :width="540" :mask-closable="false" :title="t('IotSceneLinkage.compare.title')"
-    :ok-button-props="{ disabled: !result }" @cancel="emit('cancel')" @ok="result && emit('apply', result)">
-    <div class="comparison-editor">
-      <ConditionOperand :initial="props.initial?.left" :subject="subject" :reading="reading"
-        @change="left = $event" />
-      <a-select v-model:value="operator" :aria-label="t('IotSceneLinkage.compare.operator')" style="min-width: 110px">
-        <a-select-option v-for="key in comparisons" :key="key" :value="key">{{ t('components.ProcessEditor.' + key) }}</a-select-option>
-      </a-select>
-      <a-radio-group v-model:value="constant" size="small" button-style="solid">
-        <a-radio-button :value="true">{{ t('IotSceneLinkage.compare.literal') }}</a-radio-button>
-        <a-radio-button :value="false">{{ t('IotSceneLinkage.compare.property') }}</a-radio-button>
-      </a-radio-group>
-      <ConditionOperand v-if="!constant" :initial="initial && !('value' in initial) ? initial : undefined"
-        :subject="subject" @change="field = $event" />
-      <a-select v-else-if="choices" v-model:value="literal" :options="choices" :placeholder="t('components.ProcessEditor.selectReference')" />
-      <a-input-number v-else-if="left?.valueType === 'number'" v-model:value="literal" style="width: 100%" :addon-after="left.unit && sceneUnitLabel(left.unit)" />
-      <a-select v-else-if="left?.valueType === 'boolean'" v-model:value="literal"
-        :options="[{ value: true, label: t('components.ProcessEditor.true') }, { value: false, label: t('components.ProcessEditor.false') }]" />
-      <a-input v-else v-model:value="literal" :maxlength="512" :disabled="!left" />
-      <div v-if="left && right && !result" role="alert">{{ t('IotSceneLinkage.compare.mismatch') }}</div>
-      <small v-else-if="left?.object?.related || (!constant && field?.object?.related)">{{ t('IotSceneLinkage.compare.unique') }}</small>
-      <small v-else>{{ t('IotSceneLinkage.compare.hint') }}</small>
+  <div ref="panel" class="comparison-row" @keydown.esc.prevent.stop="cancel">
+    <div class="words">
+      <strong>{{ t('IotSceneLinkage.rule.and') }}</strong>
+      <a-popover placement="bottomLeft" trigger="click" :open="active === 'left'">
+        <template #content>
+          <ConditionOperand v-if="active === 'left'" :initial="left" :reading="reading" :subject="subject"
+            :operator="operator" @select="chooseLeft" @keydown.esc="cancel" />
+        </template>
+        <ProcessPhrase :text="left ? operandText(left, t) : t('IotSceneLinkage.compare.choose')" :disabled="disabled"
+          :expanded="active === 'left'" @edit="open('left')" />
+      </a-popover>
+      <ProcessComparison v-if="left" :operator="operator" :choices="choices" :active="active"
+        :field="active === 'value' ? field : undefined" :value="literal" :numeric="typeof literal === 'number' && field?.valueType.type !== 'enum'"
+        :unit="left.unit && sceneUnitLabel(left.unit)" :text="text" :incomplete="incomplete" :disabled="disabled || sourceChanged"
+        @edit="open" @dismiss="cancel" @select="select" @change="change" @enter="finish">
+        <template v-if="!['like', 'nlike'].includes(operator)" #valueMenu>
+          <div @keydown.esc.prevent.stop="cancel">
+            <template v-if="active === 'reference'">
+              <ConditionOperand :initial="current" :left="left" :operator="operator" :subject="subject" @select="reference" />
+              <a-button type="link" size="small" @click="change(undefined); active = 'value'">
+                {{ t('IotSceneLinkage.compare.enter') }}
+              </a-button>
+            </template>
+            <a-button v-else type="link" size="small" @click="active = 'reference'">
+              <AIcon type="SwapOutlined" />{{ t('IotSceneLinkage.compare.other') }}
+            </a-button>
+          </div>
+        </template>
+      </ProcessComparison>
     </div>
-  </a-modal>
+    <div class="row-tools">
+      <a-button v-if="editing" type="link" size="small" :disabled="!valid" :aria-label="t('components.ProcessEditor.apply')" @click="finish">
+        <AIcon type="CheckOutlined" />
+      </a-button>
+      <a-button type="text" size="small" :disabled="disabled" :aria-label="t(editing ? 'components.ProcessEditor.cancel' : 'components.ProcessEditor.delete')"
+        @click="editing ? cancel() : emit('remove')"><AIcon type="CloseOutlined" /></a-button>
+    </div>
+    <span v-if="sourceChanged || (incomplete && !valid)" role="alert">
+      {{ t(sourceChanged ? 'IotSceneLinkage.compare.changed' : 'IotSceneLinkage.compare.mismatch') }}
+    </span>
+  </div>
 </template>
 
 <style scoped>
-.comparison-editor { display: grid; gap: 14px; padding: 10px 0; max-height: 65vh; overflow: auto; grid-template-columns: minmax(0, 1fr); }
-.comparison-editor small { color: var(--ant-color-text-secondary, #606b7b); }
-.comparison-editor [role=alert] { color: var(--ant-color-error, #c63737); }
+.comparison-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; width: 100%; align-items: start; gap: 4px; }
+.words { display: flex; align-items: center; min-height: 32px; gap: 2px; flex-wrap: wrap; }
+.words strong { margin-inline-end: 4px; }
+.row-tools { display: flex; justify-content: flex-end; align-items: center; width: 52px; min-height: 32px; }
+.row-tools :deep(button) { padding-inline: 4px; }
+.row-tools :deep(.ant-btn-text) { color: var(--jet-theme-text-secondary, var(--ant-color-text-secondary)); }
+[role=alert] { grid-column: 1 / -1; color: var(--ant-color-error); font-size: 14px; }
 </style>

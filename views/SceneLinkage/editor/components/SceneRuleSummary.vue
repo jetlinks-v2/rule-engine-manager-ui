@@ -1,5 +1,5 @@
 <template>
-  <slot v-if="$slots.default" :triggers="triggerPhrases" :conditions="conditionSummaries" />
+  <slot v-if="$slots.default" :triggers="triggerPhrases" :conditions="conditionSummaries" :comparisons="displayRows" />
   <div v-else-if="showSnapshot" class="scene-rule-summary scene-rule-summary--snapshot"><span class="scene-rule-summary__snapshot">{{ snapshot }}</span></div>
   <div v-else class="scene-rule-summary">
     <div v-if="triggerForms.length" class="scene-rule-summary__clause scene-rule-summary__clause--trigger">
@@ -31,9 +31,9 @@ import { hasCalendarTimer, useTimerCalendarTags } from '../../../Scene/Save/comp
 import { quickTriggerSummaryParts } from '../quickTriggerSummary'
 import { actionNodeSummaryParts } from '../actionNodeSummary'
 import { conditionNodeSummaryParts } from '../conditionNodeSummary'
-import { comparisonText } from '../operations/conditions'
+import { comparisonText, matchesTrigger, triggerField } from '../operations/conditions'
 import { operandTarget } from '../operations/service'
-import { useTargetLabels } from '@jetlinks-web-core/components/ProcessEditor/model'
+import { useTargetLabels, type Reading, type TriggerObject } from '@jetlinks-web-core/components/ProcessEditor/model'
 import { summaryField, summaryPartsText } from '../summaryParts'
 import { computed, ref, watch, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -44,7 +44,7 @@ import { deviceTriggerTargetParts } from '../triggerNodeSummary'
 import { formatDeviceScopeText, formatDeviceScopeTitle, formatProductScopeText, type SceneDeviceScopeValue } from '../deviceScopeLabel'
 import { getValueType, toThingModelOptions } from '../thingModel'
 
-const props = defineProps({ processSummary: String, form: { type: Object as PropType<SceneLinkageForm>, required: true }, users: { type: Array as PropType<SceneNotifyUser[]>, default: () => [] } })
+const props = defineProps({ reading: Object as PropType<Reading>, subject: Object as PropType<TriggerObject>, processSummary: String, form: { type: Object as PropType<SceneLinkageForm>, required: true }, users: { type: Array as PropType<SceneNotifyUser[]>, default: () => [] } })
 const emit = defineEmits<{
   (event: 'change', value: string): void
   (event: 'title-change', value: string): void
@@ -106,17 +106,24 @@ const triggerPhrases = computed(() => triggerForms.value.map(form => {
 }))
 const triggerSummaries = computed(() => triggerPhrases.value.filter(item => item.text))
 // 路径名称随当前语言解析。只更新展示，不能改写已保存的选择。
-const related = computed(() => props.form.comparisons.flatMap(({ left, right }) =>
-  [left, ...('value' in right ? [] : [right])].filter(field => field.object?.related)))
-const paths = useTargetLabels(related, locale, async (reader, field) => {
-  const target = operandTarget(field)
-  const relationNames = target && await reader.path(target)
-  return relationNames ? { ...field, relationNames } : field
-})
-// 仅触发设置中的生效时段受开关影响，单独添加的时间条件仍参与规则。
-const conditionSummaries = computed(() => props.form.comparisons.map(row => {
-  const value = comparisonText({ ...row, left: paths.value.get(row.left) || row.left,
-    right: 'value' in row.right ? row.right : paths.value.get(row.right) || row.right }, t)
+const selected = computed(() => props.form.comparisons.flatMap(({ left, right }) =>
+  [left, ...('value' in right ? [] : [right])].filter(field => field.object)))
+const subject = computed(() => props.subject)
+const labels = useTargetLabels(selected, locale, async (reader, field) => {
+  const target = operandTarget(field, props.subject)
+  if (!target) return field
+  const [names, fields] = await Promise.all([reader.path(target), reader.properties(target, true).catch(() => [])])
+  const current = fields.find(item => item.memberProvider === field.memberProvider && item.property === field.property)
+  return { ...field, ...(names && { relationNames: names }),
+    ...(current && { label: current.label, metadata: current.metadata }) }
+}, subject)
+const displayRows = computed(() => props.form.comparisons.map(({ left, right, operator }) => ({
+  left: props.reading && matchesTrigger(left, props.reading) ? triggerField(props.reading) : labels.value.get(left) || left,
+  right: 'value' in right ? right : labels.value.get(right) || right,
+  operator,
+})))
+const conditionSummaries = computed(() => displayRows.value.map(row => {
+  const value = comparisonText(row, t)
   return { value, title: value, parts: [summaryField(value)] }
 }).concat(props.form.additionalConditions
   .filter(condition => condition.type !== 'timeRange' || condition.source !== 'effective-period' || props.form.debounceEnabled)

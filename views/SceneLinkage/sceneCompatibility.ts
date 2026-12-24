@@ -79,6 +79,12 @@ export function isValidCollectorAction(config: unknown): boolean {
     || (config.handlerType === 'write' && config.value !== undefined && config.value !== null && config.value !== '')
 }
 
+function validLeafCondition(item: SceneRecord) {
+  const decoded = decodeBranch(item)
+  return !!decoded?.reading && !decoded.rows.length && !asArray(item.terms).length
+    && ['reportProperty', 'reportEvent'].includes(item.trigger.device?.operation?.operator)
+}
+
 function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
   const type = String(trigger.type || '')
   if (!SUPPORTED_TRIGGERS.has(type)) return unsupported('IotSceneLinkage.message.unsupportedTrigger')
@@ -98,6 +104,7 @@ function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
     if (!triggers.length || triggers.some(item => !isRecord(item.trigger)
       || item.trigger.type === 'collector' || item.trigger.type === 'metric'
       || !validateTrigger(item.trigger).supported
+      || (item.condition != null && !validLeafCondition(item))
       || asArray(item.terms).some(term => !isSupportedTerm(term)))) {
       return unsupported('IotSceneLinkage.message.unsupportedTrigger')
     }

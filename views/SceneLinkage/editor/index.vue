@@ -31,7 +31,7 @@
                 </template>
                 <template v-if="form.legacyActions" #preview><SceneRuleSummary :form="form" :users="notifyUsers" @change="form.summary = $event" @title-change="form.summaryTitle = $event" /></template>
                 <section v-if="!form.legacyActions" class="scene-editor__section">
-                    <SceneRuleSummary :form="form" :process-summary="processEditor?.summary" v-slot="{ triggers, conditions }"
+                    <SceneRuleSummary :form="form" :process-summary="processEditor?.summary" :reading="operations.reading.value" :subject="operations.target.value" v-slot="{ triggers, comparisons }"
                                       @change="form.summary = $event" @title-change="form.summaryTitle = $event">
                         <div class="scene-steps">
                             <div class="scene-step">
@@ -63,10 +63,11 @@
                             <div class="scene-step">
                                 <span class="scene-step__icon"><AIcon type="FilterOutlined" /></span>
                                 <div class="scene-step__body scene-conditions">
-                                    <template v-for="(_, index) in form.comparisons" :key="'comparison-' + index">
-                                        <ProcessPhrase :prefix="t('IotSceneLinkage.rule.and')" :text="conditions[index].value" :disabled="editingStep" removable
-                                            @edit="comparisonIndex = index" @remove="form.comparisons.splice(index, 1)" />
-                                    </template>
+                                    <ComparisonEditor v-for="(row, index) in comparisons" :key="index" ref="comparisonEditors"
+                                        :initial="row" :subject="operations.target.value" :reading="operations.reading.value"
+                                        :editing="comparisonIndex === index" :disabled="editingStep && comparisonIndex !== index"
+                                        @edit="comparisonIndex = index" @cancel="comparisonIndex = undefined"
+                                        @apply="applyComparison" @remove="form.comparisons.splice(index, 1)" />
                                     <SceneConditionRow v-for="item in quickConditions" :key="item.index" :condition="item.condition"
                                         :index="item.index" :auto-open="autoOpenConditionIndex === item.index"
                                         @update="updateCondition(item.index, $event)" @opened="autoOpenConditionIndex = undefined"
@@ -74,7 +75,10 @@
                                         <ProcessPhrase :prefix="t('IotSceneLinkage.rule.and')" :text="summaryPartsText(parts) || t('IotSceneLinkage.editor.addCondition')" :disabled="editingStep" removable
                                             @edit="edit" @remove="form.additionalConditions.splice(item.index, 1)" />
                                     </SceneConditionRow>
-                                    <a-button type="link" size="small" :disabled="editingStep || !hasTrigger" @click="comparisonIndex = form.comparisons.length">
+                                    <ComparisonEditor v-if="comparisonIndex === form.comparisons.length" ref="newComparison" editing
+                                        :subject="operations.target.value" :reading="operations.reading.value"
+                                        @cancel="comparisonIndex = undefined" @apply="applyComparison" />
+                                    <a-button v-else type="link" size="small" :disabled="editingStep || !hasTrigger" @click="comparisonIndex = form.comparisons.length">
                                         <AIcon type="PlusOutlined" />{{ t('IotSceneLinkage.sentence.condition') }}
                                     </a-button>
                                 </div>
@@ -110,15 +114,15 @@
 			<section class="scene-editor__section scene-editor__rule-group scene-editor__rule-group--condition">
 				<header class="scene-editor__rule-group-header"><AIcon class="scene-editor__section-symbol" type="FilterOutlined" aria-hidden="true" /><h3>{{ $t('IotSceneLinkage.editor.conditionSectionTitle') }}</h3><span class="scene-editor__optional">{{ $t('IotSceneLinkage.editor.optional') }}</span><a-tooltip :title="$t('IotSceneLinkage.editor.conditionGroupDescription')"><a-button type="text" size="small" :aria-label="$t('IotSceneLinkage.editor.conditionGroupDescription')"><AIcon type="QuestionCircleOutlined" /></a-button></a-tooltip></header>
 				<div class="scene-editor__rule-group-body">
-                <article v-for="(row, index) in form.comparisons" :key="'comparison-' + index"
-                         class="scene-editor__rule-card scene-editor__rule-card--condition">
-                  <a-button type="link" class="scene-comparison" @click="comparisonIndex = index">{{ comparisonText(row, t) }}</a-button>
-                  <a-button type="text" danger :aria-label="t('IotSceneLinkage.action.delete')" @click="form.comparisons.splice(index, 1)">
-                    <AIcon type="DeleteOutlined" />
-                  </a-button>
-                </article>
-                <p v-if="form.comparisons.length && hasError('condition')" class="scene-editor__error-message">{{ errorMessage('condition') }}</p>
-				<SceneConditionRow v-for="item in quickConditions" :key="item.index" :condition="item.condition" :auto-open="autoOpenConditionIndex === item.index"
+                <ComparisonEditor v-for="(row, index) in form.comparisons" :key="index" ref="comparisonEditors"
+                  :initial="row" :subject="operations.target.value" :reading="operations.reading.value"
+                  :editing="comparisonIndex === index" :disabled="editingStep && comparisonIndex !== index"
+                  @edit="comparisonIndex = index" @cancel="comparisonIndex = undefined"
+                  @apply="applyComparison" @remove="form.comparisons.splice(index, 1)" />
+                <ComparisonEditor v-if="comparisonIndex === form.comparisons.length" ref="newComparison" editing
+                  :subject="operations.target.value" :reading="operations.reading.value"
+                  @cancel="comparisonIndex = undefined" @apply="applyComparison" />
+                <SceneConditionRow v-for="item in quickConditions" :key="item.index" :condition="item.condition" :auto-open="autoOpenConditionIndex === item.index"
 					                   :index="item.index"
 					                   :invalid="hasError('condition')"
 					                   :error-message="errorMessage('condition')" @update="updateCondition(item.index, $event)"
@@ -342,9 +346,6 @@
 				</template>
 			</div>
 		</a-modal>
-		<ComparisonEditor v-if="comparisonIndex !== undefined" :initial="form.comparisons[comparisonIndex]"
-          :subject="operations.target.value" :reading="operations.reading.value"
-          @cancel="comparisonIndex = undefined" @apply="applyComparison" />
 		<ConditionPickerModal
 			:open="conditionVisible" :legacy="form.legacyActions"
             @compare="conditionVisible = false; comparisonIndex = form.comparisons.length"
@@ -391,9 +392,9 @@ import { hasUnsupportedLegacyAction, hasUnsupportedLegacyAlarmAction } from '../
 import ActionPickerModal from './components/ActionPickerModal.vue'
 import { ProcessEditor, ProcessPhrase } from '@jetlinks-web-core/components'
 import { targetReader } from '@jetlinks-web-core/components/ProcessEditor/model'
-import { checkConditions, eventOutputs, usesTriggerReading } from './operations/service'
+import { checkConditions, eventOutputs, usesTriggerReading, withTriggerFields } from './operations/service'
 import ComparisonEditor from './operations/ComparisonEditor.vue'
-import { comparisonText, type Comparison } from './operations/conditions'
+import type { Comparison } from './operations/conditions'
 import { useSceneOperations } from './operations/useSceneOperations'
 import CollectorActionModal from '../../Scene/Save/action/Collector/index.vue'
 import CollectorTriggerModal from '../../Scene/Save/Collector/AddModal.vue'
@@ -446,7 +447,8 @@ const showEditorModeSwitch = computed(() => isPrivateDeployment() && !!route.par
 const detailDirty = ref(false)
 // 确认切换模式会清空配置，仍属于尚未保存的修改，不能被目标模式的新基线抹去。
 const modeResetDirty = ref(false)
-const hasUnsavedChanges = computed(() => !loadingScene.value && (modeResetDirty.value || (editorMode.value === 'detail' ? detailDirty.value : quickChanges.dirty.value)))
+const comparisonIndex = ref<number>()
+const hasUnsavedChanges = computed(() => !loadingScene.value && (modeResetDirty.value || (editorMode.value === 'detail' ? detailDirty.value : quickChanges.dirty.value || comparisonIndex.value !== undefined)))
 const detailedEditor = ref<InstanceType<typeof DetailedSceneEditor>>()
 const delaySubmitted = ref(false)
 const triggerEditorError = ref<string>()
@@ -584,8 +586,9 @@ const processInputs = computed(() => actionProviders.value.some(item => item.pro
 const processEditor = ref<InstanceType<typeof ProcessEditor>>()
 const operations = useSceneOperations(form, supportedActions, reliableExecution, triggerProviders, processInputs)
 const canRemoveTrigger = computed(() => isEditing.value || (form.multiTriggers?.length || 0) > 1)
-const editingStep = computed(() => operations.editing.value !== undefined)
-const comparisonIndex = ref<number>()
+const comparisonEditors = ref<InstanceType<typeof ComparisonEditor>[]>([])
+const newComparison = ref<InstanceType<typeof ComparisonEditor>>()
+const editingStep = computed(() => operations.editing.value !== undefined || comparisonIndex.value !== undefined)
 function applyComparison(row: Comparison) {
   if (comparisonIndex.value === undefined) return
   form.comparisons.splice(comparisonIndex.value, 1, row)
@@ -1009,6 +1012,10 @@ async function validate() {
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && !condition.ranges.length)) return invalid('condition', 'IotSceneLinkage.message.timeRangeRequired')
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && condition.ranges.some(range => range.start === range.end))) return invalid('condition', 'IotSceneLinkage.message.timeRangeInvalid')
   if (form.additionalConditions.some(condition => condition.type === 'deviceProperty' && isEmptyValue(condition.value))) return invalid('condition', 'IotSceneLinkage.message.conditionValueRequired')
+  if (comparisonIndex.value !== undefined) {
+    const current = newComparison.value || comparisonEditors.value.find(editor => editor.$props.editing)
+    if (!current?.finish()) return invalid('condition', 'IotSceneLinkage.compare.mismatch')
+  }
   if (!operations.finishEditing()) return false
   if (!form.actions.length) return invalid('action', 'IotSceneLinkage.message.actionRequired')
   if (form.triggerKind === 'metric') {
@@ -1198,7 +1205,14 @@ async function save(navigate: boolean | Event = true) {
       onlyMessage(t(validation.message), 'warning')
       return
     }
-    const scene = mergeQuickDraft(quickProjectionBase.value, buildRequest(form, conditionColumns, operations.reading.value))
+    const checked = await withTriggerFields(form).catch(() => undefined)
+    if (!checked) {
+      validation.field = 'trigger'
+      validation.message = 'IotSceneLinkage.operations.check'
+      onlyMessage(t(validation.message), 'warning')
+      return
+    }
+    const scene = mergeQuickDraft(quickProjectionBase.value, buildRequest(checked, conditionColumns, operations.reading.value))
     canonicalDraft.value = scene
     await persistCanonicalDraft(scene)
     leaveGuard.markSaved()

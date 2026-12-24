@@ -42,6 +42,10 @@ export function quickTriggerSummaryParts(form: QuickTriggerSummaryForm, t: Summa
     return parts.filter((part, index) => index < parts.length - 1 || part.text.trim())
   }
   if (!form.triggerKind) return []
+  if (form.triggerKind === 'property' && form.termType === 'notnull') {
+    return localizedSummaryParts(t, 'IotSceneLinkage.sentence.propertyReport',
+      { target, property: labels.property || form.propertyName || form.propertyId }, { target: targetParts })
+  }
   if (form.triggerKind === 'property') return comparison([...targetParts, summaryPlainText(t('IotSceneLinkage.summary.deviceThingModelConnector')),
     summaryField(labels.property || form.propertyName || form.propertyId)], form.termType, form.termValue)
   if (form.triggerKind === 'event') return comparison([...targetParts, summaryPlainText(t('IotSceneLinkage.summary.report')),

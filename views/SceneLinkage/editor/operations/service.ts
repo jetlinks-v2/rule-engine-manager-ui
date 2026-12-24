@@ -1,13 +1,12 @@
 import { sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
-import { isEqual } from 'lodash-es'
-import { comparable, triggerComparison, triggerField, type Operand } from './conditions'
+import { comparable, matchesTrigger, triggerComparison, triggerField, type Operand } from './conditions'
 import { querySceneTriggerFields, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo, type SceneTriggerField } from '../../../../api/scene-linkage'
 import { getSceneCompatibility } from '../../sceneCompatibility'
-import { PROCESS_EXECUTOR, buildTrigger, fixedTriggerDevice, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
+import { PROCESS_EXECUTOR, buildTrigger, fixedTriggerDevice, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { MetricConfig } from '../../../../components/Metric/types'
 import {
-  integerSource, flatten, inputField, readProcess, validateProcess, SUBJECT, targetReader,
+  sameReading, integerSource, flatten, inputField, readProcess, validateProcess, SUBJECT, targetReader,
   type Step, type OperationTarget, type Reading, type TriggerObject,
 } from '@jetlinks-web-core/components/ProcessEditor/model'
 
@@ -85,11 +84,29 @@ export const usesTriggerReading = (form: SceneLinkageForm, steps: Step[]) =>
   !!form.triggerReading || steps.some(step => !('kind' in step) && step.args.some(arg => arg.reading))
     || form.comparisons.some(row => row.left.path || ('path' in row.right && row.right.path))
 
+/** 各叶子独立声明读数。未配置阈值的事件、时间和历史动作保留原语义。 */
+export async function withTriggerFields(form: SceneLinkageForm) {
+  if (!form.multiTriggers?.length || form.legacyActions) return form
+  const multiTriggers = await Promise.all(form.multiTriggers.map(async item => {
+    const leaf = { ...form, ...item, multiTriggers: undefined, additionalConditions: [] }
+    const source = readingSource(leaf)
+    const threshold = leaf.triggerKind === 'event'
+      ? hasTriggerTerm(leaf.eventTermType, leaf.eventTermValue)
+      : hasTriggerTerm(leaf.termType, leaf.termValue)
+    if (!source || !threshold) return { ...item, triggerReading: undefined }
+    const reading = await loadReading(source)
+    if (!reading || !await checkConditions({ ...leaf, comparisons: [], triggerReading: item.triggerReading || reading }, reading))
+      throw new Error('Invalid trigger field')
+    return { ...item, triggerReading: reading }
+  }))
+  return { ...form, multiTriggers }
+}
+
 export async function checkSceneOperations(scene: SavedRule) {
   if (scene.options?.editorMode !== 'quick') return true
   try {
     if (scene.branches?.some(branch => branch.condition != null) && !getSceneCompatibility(scene).supported) return false
-    const form = toForm(scene)
+    const form = await withTriggerFields(toForm(scene))
     if (form.triggerKind === 'metric') {
       if (!form.metric?.configId || !form.metric.outputId) return false
       form.metric = await currentMetric(form.metric)
@@ -151,8 +168,7 @@ export function operandTarget(field?: Operand, subject?: TriggerObject): Operati
 
 export async function checkConditions(form: SceneLinkageForm, reading?: Reading, read = targetReader()) {
   try {
-    if (form.triggerReading && (!reading || !isEqual(form.triggerReading.path, reading.path)
-      || form.triggerReading.type !== reading.type || (form.triggerReading.unit || '') !== (reading.unit || ''))) return false
+    if (form.triggerReading && (!reading || !sameReading(form.triggerReading, reading))) return false
     if (form.triggerReading && reading) {
       const condition = form.triggerKind === 'event'
         ? triggerComparison(reading, form.eventTermType || 'eq', form.eventTermValue)
@@ -162,8 +178,7 @@ export async function checkConditions(form: SceneLinkageForm, reading?: Reading,
     // 保存和启用均以刚读到的声明为准。草稿不能代替真实值域或当前实例。
     async function resolve(field: Operand) {
       if (field.path) {
-        if (reading && isEqual(field.path, reading.path) && field.valueType === reading.type
-          && (field.unit || '') === (reading.unit || '')) return triggerField(reading)
+        if (reading && matchesTrigger(field, reading)) return triggerField(reading)
         return
       }
       const target = operandTarget(field)

@@ -1,64 +1,73 @@
 <script setup lang="ts">
-import { sceneUnitLabel } from '../thingModel'
 import { computed, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ObjectTargetPicker } from '@jetlinks-web-core/components'
+import { SUBJECT, targetReader, type TriggerObject, type OperationTarget, type Reading } from '@jetlinks-web-core/components/ProcessEditor/model'
+import { sceneUnitLabel } from '../thingModel'
 import { operandTarget } from './service'
-import { triggerField, type Operand } from './conditions'
-import { targetReader, type TriggerObject, type OperationTarget, type Reading } from '@jetlinks-web-core/components/ProcessEditor/model'
+import { triggerField, comparable, operandText, type Operand } from './conditions'
 
-const props = defineProps<{ initial?: Operand; subject?: TriggerObject; reading?: Reading }>()
-const emit = defineEmits<{ change: [value?: Operand] }>()
-const { t } = useI18n()
-const mode = ref(props.initial?.object || !props.reading ? 'object' : 'trigger')
+const props = defineProps<{ initial?: Operand; subject?: TriggerObject; reading?: Reading; left?: Operand; operator: string }>()
+defineEmits<{ select: [value: Operand] }>()
+const { t, locale } = useI18n()
+const start = operandTarget(props.initial, props.subject) || (props.subject && { ...props.subject, id: SUBJECT })
 const target = shallowRef<OperationTarget>()
-const options = shallowRef<Operand[]>([])
-const selected = ref<number>()
+const fields = shallowRef<Operand[]>([])
 const loading = ref(false), failed = ref(false), retry = ref(0)
-const current = computed(() => mode.value === 'trigger'
-  ? props.reading && triggerField(props.reading)
-  : selected.value === undefined ? undefined : options.value[selected.value])
-watch(current, value => emit('change', value), { immediate: true })
-watch([target, mode, retry], async ([root, kind], _, onCleanup) => {
-  options.value = []
-  selected.value = undefined
+const search = ref('')
+const options = computed(() => fields.value.filter(field => !props.left || comparable(props.left, field, props.operator)))
+const visible = computed(() => options.value.filter(field => field.label.toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())))
+watch([target, locale, retry], async ([root], _, cleanup) => {
+  search.value = ''
+  fields.value = []
   failed.value = false
-  if (!root || kind !== 'object') return
+  loading.value = !!root
+  if (!root) return
   const controller = new AbortController()
-  onCleanup(() => controller.abort())
-  loading.value = true
+  cleanup(() => controller.abort())
   try {
-    const fields = await targetReader(props.subject, controller.signal).properties(root, true)
-    if (controller.signal.aborted) return
-    options.value = fields
-    const index = fields.findIndex(item => item.memberProvider === props.initial?.memberProvider && item.property === props.initial?.property)
-    if (index >= 0) selected.value = index
+    const values = await targetReader(props.subject, controller.signal).properties(root, true)
+    if (!controller.signal.aborted) fields.value = values
   } catch { if (!controller.signal.aborted) failed.value = true }
   finally { if (!controller.signal.aborted) loading.value = false }
 })
 </script>
 
 <template>
-  <div class="condition-operand">
-    <a-radio-group v-if="reading" v-model:value="mode" size="small" button-style="solid">
-      <a-radio-button value="trigger">{{ t('IotSceneLinkage.compare.trigger') }}</a-radio-button>
-      <a-radio-button value="object">{{ t('IotSceneLinkage.compare.property') }}</a-radio-button>
-    </a-radio-group>
-    <span v-if="mode === 'trigger'">{{ reading?.name }} {{ reading?.unit && sceneUnitLabel(reading.unit) }}</span>
-    <template v-else>
-      <ObjectTargetPicker purpose="current" :initial="operandTarget(initial, subject)" :target="subject" @change="target = $event" />
-      <template v-if="target">
-        <a-spin v-if="loading" />
-        <a-button v-else-if="failed" type="link" @click="retry++">{{ t('IotSceneLinkage.action.retry') }}</a-button>
-        <a-select v-else-if="options.length" v-model:value="selected" show-search option-filter-prop="label"
-          :placeholder="t('IotSceneLinkage.compare.property')"
-          :options="options.map((field, value) => ({ value, label: [field.label, field.unit && sceneUnitLabel(field.unit)].filter(Boolean).join(' ') }))" />
-        <a-empty v-else :description="t('IotSceneLinkage.compare.empty')" />
+  <div class="data-picker">
+    <button v-if="reading" type="button" class="data-choice" @click="$emit('select', triggerField(reading))">
+      <AIcon type="ThunderboltOutlined" />{{ operandText(triggerField(reading), t) }}
+    </button>
+    <ObjectTargetPicker purpose="current" :initial="start" :target="subject" @change="target = $event" />
+    <template v-if="target">
+      <a-spin v-if="loading" size="small" />
+      <a-button v-else-if="failed" type="link" @click="retry++">{{ t('components.ProcessEditor.retry') }}</a-button>
+      <template v-else-if="options.length">
+        <a-input v-if="options.length > 6" v-model:value="search" allow-clear :placeholder="t('IotSceneLinkage.compare.search')" />
+        <div class="fields">
+          <button v-for="item in visible" :key="JSON.stringify([item.memberProvider, item.property])" type="button"
+            class="data-choice" @click="$emit('select', item)">
+            <span>{{ item.label }}<small v-if="item.providerName && fields.some(other => other !== item && other.label === item.label)"> · {{ item.providerName }}</small></span>
+            <small v-if="item.unit">{{ sceneUnitLabel(item.unit) }}</small>
+          </button>
+          <small v-if="!visible.length">{{ t('IotSceneLinkage.compare.noMatch') }}</small>
+        </div>
       </template>
+      <small v-else>{{ t('IotSceneLinkage.compare.empty') }}</small>
+      <small v-if="target.related">{{ t('IotSceneLinkage.compare.unique') }}</small>
     </template>
   </div>
 </template>
 
 <style scoped>
-.condition-operand { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.data-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: min(304px, 72vw); }
+.fields { max-height: min(216px, 32vh); overflow: auto; }
+.data-choice {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px;
+  border: 0; background: transparent; border-radius: var(--ant-border-radius, 6px);
+  cursor: pointer; text-align: start; font: inherit; color: inherit; overflow-wrap: anywhere;
+}
+.data-choice:hover, .data-choice:focus-visible { background: var(--jet-theme-primary-soft, var(--ant-color-primary-bg)); }
+.data-picker small { color: var(--jet-theme-text-secondary, var(--ant-color-text-secondary)); font-size: 13px; }
+.data-choice > small { margin-inline-start: auto; }
 </style>
