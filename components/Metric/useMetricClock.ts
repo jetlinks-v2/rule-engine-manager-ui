@@ -1,5 +1,6 @@
 import { computed } from 'vue'
 import { createSharedComposable, useTimestamp } from '@vueuse/core'
+import { metricValidUntil } from './presentation'
 import type { MetricValue } from './types'
 
 /** 当前读数与倒计时共用一个展示时钟，最后一个使用方离开时释放。 */
@@ -9,9 +10,9 @@ export const useMetricClock = createSharedComposable(() => useTimestamp({ interv
 export function useCurrentMetricValue(read: () => MetricValue | undefined, live = () => true) {
   const now = useMetricClock()
   const expired = computed(() => {
-    const quality = read()?.quality
-    const until = quality?.attributes?.validUntil
-    return live() && !quality?.stale && typeof until === 'number' && now.value > until
+    const value = read()
+    const until = metricValidUntil(value)
+    return live() && !value?.quality?.stale && until !== undefined && now.value > until
   })
   return computed(() => {
     const value = read()

@@ -3715,3 +3715,18 @@ test('实时读数越过有效期后时间提示、状态色和状态优先概�
     assert.equal(sample.quality.stale,undefined)
   } finally { overview.close(); normal.close() }
 })
+
+test('卡片自动恢复时保留曲线并提示连接状态，停止恢复才展示历史失败', () => {
+  const Card = load('components/Metric/extensions/MetricCardContent.vue').default
+  const output = { metricId:'reading', valueType:'double' }
+  const values = [0,1].map((value, i) => ({ metricId:'reading', value, evaluationTime:1100+i*100 }))
+  for (const retrying of [true, false]) {
+    const view = mount(Card, { context:{}, configuration:config, deviceDetail:true, value:values[1],
+      template:{ ...template, outputs:[output] }, output, history:{ bounds:[1000,4000], values, loading:false, error:'offline', retrying } })
+    try {
+      assert.match(textContent(view.root), retrying ? /reconnecting/ : /historyFailed/)
+      assert.doesNotMatch(textContent(view.root), retrying ? /historyFailed/ : /reconnecting/)
+      assert.equal(walk(view.root, node => node.props.class === 'metric-trend-mini__plot').length, Number(retrying))
+    } finally { view.close() }
+  }
+})
