@@ -1678,6 +1678,7 @@
   "IotSceneLinkage.operations.receipt": "Receipt {id}",
   "IotSceneLinkage.operations.description": "Choose a target for each action and run them in order",
   "IotSceneLinkage.operations.relatedTarget": "Related to {name}",
+  "IotSceneLinkage.sentence.separator": ", ",
   "IotSceneLinkage.sentence.comparison": "{left} {term} {right}",
   "IotSceneLinkage.sentence.choose": "choose when",
   "IotSceneLinkage.sentence.or": "Add another trigger",

@@ -1679,6 +1679,7 @@
   "IotSceneLinkage.operations.receipt": "受理编号 {id}",
   "IotSceneLinkage.operations.description": "选择处理目标和操作，按顺序执行",
   "IotSceneLinkage.operations.relatedTarget": "{name} 的关联对象",
+  "IotSceneLinkage.sentence.separator": "，",
   "IotSceneLinkage.sentence.comparison": "{left}{term}{right}",
   "IotSceneLinkage.sentence.choose": "选择何时触发",
   "IotSceneLinkage.sentence.or": "添加其他触发方式",

@@ -31,7 +31,7 @@
                 </template>
                 <template v-if="form.legacyActions" #preview><SceneRuleSummary :form="form" :users="notifyUsers" @change="form.summary = $event" @title-change="form.summaryTitle = $event" /></template>
                 <section v-if="!form.legacyActions" class="scene-editor__section">
-                    <SceneRuleSummary :form="form" v-slot="{ triggers, conditions }"
+                    <SceneRuleSummary :form="form" :process-summary="processEditor?.summary" v-slot="{ triggers, conditions }"
                                       @change="form.summary = $event" @title-change="form.summaryTitle = $event">
                         <div class="scene-steps">
                             <div class="scene-step">
@@ -83,7 +83,7 @@
                                 <span class="scene-step__icon"><AIcon type="PlayCircleOutlined" /></span>
                                 <div class="scene-step__body">
                                     <strong>{{ t('IotSceneLinkage.summary.then') }}</strong>
-                                    <ProcessEditor :editor="operations" :unit-label="sceneUnitLabel" />
+                                    <ProcessEditor ref="processEditor" :editor="operations" :unit-label="sceneUnitLabel" />
                                 </div>
                             </div>
                         </div>
@@ -581,6 +581,7 @@ const availableTriggerOptions = computed(() => {
 })
 const reliableExecution = computed(() => actionProviders.value.some(item => item.provider === PROCESS_EXECUTOR && item.reliableExecution === true))
 const processInputs = computed(() => actionProviders.value.some(item => item.provider === PROCESS_EXECUTOR && item.processInputs === true))
+const processEditor = ref<InstanceType<typeof ProcessEditor>>()
 const operations = useSceneOperations(form, supportedActions, reliableExecution, triggerProviders, processInputs)
 const canRemoveTrigger = computed(() => isEditing.value || (form.multiTriggers?.length || 0) > 1)
 const editingStep = computed(() => operations.editing.value !== undefined)

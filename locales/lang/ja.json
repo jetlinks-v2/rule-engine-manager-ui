@@ -1734,6 +1734,7 @@
   "IotSceneLinkage.node.allPoints": "すべての測定点",
   "IotSceneLinkage.action.backToSceneList": "シナリオ一覧に戻る",
   "IotSceneLinkage.term.notnull": "空でない",
+  "IotSceneLinkage.sentence.separator": "、",
   "IotSceneLinkage.sentence.comparison": "{left}が{right}{term}",
   "IotSceneLinkage.sentence.choose": "きっかけを選択",
   "IotSceneLinkage.sentence.or": "別のきっかけを追加",
