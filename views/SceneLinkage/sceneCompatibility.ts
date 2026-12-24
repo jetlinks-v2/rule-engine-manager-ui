@@ -15,17 +15,10 @@ type SceneRecord = Record<string, any>
 const SUPPORTED_TRIGGERS = new Set(['manual', 'timer', 'device', 'alarm', 'ai-event', 'collector', 'metric', 'multi'])
 const SUPPORTED_DEVICE_OPERATORS = new Set(['reportProperty', 'reportEvent', 'online', 'offline', 'state'])
 const SUPPORTED_ACTIONS = new Set(['delay', 'device', 'sceneNotify', 'collector', 'device-data', 'alarm-record-query', PROCESS_EXECUTOR])
-const TEMPLATE_OMIT_KEYS = new Set([
-  'id',
-  'branchId',
-  'actionId',
-  'createTime',
-  'creatorId',
-  'creatorName',
-  'modifierId',
-  'modifyTime',
-  'modifierName',
-])
+const SCENE_INSTANCE_KEYS = [
+  'id', 'createTime', 'creatorId', 'creatorName', 'modifierId', 'modifyTime', 'modifierName',
+  'state', 'startTime', 'executionCount', 'lastExecutionTime', 'runtimeInfo',
+]
 
 const isRecord = (value: unknown): value is SceneRecord => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
@@ -170,29 +163,25 @@ export function getSceneCompatibility(scene: unknown): SceneCompatibilityResult 
  */
 export function toSceneTemplate(scene: unknown): unknown {
   if (Array.isArray(scene)) return scene.map(toSceneTemplate)
-  const template = stripTemplateInstanceFields(scene)
-  if (isRecord(template)) {
-    // 只裁剪场景顶层统计，保留嵌套物模型参数或扩展配置中的同名业务字段。
-    delete template.executionCount
-    delete template.lastExecutionTime
-    delete template.runtimeInfo
+  if (!isRecord(scene)) return scene
+  const template = cloneDeep(scene)
+  // 仅清理所属节点的实例字段。表达式、动作绑定和编辑标签里的 id 均属于业务配置。
+  for (const key of SCENE_INSTANCE_KEYS) delete template[key]
+  for (const action of asArray(template.actions)) delete action.actionId
+  for (const branch of asArray(template.branches)) {
+    delete branch.branchId
+    for (const group of asArray(branch.then)) {
+      for (const action of asArray(group.actions)) delete action.actionId
+    }
   }
   return template
 }
 
-/** 递归复制模板中的规则配置，保留既有实例和审计字段的裁剪规则。 */
-function stripTemplateInstanceFields(scene: unknown): unknown {
-  if (Array.isArray(scene)) return scene.map(stripTemplateInstanceFields)
-  if (!isRecord(scene)) return scene
-  return Object.entries(scene).reduce<SceneRecord>((result, [key, value]) => {
-    // 条件变量 id 和过程中的对象 id 是执行语义，不属于场景实例字段。
-    if ((key === 'condition' && Array.isArray(scene.then)) ||
-      (key === 'configuration' && scene.executor === PROCESS_EXECUTOR)) result[key] = cloneDeep(value)
-    else if (!TEMPLATE_OMIT_KEYS.has(key)) result[key] = Array.isArray(value)
-      ? value.map(item => isRecord(item) || Array.isArray(item) ? stripTemplateInstanceFields(item) : item)
-      : isRecord(value) ? stripTemplateInstanceFields(value) : value
-    return result
-  }, {})
+/** 旧格式可回读和维护，导入会创建新场景，必须符合新建入口的动作契约。 */
+export function canCreateFromTemplate(scene: SceneRecord) {
+  const actions = [...asArray(scene.actions), ...asArray(scene.branches)
+    .flatMap(branch => asArray(branch.then).flatMap(group => asArray(group.actions)))]
+  return actions.length > 0 && actions.every(action => action.executor === PROCESS_EXECUTOR)
 }
 
 /**

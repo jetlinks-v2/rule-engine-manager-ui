@@ -8,7 +8,7 @@ import { fixedTriggerDevice, type SceneMultiTriggerForm } from '../../utils'
 import { deviceKinds, resetDeviceFields, type DeviceKind } from '../deviceTrigger'
 import { parseProductMetadata, type ProductMetadata } from '../useProductMetadata'
 import { toThingModelOptions, type ThingModelOption } from '../thingModel'
-import { eventOutputs } from '../operations/service'
+import { eventOutputs, triggerFieldOptions } from '../operations/service'
 import DeviceStateTriggerRow from './DeviceStateTriggerRow.vue'
 
 type Trigger = Omit<SceneMultiTriggerForm, 'clientId'>
@@ -22,9 +22,9 @@ const part = ref<Part>()
 const draft = ref<Partial<Trigger>>({})
 const current = computed(() => ({ ...props.trigger, ...draft.value }))
 const meta = shallowRef(parseProductMetadata())
-const properties = computed(() => toThingModelOptions(meta.value.properties))
+const properties = computed(() => triggerFieldOptions(meta.value.properties))
 const events = computed(() => toThingModelOptions(meta.value.events, 'event'))
-const outputs = computed(() => toThingModelOptions(eventOutputs(meta.value.events.find(e => e.id === current.value.eventId))))
+const outputs = computed(() => triggerFieldOptions(eventOutputs(meta.value.events.find(e => e.id === current.value.eventId))))
 const kinds = computed(() => deviceKinds(properties.value.length, events.value.length))
 const fields = computed(() => part.value === 'output' ? outputs.value : current.value.triggerKind === 'property' ? properties.value : events.value)
 const query = ref('')

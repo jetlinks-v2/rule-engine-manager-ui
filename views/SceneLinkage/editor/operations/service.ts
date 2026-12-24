@@ -1,6 +1,7 @@
 import { sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import { comparable, matchesTrigger, triggerComparison, triggerField, type Operand } from './conditions'
 import { querySceneTriggerFields, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo, type SceneTriggerField } from '../../../../api/scene-linkage'
+import { toThingModelOptions } from '../thingModel'
 import { getSceneCompatibility } from '../../sceneCompatibility'
 import { PROCESS_EXECUTOR, buildTrigger, fixedTriggerDevice, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
@@ -22,6 +23,12 @@ export interface TriggerEventMetadata {
   outputs?: ObjectPropertyMetadata[]
   output?: ObjectPropertyMetadata[] | { properties?: ObjectPropertyMetadata[] }
   valueType?: { properties?: ObjectPropertyMetadata[] }
+}
+
+/** 属性触发与事件输出使用和读数绑定相同的标量契约，事件本身仍可整条订阅。 */
+export function triggerFieldOptions(items: ObjectPropertyMetadata[] = [], legacy = false) {
+  const options = toThingModelOptions(items)
+  return legacy ? options : options.filter(option => sourceScalarType(option.valueType))
 }
 
 export function eventOutputs(event?: TriggerEventMetadata): ObjectPropertyMetadata[] {

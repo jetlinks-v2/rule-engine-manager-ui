@@ -6,7 +6,7 @@ import { getValueOptions } from '../views/SceneLinkage/editor/thingModel'
 import { mergeQuickDraft } from '../views/SceneLinkage/editor/editorMode'
 import { actionNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
 import { metricScopeText, quickTriggerSummaryParts } from '../views/SceneLinkage/editor/quickTriggerSummary'
-import { getSceneCompatibility, toSceneTemplate } from '../views/SceneLinkage/sceneCompatibility'
+import { canCreateFromTemplate, getSceneCompatibility, parseSceneTemplate, toSceneTemplate } from '../views/SceneLinkage/sceneCompatibility'
 import {
   acceptsReading, loadCatalogs, matchesOperation, operationFields, operationOptions,
   readSequence, sequenceAction, targetReader, type Operation,
@@ -19,7 +19,7 @@ import { parseProductMetadata, useProductMetadata } from '../views/SceneLinkage/
 import coreMessages from '../../../jetlinks-web-core/src/locales/lang/zh.json'
 import sceneMessages from '../locales/lang/zh.json'
 import { comparable, comparisonText, encodeConditions, decodeConditions, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
-import { usesTriggerReading, withTriggerFields, checkConditions, checkSceneOperations, triggerObject } from '../views/SceneLinkage/editor/operations/service'
+import { usesTriggerReading, withTriggerFields, checkConditions, checkSceneOperations, triggerObject, triggerFieldOptions } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
 
@@ -47,12 +47,43 @@ test('one native action retains branch conditions, per-step targets, references 
   const form = toForm(scene)
   assert.deepEqual(readSequence(form.actions[0].config, form.actions[0].options), [first, second])
   assert.deepEqual(mergeQuickDraft(scene, buildRequest(form)).branches[0].then[0].actions, actions)
+  scene.name = 'Read and apply'
   const exported = toSceneTemplate(reactive(scene)) as typeof scene
+  const imported = parseSceneTemplate(JSON.parse(JSON.stringify(exported)), false)
+  assert.equal(imported.supported, true)
+  assert.equal(canCreateFromTemplate(imported.data!), true)
+  assert.deepEqual(imported.data?.branches[0].then[0].actions[0].options, actions[0].options)
+  const reopened = toForm(imported.data!)
+  assert.deepEqual(readSequence(reopened.actions[0].config, reopened.actions[0].options), [first, second])
   assert.deepEqual(exported.branches[0].then[0].actions[0].configuration, actions[0].configuration)
   assert.equal(exported.branches[0].then[0].actions[0].actionId, undefined)
   const summary = actionNodeSummaryParts(actions[0], key => key).map(item => item.text).join('')
   assert.match(summary, /一号机.*二号泵/)
   assert.doesNotMatch(summary, /thing-process|step1|memberProvider/)
+})
+
+test('only instance keys are removed, legacy actions stay readable but cannot be created', () => {
+  const source = request()
+  const audit = { id: 'business', creatorId: 'operator', actionId: 'reference', createTime: 123 }
+  const action = source.branches[0].then[0].actions[0]
+  action.configuration.parameters = audit
+  const exported = toSceneTemplate({ ...source, id: 'original', creatorId: 'alice' }) as typeof source
+  assert.equal(exported.id, undefined)
+  assert.equal(exported.creatorId, undefined)
+  assert.deepEqual(exported.branches[0].then[0].actions[0].configuration.parameters, audit)
+  assert.ok(action.actionId)
+  assert.equal(canCreateFromTemplate({ ...source, actions: [{ executor: 'delay' }] }), false)
+  action.executor = 'device'
+  assert.equal(canCreateFromTemplate(source), false)
+})
+
+test('property and event choices only offer usable scalar declarations', () => {
+  const fields = [{ type: 'date' }, { type: 'geoPoint' }, { type: 'double' }, { type: 'boolean' },
+    { type: 'enum', multi: true, elements: [{ value: 'on' }] },
+    { type: 'enum', elements: [{ value: 'off' }, { value: 'on' }] }]
+    .map((valueType, i) => ({ id: String(i), name: String(i), valueType }))
+  assert.deepEqual(triggerFieldOptions(fields).map(item => item.value), ['2', '3', '5'])
+  assert.equal(triggerFieldOptions(fields, true).length, fields.length)
 })
 
 test('a storage layer may reorder argument keys without moving a label or a value to another field', () => {
@@ -1060,6 +1091,11 @@ test('multi trigger leaves use independent segmented paths and keep the outer ga
     path: ['properties', id], name: id, valueType: { type: 'double' } })) }))
   t.after(() => setSceneTestRequestHandler(undefined))
   const scene = JSON.parse(JSON.stringify(buildRequest(await withTriggerFields(form))))
+  scene.name = 'Signed readings'
+  const imported = parseSceneTemplate(JSON.parse(JSON.stringify(toSceneTemplate(scene))), false)
+  assert.equal(imported.supported, true)
+  assert.deepEqual(imported.data?.trigger, scene.trigger)
+  assert.deepEqual(imported.data?.branches[0].condition, scene.branches[0].condition)
   const leaves = scene.trigger.multi.triggers
   assert.deepEqual(leaves.map((item: any) => item.condition.inputs.v0.path), [['properties', 'room.temp'], ['properties', 'room.other']])
   assert.deepEqual(leaves.map((item: any) => item.terms), [[], []])
