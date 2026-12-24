@@ -159,6 +159,26 @@ test('布尔状态颜色独立于持续记录，编辑只保存展示映射，�
   }finally{view.close()}
 })
 
+test('概览保留零和未触发，区分无值、失效、估算与无效结果', async () => {
+  const Value = load('components/Metric/MetricValue.vue').default
+  const props = reactive({ overview: true, inline: true, hideFeedback: true, value: undefined, currentSource: { context: {}, configuration: {} } })
+  const view = mount(Value, props)
+  try {
+    assert.match(textContent(view.root), /previewPending/)
+    for (const [sample, label] of [
+      [{ value: 0 }, /0/], [{ value: false }, /conditionFalse/], [{ reason: 'notApplicable' }, /notApplicable/],
+      [{ value: 6, quality: { estimated: true } }, /estimatedInput/],
+      [{ value: 7, quality: { attributes: { validUntil: Date.now() - 1000 } } }, /7.*previewExpired/],
+      [{ value: 8, status: 'invalid' }, /previewUnknown/],
+    ]) {
+      props.value = { metricId: 'flow', ...sample }
+      await flush()
+      assert.match(textContent(view.root), label)
+    }
+    assert.doesNotMatch(textContent(view.root), /8|conditionFalse|previewExpired/)
+  } finally { view.close() }
+})
+
 test('已过期的保留结果明确标为上次结果，新鲜数据恢复后移除标识',async()=>{
   const Value=load('components/Metric/MetricValue.vue').default
   const props=reactive({summary:true,value:{metricId:'condition',value:false,status:'success',quality:{stale:true}}})
@@ -899,6 +919,31 @@ test('相同对象上下文重新渲染保留结果、草稿与在途请求，�
   } finally { view.close(); moduleRegistry.clear() }
 })
 
+test('设备概览只将孤立读数列为历史，复用有效期断点，零值、混合曲线和普通卡片保持原义', () => {
+  const point = (at, n) => ({ ...value, value: n, evaluationTime: at, quality: { attributes: { validUntil: at + 60000 } } })
+  const values = [point(60000, 18), point(210000, 4), point(360000, 0)]
+  const props = { compact: true, previewLabel: '功率', unit: 'kW', bounds: [1, 480000], values }
+  const sparse = mount(Trend, { ...props, values: [values[2], values[0], values[1], point(490000, 38)] })
+  try {
+    assert.equal(nodes(sparse.root, 'svg').length, 0)
+    assert.equal(nodes(sparse.root, 'time').length, 2)
+    assert.match(textContent(sparse.root), /previewRecent.*0 kW.*4 kW/)
+    assert.doesNotMatch(textContent(sparse.root), /18 kW|38 kW/)
+  } finally { sparse.close() }
+  const mixed = mount(Trend, { ...props, values: [...values, point(390000, 20)] })
+  try {
+    assert.equal(nodes(mixed.root, 'svg').length, 1)
+    assert.equal(nodes(mixed.root, 'circle').length, 2)
+    assert.match(textContent(mixed.root), /samplePeak.*20 kW/)
+    assert.doesNotMatch(textContent(mixed.root), /previewRecent/)
+  } finally { mixed.close() }
+  const ordinary = mount(Trend, { ...props, previewLabel: undefined })
+  try {
+    assert.equal(nodes(ordinary.root, 'circle').length, 3)
+    assert.doesNotMatch(textContent(ordinary.root), /previewRecent/)
+  } finally { ordinary.close() }
+})
+
 test('跨日缩略趋势显示日期，避免24小时两端同一时刻产生歧义', () => {
   const start = new Date(2026, 10, 3, 9).getTime(), end = new Date(2026, 10, 4, 9).getTime()
   const view = mount(Trend, { compact: true, values: [{ ...value, evaluationTime: end }], bounds: [start, end] })
@@ -1028,10 +1073,11 @@ test('声明枚举沿用状态图；文本与对象仅展示真实记录，不�
 
 test('布尔缩略图复用有界状态采样，详情保留完整查询范围，不推断持续时长', () => {
   const rows = Array.from({ length: 200 }, (_, index) => ({ ...value, value: index > 100, evaluationTime: 1000 + index }))
-  const compact = mount(Trend, { compact: true, values: rows, bounds: [1, 3600000], limited: true })
+  const compact = mount(Trend, { compact: true, previewLabel: '状态', values: rows, bounds: [1, 3600000], limited: true })
   try {
     const text = textContent(compact.root)
     assert.equal(text.includes('resultsLimit'), false, 'query limit stays out of the main content')
+    assert.match(text, /previewSampleRange/)
     const hint = nodes(compact.root, 'a-tooltip').find(node => node.props.title === 'trendSampleRangeHint')
     assert.deepEqual(hint.props.trigger, ['hover', 'click'])
     assert.equal(walk(compact.root, node => node.props.class === 'metric-trend-mini__scope').length, 0)
@@ -1765,7 +1811,9 @@ test('设备概览展开区复用模板的属性趋势和状态区间，不重�
     inputProps.history = { bounds:[end-120_000,end], values:[] }
     await flush()
     assert.doesNotMatch(textContent(input.root), /noHistory/)
-    assert.equal(walk(input.root, node => node.props.class === 'metric-trend-mini__plot').length, 1)
+    assert.equal(walk(input.root, node => node.props.class === 'metric-trend-mini__plot').length, 0)
+    assert.match(textContent(input.root), /电压.*previewRecent.*0/)
+    assert.equal(nodes(input.root, 'time').length, 1)
     assert.equal(textContent(input.root).includes(primary.label), false)
   } finally { input.close() }
 })
@@ -1865,7 +1913,7 @@ test('概览复用模板主输出、计时、颜色及提示，不显示结果�
   }
 })
 
-test('概览保留指标卡的空读数和主读数，不附加运行反馈', () => {
+test('概览复用有效读数，明确空值与失败，不附加运行内部信息', () => {
   const Card = load('components/Metric/extensions/MetricCardContent.vue').default
   const degraded = { state:'degraded', errorCode:'error.metric_config_execution_failed' }
   const failedSample = { ...value, status:'invalid', quality:{ valid:false }, errorCode:'error.metric_config_execution_failed' }
@@ -1881,7 +1929,8 @@ test('概览保留指标卡的空读数和主读数，不附加运行反馈', ()
     const overview = mount(Card, { ...props, overview:true })
     try {
       const reading = root => textContent(walk(root, node => node.props.class === readingClass)[0])
-      assert.equal(reading(overview.root), reading(metric.root))
+      if (sample === value) assert.equal(reading(overview.root), reading(metric.root))
+      else assert.equal(reading(overview.root), runtime === degraded ? 'previewUnknown' : 'previewWaiting')
       assert.ok(reading(overview.root))
       const hasRuntime = root => walk(root, node => node.props.class?.includes('metric-runtime')).length > 0
       assert.equal(hasRuntime(metric.root), runtime === degraded)
@@ -3711,7 +3760,9 @@ test('实时读数越过有效期后时间提示、状态色和状态优先概�
     now.value=1001; await flush()
     assert.ok(titles().some(s=>s?.endsWith(' · inputExpired')))
     assert.ok(!nodes(normal.root,'strong').some(n=>n.props.class==='has-state-color'))
-    assert.match(textContent(overview.root),/lastKnownResult/)
+    assert.match(textContent(overview.root),/previewExpired/)
+    assert.match(textContent(normal.root),/lastKnownResult/)
+    assert.ok(!nodes(overview.root,'strong').some(n=>n.props.class==='metric-value__primary-state'))
     assert.equal(sample.quality.stale,undefined)
   } finally { overview.close(); normal.close() }
 })

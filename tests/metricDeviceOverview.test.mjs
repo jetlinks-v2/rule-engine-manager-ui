@@ -8,6 +8,7 @@ const context = { ownerType: 'device', ownerId: 'device-a', editable: false }
 const config = (id, order, featured = false) => ({ id, name: id, ownerType: context.ownerType, ownerId: context.ownerId, targetType: 'device', targetId: context.ownerId,
   templateId: id, templateVersion: '1', scope: 'single', state: 'enabled', dataVersion: 'v1', enabledAt: 1, presentation: { order, featured }, inputMappings: {}, parameters: {} })
 const metricFile = file => resolve(sourceRoot, 'components/Metric', file)
+const { metricReadingTime } = createMetricLoader()('components/Metric/presentation.ts')
 const { selectDeviceMetricPreview } = createMetricLoader()('components/Metric/overview/deviceMetricPreview.ts')
 
 test('overview previews five in metric order and expands all usable configurations, including ordinary metrics', () => {
@@ -18,6 +19,15 @@ test('overview previews five in metric order and expands all usable configuratio
   assert.deepEqual(selectDeviceMetricPreview(all, context, false).visible.map(c => c.id), [first, ...ordinary.slice(0, 4)].map(c => c.id))
   assert.deepEqual(selectDeviceMetricPreview(all, context, true).visible.map(c => c.id), [first, ...ordinary].map(c => c.id))
   assert.equal(selectDeviceMetricPreview(all, context, false).total, 7)
+})
+
+test('概览时效依次采用实际读取、计算和来源时间，不补当前时刻', () => {
+  const value = { state: { readView: { time: 5000 } }, evaluationTime: 3000, eventTime: 1000 }
+  assert.equal(metricReadingTime(value, 'en').label, 'readAt')
+  assert.equal(metricReadingTime(value, 'en').iso, new Date(5000).toISOString())
+  assert.equal(metricReadingTime({ ...value, state: undefined }, 'en').label, 'updatedAt')
+  assert.equal(metricReadingTime({ eventTime: 1000 }, 'en').label, 'sourceTime')
+  for (const missing of [undefined, {}, { eventTime: NaN }]) assert.equal(metricReadingTime(missing, 'en'), undefined)
 })
 
 test('overview shares uncollapsed cards across limits and loads only visible histories', async t => {
@@ -36,7 +46,7 @@ test('overview shares uncollapsed cards across limits and loads only visible his
   const api = {
     byOwner: async (type, ownerId) => {
       assert.equal(type, 'device')
-      return ownerId === context.ownerId ? byOwner : []
+      return ownerId === context.ownerId ? byOwner : ownerId === 'one' ? [{ ...config('alone', 0), ownerId, targetId: ownerId }] : []
     },
     configTemplate: async id => {
       templateReads.push(id)
@@ -45,7 +55,7 @@ test('overview shares uncollapsed cards across limits and loads only visible his
         inputDefinitions: [{ id: 'property', name: 'Voltage', valueType: { type: 'double' } }], parameterDefinitions: [], definitions: [] }
     },
     latest: async (ids, target) => {
-      assert.equal(target.targetId, context.ownerId)
+      assert.equal(target.targetId, ids[0] === 'alone' ? 'one' : context.ownerId)
       snapshots.push(ids)
       if (!readable) return []
       return ids.map(id => ({ configId: id, outputs: id === 'second' ? {} : { reading: sample(id, snapshots.length), secondary: { ...sample(id, snapshots.length + 20), metricId: 'secondary' }, recorded: { ...sample(id, 3), metricId: 'recorded' } } }))
@@ -66,7 +76,7 @@ test('overview shares uncollapsed cards across limits and loads only visible his
           id: props.configuration.id, reading: props.output.metricId, editable: props.context.editable,
           overview: props.overview, hideOverviewLabel: props.hideOverviewLabel, wrapReading: props.wrapReading, detail: props.deviceDetail, readingValue: props.value?.value }, slots['result-action']?.())
       } } },
-    'vue-i18n': { useI18n: () => ({ t: key => key, locale: ref('en') }) },
+    'vue-i18n': { useI18n: () => ({ t: (key, args) => key === 'previewTotal' ? String(args.count) : key, locale: ref('en') }) },
   })
   const View = load('components/Metric/overview/MetricDeviceOverview.vue').default
   const { renderer, root } = createMetricRenderer()
@@ -92,6 +102,7 @@ test('overview shares uncollapsed cards across limits and loads only visible his
     const count = () => walk(root, node => node.props.class === 'metric-device-overview__count')[0]
     assert.deepEqual(cards().map(({id, reading, editable, overview, detail}) => ({id, reading, editable, overview, detail})),
       ['first','second'].map(id => ({ id, reading:'reading', editable:false, overview:true, detail:true })))
+    assert.equal(textContent(count()), '7', 'count configurations, not the number of outputs')
     assert.deepEqual(templateReads, ['first', 'second'])
     assert.deepEqual(snapshots, [['first', 'second']])
     assert.deepEqual(histories.map(({ id }) => id), ['first'])
@@ -140,9 +151,9 @@ test('overview shares uncollapsed cards across limits and loads only visible his
     assert.equal(details().length, 2)
     hideHeading.value = false
     deviceId.value = 'device-empty'; await flush()
-    assert.equal(textContent(count()), '0')
+    assert.equal(count(), undefined)
     assert.ok(button('All metrics'))
-    assert.equal(walk(root, node => node.type === 'p' && textContent(node) === 'noMetrics').length, 1)
+    assert.equal(walk(root, node => node.type === 'p' && textContent(node) === 'previewEmpty').length, 1)
     const overviewSection = () => walk(root, node => node.type === 'section')[0]
     hideWhenEmpty.value = true; await flush()
     assert.equal(overviewSection(), undefined, 'edge overview has no block for a device without metrics')
@@ -165,23 +176,25 @@ test('overview shares uncollapsed cards across limits and loads only visible his
     assert.match(statusRow.props.class, /\bhas-result\b/)
     assert.equal(walk(primaryReading, node => node.type === 'button')[0], diagnosis()[0])
     for (const action of diagnosis()) assert.equal(action.props.type, 'link', 'recommended diagnostics use the shared link style')
-    const rowHeading = walk(statusRow.parent, node => node.props.class === 'metric-device-overview__item-heading')[0]
-    const label = walk(statusRow, node => node.props.class === 'metric-output-label__text')[0]
-    assert.equal(walk(rowHeading, node => node.props.class === 'metric-output-label__text').length, 0)
-    assert.ok(statusRow.children.indexOf(label.parent) < statusRow.children.indexOf(primaryReading), 'the status label sits directly above the result')
+    const heading = walk(statusRow, node => node.type === 'h4')[0]
+    const label = walk(heading, node => node.props.class === 'metric-output-label__text')[0]
+    assert.ok(statusRow.children.indexOf(heading) < statusRow.children.indexOf(primaryReading))
+    assert.equal(textContent(walk(root, node => node.props.class === 'metric-device-overview__source')[0]), 'first',
+      'the configuration name disambiguates identical output names')
     assert.equal(textContent(label), 'Primary status')
     assert.equal(label.props.title, undefined)
     assert.equal(walk(primaryReading, node => node.props.class === 'metric-output-label__text').length, 0)
     assert.equal(walk(primaryReading, node => node.type === 'metric-content')[0].props.wrapReading, true)
     assert.equal(primaryReading.tagName ?? primaryReading.type, 'div')
     assert.equal(primaryReading.props.tabindex, undefined, 'summary text does not use an overflow popup')
-    assert.equal(walk(statusRow, node => node.type === 'time').length, 0)
+    assert.match(textContent(walk(statusRow, node => node.type === 'time')[0]), /updatedAt/)
     const [firstDetail, , auxiliaryOnly] = details()
     const readings = walk(firstDetail, node => node.props.class?.includes?.('in-readings'))[0]
     const chart = walk(firstDetail, node => node.type === 'metric-trend')[0]
     assert.match(textContent(readings), /Auxiliary output.*Recorded output/)
     assert.equal(walk(statusRow, node => node.props.class?.includes?.('in-readings')).length, 0)
-    assert.ok(firstDetail.children.indexOf(chart) < firstDetail.children.indexOf(readings), 'right-hand auxiliary readings follow the chart')
+    assert.ok(firstDetail.children.indexOf(readings) < firstDetail.children.indexOf(chart), 'business results precede the chart')
+    assert.equal(walk(readings, node => node.type === 'time').length, 2, 'each output carries its own update time')
     assert.deepEqual(cards().map(card => card.id), ids.slice(0, 5))
     assert.equal(details().length, 5)
     assert.equal(walk(auxiliaryOnly, node => node.props.class?.includes?.('in-readings')).length, 1)
@@ -198,6 +211,11 @@ test('overview shares uncollapsed cards across limits and loads only visible his
     await disclosure().props.onClick(); await flush()
     assert.deepEqual(cards().map(card => card.id), ids.slice(0, 5))
     assert.equal(histories.length, initialHistoryCount + 4, 'list collapse retains the continuously visible charts')
+    assert.deepEqual(walk(root, node => node.props.class === 'metric-device-overview__source').map(n => textContent(n)), ids.slice(0, 5))
+    deviceId.value = 'one'; await flush()
+    assert.deepEqual(cards().map(card => card.id), ['alone'])
+    assert.equal(count(), undefined, 'no count for a single group')
+    assert.equal(walk(root, node => node.props.class === 'metric-device-overview__source').length, 0)
     assert.equal(visibility.size, 1)
   } finally {
     app.unmount()

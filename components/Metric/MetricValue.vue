@@ -1,29 +1,34 @@
 <template>
   <div class="metric-value" :class="{ 'metric-value--compact': compact, 'metric-value--overview': overview, 'metric-value--inline': inline, 'metric-value--summary': summary, 'metric-value--annotated-text': annotation?.text }">
     <div class="metric-value__main">
-      <template v-if="showPrimaryState && cardPrimaryState">
+      <strong v-if="previewMessage" class="metric-value__empty" :class="{ 'is-error': state.tone === 'error' }"
+        :title="issueCaption || undefined">{{ previewMessage }}</strong>
+      <template v-else-if="showPrimaryState && cardPrimaryState">
         <a-tooltip :title="cardDetailHint" :trigger="['hover', 'focus']">
           <strong class="metric-value__primary-state" :title="overview && !wrapReading && !cardDetailHint ? cardPrimaryState.text : undefined" :tabindex="cardDetailHint ? 0 : undefined"><MetricStateText :text="cardPrimaryState.text" :color="cardPrimaryState.color" primary /></strong>
         </a-tooltip>
         <span v-if="cardPrimaryState.showValue" class="metric-value__card-detail">{{ detailQuantity(displayText, displayUnit) }}</span>
       </template>
       <template v-else>
-        <small v-if="renderable && state.key === 'inputExpired'" class="metric-value__last-known">{{ t('lastKnownResult') }}</small>
+        <small v-if="!overview && renderable && state.key === 'inputExpired'" class="metric-value__last-known">{{ t('lastKnownResult') }}</small>
         <IconValueView v-if="renderable && appearance.icon && !appearance.explicitColor" :value="appearance.icon" :size="inline ? 14 : 20" indicator :fallback-text="text" />
         <slot v-if="renderable" :text="displayText"><strong :title="wrapReading ? undefined : displayText" :class="{ 'has-state-color': readingColor }"><MetricStateText v-if="readingColor" :text="displayText" :color="readingColor" :primary="summary && !inline" /><template v-else>{{ displayText }}</template></strong></slot>
         <strong v-else :title="wrapReading || cardDetail ? undefined : text">{{ cardDetail ? '—' : text }}</strong><span v-if="renderable && duration === undefined && displayUnit">{{ displayUnit }}</span>
       </template>
-      <span v-if="!disabled && renderable && cardObservation" class="metric-value__card-detail">{{ cardObservation.label }} {{ detailQuantity(cardObservation.value, observationUnit) }}</span>
-      <a-tooltip v-if="!disabled && cardDetail && !showPrimaryState" :trigger="['hover', 'focus']">
+      <span v-if="!previewMessage && !disabled && renderable && cardObservation" class="metric-value__card-detail">{{ cardObservation.label }} {{ detailQuantity(cardObservation.value, observationUnit) }}</span>
+      <a-tooltip v-if="!previewMessage && !disabled && cardDetail && !showPrimaryState" :trigger="['hover', 'focus']">
         <template v-if="cardDetailHint" #title><span class="metric-value__detail-hint">{{ cardDetailHint }}</span></template>
         <span class="metric-value__card-detail" :title="overview && !wrapReading && !cardDetailHint ? cardDetail : undefined" :tabindex="cardDetailHint ? 0 : undefined" :class="{ 'has-state-color': detailColor }"><MetricStateText v-if="detailColor" :text="cardDetail" :color="detailColor" /><template v-else>{{ cardDetail }}</template></span>
       </a-tooltip>
+      <small v-if="overview && !previewMessage && state.tone === 'warning'" class="metric-value__warning">
+        {{ state.key === 'inputExpired' ? t('previewExpired') : feedback }}
+      </small>
       <a-tooltip v-if="!hideFeedback && iconFeedback" :title="feedbackHint">
         <span class="metric-value__inline-issue" :class="{ 'is-error':state.tone==='error' }" role="img" :aria-label="feedbackHint" :title="feedbackHint">
           <AIcon :type="state.tone==='error' ? 'ExclamationCircleOutlined' : 'InfoCircleOutlined'" aria-hidden="true" />
         </span>
       </a-tooltip>
-      <span v-if="overview && annotation?.detail" class="metric-value__card-detail" :title="wrapReading ? undefined : annotation.fullDetail || annotation.detail">{{ wrapReading ? annotation.fullDetail || annotation.detail : annotation.detail }}</span>
+      <span v-if="overview && !previewMessage && annotation?.detail" class="metric-value__card-detail" :title="wrapReading ? undefined : annotation.fullDetail || annotation.detail">{{ wrapReading ? annotation.fullDetail || annotation.detail : annotation.detail }}</span>
       <slot name="result-action" />
     </div>
     <template v-if="!hideFeedback && !iconFeedback">
@@ -69,6 +74,15 @@ const props = defineProps<{ value?: MetricValue; cardDetail?: string; cardDetail
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
 const current = useCurrentMetricValue(() => props.value, () => !!props.currentSource && !props.disabled)
 const state = computed(() => props.disabled ? { key: 'disabled', tone: 'default' } : metricState(current.value))
+// 概览用业务状态解释空值。已声明的组合读数可以独立于原始值展示。
+const previewMessage = computed(() => {
+  if (!props.overview || props.disabled) return
+  if (state.value.tone === 'error') return t('previewUnknown')
+  if (props.cardDetail || props.cardObservation || showPrimaryState.value) return
+  if (state.value.key === 'waiting') return t('previewPending')
+  if (state.value.key === 'noValue' || state.value.key === 'notApplicable') return t(state.value.key)
+  if (state.value.key === 'inputExpired' && props.value?.value == null) return t('previewExpired')
+})
 const issueCaption = computed(()=>metricIssueCaption(props.value,props.template,t))
 const iconFeedback = computed(() => !props.disabled && !(props.explainErrors && state.value.tone==='error') && (props.inline
   ? !['valid', 'unknownQuality', 'waiting', 'noValue'].includes(state.value.key)
@@ -140,4 +154,16 @@ const feedbackHint = computed(() => issueCaption.value || (props.explainErrors &
 .metric-value--inline:has(.metric-value__annotation) { justify-content:flex-start }
 .metric-value--annotated-text .metric-value__main strong { white-space:normal; overflow-wrap:anywhere }
 .metric-value--inline > .ant-tag { margin:0; font-size:var(--fs-12,12px) }
+.metric-value__main .metric-value__empty {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-14);
+  font-weight: 400;
+}
+.metric-value__main .metric-value__empty.is-error {
+  color: var(--danger);
+}
+.metric-value__warning {
+  color: var(--warning);
+  font-size: var(--fs-12);
+}
 </style>
