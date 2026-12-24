@@ -130,7 +130,7 @@
               <TableActionsItem>
                 <j-permission-button
                   type="link"
-                  :loading="pendingId === scene.id"
+                  :loading="pendingIds.has(scene.id)"
                   :hasPermission="scenePermission('action')"
                   :danger="stateValue(scene) === 'started'"
                   @click="confirmToggle(scene)"
@@ -253,7 +253,7 @@ const scenePermission = (action: string) => {
     || `${permissionKey.value}:${candidates[0]}`
 }
 const hasScenePermission = (action: string) => authStore.hasPermission(scenePermission(action))
-const pendingId = ref('')
+const pendingIds = ref(new Set<string>())
 const terms = ref<ConditionFilterTerm[]>([])
 const queryTerms = ref<ConditionFilterTerm[]>([])
 const tableRef = ref<{ reload: () => void }>()
@@ -362,10 +362,10 @@ function onTemplateImported() {
   // 重新提交当前筛选参数，让 ProTable 回到第一页并加载最新导入的场景。
   queryTerms.value = [...queryTerms.value]
 }
-async function toggle(scene: any) {
-  pendingId.value = scene.id
+async function toggle(scene: any, enabled: boolean) {
+  if (pendingIds.value.has(scene.id) || enabled === (stateValue(scene) === 'started')) return
+  pendingIds.value.add(scene.id)
   try {
-    const enabled = stateValue(scene) !== 'started'
     if (enabled && scene.options?.editorMode === 'quick'
       && (!scene.branches || sceneTriggerType(scene) === 'metric' || processActions(scene).length)) {
       const response = await getSceneDetail(scene.id)
@@ -375,24 +375,32 @@ async function toggle(scene: any) {
         return
       }
     }
-    enabled ? await enableScene(scene.id) : await disableScene(scene.id)
+    const response = enabled ? await enableScene(scene.id) : await disableScene(scene.id)
+    if (!response?.success) {
+      onlyMessage(t('IotSceneLinkage.operations.failed'), 'error')
+      return
+    }
     onlyMessage(t(enabled ? 'IotSceneLinkage.message.enabled' : 'IotSceneLinkage.message.disabled', { name: scene.name }), 'success')
     reload()
   } finally {
-    pendingId.value = ''
+    pendingIds.value.delete(scene.id)
   }
 }
 function confirmToggle(scene: any) {
   const enabled = stateValue(scene) !== 'started'
   Modal.confirm({
     title: t(enabled ? 'IotSceneLinkage.confirm.enable' : 'IotSceneLinkage.confirm.disable'),
-    onOk: () => toggle(scene),
+    onOk: () => toggle(scene, enabled),
   })
 }
 async function execute(scene: any) {
   // 禁用场景不可手动执行，确认弹窗打开后也再次检查状态。
   if (stateValue(scene) !== 'started') return
-  await executeScene(scene.id)
+  const response = await executeScene(scene.id)
+  if (!response?.success) {
+    onlyMessage(t('IotSceneLinkage.operations.failed'), 'error')
+    return
+  }
   onlyMessage(t('IotSceneLinkage.message.executed', { name: scene.name }), 'success')
   reload()
 }

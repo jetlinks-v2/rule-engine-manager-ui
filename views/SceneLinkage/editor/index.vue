@@ -20,7 +20,7 @@
 			@save="saveDetailed"
 			@switch-mode="switchFromDetailed"
 		/>
-		<main v-else class="scene-editor">
+		<main v-else class="scene-editor" :inert="saving || undefined">
 			<SceneEditorWorkspace mode="quick" :show-mode-switch="showEditorModeSwitch" :saving="saving" @back="menuStore.jumpPage(sceneRouteKey)" @switch-mode="switchFromQuick">
                 <template #heading>
                     <header class="scene-heading">
@@ -480,7 +480,7 @@ const hasUnsavedChanges = computed(() => !loadingScene.value && (modeResetDirty.
 const detailedEditor = ref<InstanceType<typeof DetailedSceneEditor>>()
 const delaySubmitted = ref(false)
 const triggerEditorError = ref<string>()
-const leaveGuard = useSceneLeaveGuard(() => hasUnsavedChanges.value, () => saving.value, t, async () => {
+useSceneLeaveGuard(() => hasUnsavedChanges.value, () => saving.value, t, async () => {
   if (editorMode.value === 'detail') {
     const draft = await detailedEditor.value?.validateDraft()
     return draft ? saveDetailed(draft, false) : false
@@ -1200,11 +1200,24 @@ function resetQuickDraft(detailedDraft: SceneRuleRecord) {
 
 /** 快速和详细模式最终都只提交统一规则树。 */
 async function persistCanonicalDraft(scene: SceneRuleRecord) {
-  if (form.id) {
-    await updateSceneLinkage(form.id, scene)
-    return
+  const response = form.id
+    ? await updateSceneLinkage(form.id, scene)
+    : await createSceneLinkage(scene)
+  const id = form.id || response?.result?.id
+  if (!response?.success || !id) {
+    onlyMessage(t('IotSceneLinkage.operations.failed'), 'error')
+    return false
   }
-  await createSceneLinkage(scene)
+  return String(id)
+}
+
+function savedCurrentRevision(unchanged: boolean, id: string | false) {
+  if (!id) return false
+  // 新建成功即保留服务端编号，期间产生的新修改只能更新同一条场景。
+  form.id = id
+  modeResetDirty.value = !unchanged
+  if (!unchanged) onlyMessage(t('IotSceneLinkage.message.changedDuringSave'), 'warning')
+  return unchanged
 }
 
 async function saveDetailed(scene: SceneRuleRecord, navigate = true) {
@@ -1215,11 +1228,14 @@ async function saveDetailed(scene: SceneRuleRecord, navigate = true) {
   }
   saving.value = true
   try {
+    const revision = detailedEditor.value?.revision
     const request = mergeDetailedDraft(originalSnapshot.value, scene)
     request.id = form.id || request.id
-    await persistCanonicalDraft(request)
+    const id = await persistCanonicalDraft(request)
+    if (!savedCurrentRevision(revision === detailedEditor.value?.revision, id)) return false
     canonicalDraft.value = request
-    leaveGuard.markSaved()
+    detailedEditor.value?.markClean()
+    saving.value = false
     onlyMessage(t('IotSceneLinkage.message.saved', { name: request.name }), 'success')
     if (navigate) menuStore.jumpPage(sceneRouteKey.value)
     return true
@@ -1244,6 +1260,7 @@ async function save(navigate: boolean | Event = true) {
       return
     }
     if (!await operations.prepareSave(loadSceneProviders)) return
+    const revision = quickChanges.snapshot.value
     if (!await validate()) return
     const conditionColumns = await resolveSceneConditionColumns(form)
     const deviceConditionCount = form.additionalConditions.filter(condition => condition.type === 'deviceProperty').length
@@ -1263,9 +1280,15 @@ async function save(navigate: boolean | Event = true) {
       return
     }
     const scene = mergeQuickDraft(quickProjectionBase.value, buildRequest(checked, conditionColumns, operations.reading.value))
+    if (revision !== quickChanges.snapshot.value) {
+      onlyMessage(t('IotSceneLinkage.message.changedDuringSave'), 'warning')
+      return false
+    }
+    const id = await persistCanonicalDraft(scene)
+    if (!savedCurrentRevision(revision === quickChanges.snapshot.value, id)) return false
     canonicalDraft.value = scene
-    await persistCanonicalDraft(scene)
-    leaveGuard.markSaved()
+    quickChanges.markClean()
+    saving.value = false
     onlyMessage(t('IotSceneLinkage.message.saved', { name: form.name }), 'success')
     if (navigate) menuStore.jumpPage(sceneRouteKey.value)
     return true

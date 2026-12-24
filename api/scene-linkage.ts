@@ -176,7 +176,7 @@ export const disableScene = (id: string) =>
   request.put(`/scene/${id}/_disable`)
 
 export const executeScene = (id: string) =>
-  request.post(`/scene/${id}/_execute`)
+  request.post(`/scene/${id}/_execute`, {})
 
 export const queryProducts = (data: Record<string, any>) =>
   request.post('/device/product/_query', {

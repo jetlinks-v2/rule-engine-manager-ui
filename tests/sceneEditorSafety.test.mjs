@@ -100,9 +100,13 @@ test('route guard handles clean, saving, repeated attempts, cancel, discard and 
     assert.strictEqual(h.routes.leave(), second)
     h.dialogs[1].config.onOk()
     assert.equal(await second, true)
-    h.guard.markSaved()
+    h.setDirty(false)
     assert.equal(h.routes.leave(), true)
-    assert.equal(h.dialogs.length, 2)
+    h.setDirty(true)
+    const later = h.routes.leave()
+    assert.equal(h.dialogs.length, 3)
+    h.dialogs[2].config.onCancel({ triggerCancel: true })
+    assert.equal(await later, false)
   } finally { h.cleanup() }
 })
 
@@ -399,7 +403,8 @@ test('failed detailed saves preserve the loaded baseline; only successful saves 
     hasUnsupportedLegacyAction: () => false, t: key => key, onlyMessage() {},
     mergeDetailedDraft: (_base, scene) => ({ ...scene }),
     persistCanonicalDraft: async () => { if (fail) throw new Error('save failed') },
-    leaveGuard: { markSaved: () => saved++ }, menuStore: { jumpPage: () => navigations++ },
+    detailedEditor: vue.ref({ revision: 'current', markClean: () => saved++ }),
+    savedCurrentRevision: unchanged => unchanged, menuStore: { jumpPage: () => navigations++ },
   })
   await saveDetailed({ name: '修改后的名称' })
   assert.equal(canonicalDraft.value.name, '原始名称')
@@ -448,6 +453,65 @@ test('concurrent saves share the guard from the first await and release it on va
   finish(false)
   await Promise.all([first, second])
   assert.equal(saving.value, false)
+})
+
+test('saving an older revision keeps later edits and retries using the created scene ID', async () => {
+  const form = vue.reactive({ name: 'A', additionalConditions: [], actions: [{ value: 23 }] })
+  const quickChanges = draftHooks().useSceneDraftChanges(() => form)
+  quickChanges.markClean()
+  let release, submitted, edits = 0, creates = 0, navigations = 0
+  const gate = new Promise(resolve => { release = resolve })
+  const request = new Promise(resolve => { submitted = resolve })
+  const { save } = sfcBindings('index.vue', ['persistCanonicalDraft', 'savedCurrentRevision', 'save'], {
+    form, quickChanges, saving: vue.ref(false), modeResetDirty: vue.ref(false), commitHeading: async () => true,
+    quickResetFromDetailed: vue.ref(false), ensureSceneCompatible: async () => true,
+    operations: { prepareSave: async () => true, reading: vue.ref() }, loadSceneProviders() {},
+    validate: async () => true, resolveSceneConditionColumns: async () => ({}), withTriggerFields: async value => value,
+    mergeQuickDraft: (_, input) => input, buildRequest: value => JSON.parse(JSON.stringify(value)),
+    quickProjectionBase: vue.ref(), canonicalDraft: vue.ref(), t: key => key, onlyMessage() {},
+    menuStore: { jumpPage: () => navigations++ }, sceneRouteKey: vue.ref('list'),
+    createSceneLinkage: async scene => { creates++; submitted(scene.actions[0].value); await gate; return { success: true, result: { id: 'created' } } },
+    updateSceneLinkage: async (id, scene) => { assert.equal(id, 'created'); assert.equal(scene.actions[0].value, 26); edits++; return { success: edits > 1 } },
+  })
+  const pending = save()
+  assert.equal(await request, 23)
+  form.actions[0].value = 26
+  release()
+  assert.equal(await pending, false)
+  assert.equal(navigations, 0)
+  assert.equal(quickChanges.dirty.value, true)
+  assert.equal(await save(), false)
+  assert.equal(quickChanges.dirty.value, true)
+  assert.equal(await save(), true)
+  assert.deepEqual([creates, edits, navigations], [1, 2, 1])
+  assert.equal(quickChanges.dirty.value, false)
+})
+
+test('toggle retains the confirmed direction, serializes per scene and requires server confirmation', async () => {
+  const pendingIds = vue.ref(new Set()), messages = []
+  let finish, calls = 0, reloads = 0
+  const { toggle } = sfcBindings('../index.vue', ['toggle'], {
+    pendingIds, stateValue: scene => scene.state, t: key => key,
+    enableScene: () => { calls++; return new Promise(resolve => { finish = resolve }) },
+    disableScene: () => { throw new Error('stale enable must never disable') },
+    onlyMessage: (_, level) => messages.push(level), reload: () => reloads++,
+  })
+  const scene = { id: 'one', state: 'disable' }
+  const first = toggle(scene, true)
+  await toggle(scene, true)
+  assert.equal(calls, 1)
+  finish({ success: false })
+  await first
+  assert.equal(reloads, 0)
+  assert.deepEqual(messages, ['error'])
+  const second = toggle(scene, true)
+  finish({ success: true })
+  await second
+  scene.state = 'started'
+  await toggle(scene, true)
+  assert.equal(calls, 2)
+  assert.equal(reloads, 1)
+  assert.equal(pendingIds.value.size, 0)
 })
 
 test('scene actions do not grant independent process management permissions', () => {

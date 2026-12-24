@@ -98,7 +98,11 @@ async function submit() {
   if (!template.value || loading.value) return
   loading.value = true
   try {
-    await createSceneLinkage(template.value)
+    const response = await createSceneLinkage(template.value)
+    if (!response?.success || !response.result?.id) {
+      onlyMessage(t('IotSceneLinkage.operations.failed'), 'error')
+      return
+    }
     onlyMessage(t('IotSceneLinkage.message.templateImported', { name: template.value.name }), 'success')
     emit('success')
   } finally {

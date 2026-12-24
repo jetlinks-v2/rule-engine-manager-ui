@@ -10,7 +10,7 @@ export interface SceneExecutionRecord {
   timestamp?: number | string
   nodeName?: string
   executor?: string
-  attrs?: { processResult?: string; processExecutionId?: string }
+  attrs?: { processResult?: string; processExecutionId?: string; ruleActionSummary?: { processResult?: string } }
   cancel?: boolean
   action?: string | { value?: string, text?: string }
   useNanos?: number | string
@@ -23,7 +23,8 @@ export function recordState(record: SceneExecutionRecord) {
   if (record.hasError || record.cancel) return { status: 'error', text: 'IotSceneLinkage.record.failed' }
   if (record.executor === 'scene') return { status: 'processing', text: 'IotSceneLinkage.operations.triggered' }
   if (record.executor === PROCESS_EXECUTOR) {
-    const result = record.attrs?.processResult
+    const result = record.attrs?.processResult ?? record.attrs?.ruleActionSummary?.processResult
+    if (result === 'attention') return { status: 'warning', text: 'IotSceneLinkage.operations.attention' }
     if (result === 'completed') return { status: 'success', text: 'IotSceneLinkage.operations.completed' }
     if (result === 'failed') return { status: 'error', text: 'IotSceneLinkage.operations.failed' }
     return { status: 'warning', text: result === 'accepted' ? 'IotSceneLinkage.operations.accepted' : 'IotSceneLinkage.operations.pending' }
