@@ -1,5 +1,5 @@
 <template>
-  <MetricTemplateManager :initial-template-id="initialTemplateId" :editable="editable" :starters="starters" :pick-source="source?.pickSource" :source-context="sourceContext" :apply-template="applyTemplate" />
+  <MetricTemplateManager :initial-template-id="initialTemplateId" :editable="editable" :metric-editable="metricEditable" :metric-readable="metricReadable" :starters="starters" :pick-source="source?.pickSource" :source-context="sourceContext" :apply-template="applyTemplate" />
   <component v-if="source?.host" :is="source.host" />
 </template>
 
@@ -17,6 +17,8 @@ import { useRoute } from 'vue-router'
 
 const auth = useAuthStore()
 const editable = computed(() => auth.hasPermission('rule-engine/MetricTemplate:save'))
+const metricEditable = computed(() => auth.hasPermission('rule-engine/Metric:save'))
+const metricReadable = computed(() => auth.hasPermission('rule-engine/Metric:view'))
 const provider = collectMetricResources().dimensions[0]?.provider
 const sourceContext = ref<MetricContext>({ownerType:provider?.ownerType || '',ownerId:'',targetType:provider?.ownerType || ''})
 const source = provider ? (provider.useSourcePicker || useMetricSourceAdapter)(sourceContext) : undefined
@@ -25,6 +27,7 @@ const router = useProjectRouter()
 const route=useRoute()
 const initialTemplateId=computed(()=>typeof route.query.metricTemplateId==='string'?route.query.metricTemplateId:undefined)
 function applyTemplate(template:{id:string;version:string}) {
+  if (!metricEditable.value) return
   void router.push({path:'/rule-engine/metrics',query:{metricApplyTemplate:template.id,metricApplyVersion:template.version}})
 }
 </script>

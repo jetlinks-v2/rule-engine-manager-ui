@@ -54,16 +54,54 @@ function propertyField(index:number,fields:Record<string,unknown>) { set('proper
 function addElement() { let value=0; while(elements.value.some(item=>item.value===value)) value++; set('elements',[...elements.value,{value,text:''}]) }
 function addProperty() { let n=1; while(properties.value.some(item=>item.id===`field${n}`)) n++; set('properties',[...properties.value,{id:`field${n}`,name:'',valueType:{type:'double'}}]) }
 </script>
-<style scoped>
-.input-schema { min-width:0; font-size:13px }
-.input-schema__line { display:flex; align-items:center; gap:8px; min-height:32px; min-width:0 }
-.input-schema__line > :first-child { flex:1; min-width:0 }
-.input-schema__line > :deep(.editable-field) { flex:1; min-width:60px; color:var(--accent) }
-.input-schema__line.is-compact { flex-wrap:wrap; gap:4px 8px }
-.input-schema__line.is-compact > :first-child { flex:none }
-.input-schema__line.is-compact > :deep(.editable-field) { flex:0 1 auto; min-width:0 }
-.input-schema summary { cursor:pointer; color:var(--ink-3); line-height:28px }
-.input-schema__entry { margin:4px 0 8px; padding-left:12px; border-left:1px solid var(--line) }
-.input-schema__entry > :deep(.editable-field) { max-width:100%; color:var(--ink-3) }
-.input-schema :deep(.metric-parameter-value) { flex:1; min-width:0 }
+<style scoped lang="less">
+.input-schema {
+  min-width: 0;
+  font-size: var(--fs-13);
+}
+.input-schema__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2rem;
+  min-width: 0;
+}
+.input-schema__line > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.input-schema__line > :deep(.editable-field) {
+  flex: 1;
+  min-width: 3.75rem;
+  color: var(--primary-color);
+}
+.input-schema__line.is-compact {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+.input-schema__line.is-compact > :first-child {
+  flex: none;
+}
+.input-schema__line.is-compact > :deep(.editable-field) {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.input-schema summary {
+  cursor: pointer;
+  color: var(--text-color-secondary);
+  line-height: 1.75rem;
+}
+.input-schema__entry {
+  margin: var(--space-1) 0 var(--space-2);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--line);
+}
+.input-schema__entry > :deep(.editable-field) {
+  max-width: 100%;
+  color: var(--text-color-secondary);
+}
+.input-schema :deep(.metric-parameter-value) {
+  flex: 1;
+  min-width: 0;
+}
 </style>

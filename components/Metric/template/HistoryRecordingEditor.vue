@@ -61,10 +61,30 @@ function setDuration(field:'intervalMillis'|'maxIntervalMillis', value?:string) 
   patch({ [field]:Math.round(millis) })
 }
 </script>
-<style scoped>
-.history-recording { display:grid; gap:4px; min-width:0 }
-.history-recording__row { display:flex; flex-wrap:wrap; align-items:center; gap:0 4px; line-height:32px; min-width:0 }
-.history-recording :deep(.editable-field) { color:var(--accent) }
-.history-recording :deep(.ant-input-number) { width:64px }
-small { display:block; color:var(--ink-3); font-size:12px; line-height:1.6 }
+<style scoped lang="less">
+.history-recording {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.history-recording__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+  line-height: 2rem;
+  min-width: 0;
+}
+.history-recording :deep(.editable-field) {
+  color: var(--primary-color);
+}
+.history-recording :deep(.ant-input-number) {
+  width: 4rem;
+}
+small {
+  display: block;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  line-height: 1.6;
+}
 </style>

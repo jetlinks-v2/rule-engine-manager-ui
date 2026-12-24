@@ -57,9 +57,15 @@ watch(() => JSON.stringify([props.reference,props.dataVersion]),()=>{automatic.v
 watch([automatic,available,numeric,dense,() => props.loading,() => JSON.stringify([props.reference,props.dataVersion])],()=>{
   if (automatic.value && numeric.value && available.value && !props.loading) aggregate.operation.value=dense.value ? 'last' : ''
 },{immediate:true})
-function chooseOperation(value:MetricHistoryOperation | '' | 'auto'){
-  automatic.value=value==='auto'
-  if (value!=='auto') aggregate.operation.value=value
+function chooseOperation(value: unknown) {
+  if (value === 'auto') {
+    automatic.value = true
+    return
+  }
+  const operation = value === '' ? '' : aggregate.operations.value.find(option => option.id === value)?.id
+  if (operation === undefined) return
+  automatic.value = false
+  aggregate.operation.value = operation
 }
 const records=computed(()=>aggregate.response.value?.buckets.reduce((total,bucket)=>total+(bucket.states || []).reduce((sum,state)=>sum+state.count,0),0) || 0)
 function drilldown(range:[number,number]){aggregate.operation.value='';emit('drilldown',range)}

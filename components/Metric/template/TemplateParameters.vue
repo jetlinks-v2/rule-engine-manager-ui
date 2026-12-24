@@ -81,15 +81,63 @@ async function add(type:string) {
   root.value?.querySelector?.<HTMLElement>(`[data-parameter="${id}"] .metric-parameter__name [role="button"]`)?.click()
 }
 </script>
-<style scoped>
-.metric-parameters { display:grid; gap:12px; min-width:0 }
-.metric-parameters__permission { display:inline-flex; align-items:center; gap:4px; flex:none; border:0; padding:0; background:transparent; color:var(--ink-3); font:inherit; cursor:pointer; min-height:24px }
-.metric-parameters__permission:disabled { cursor:default }
-.metric-parameters__permission:focus-visible { outline:1px solid var(--accent); border-radius:4px }
-.metric-parameters :deep(.metric-parameters__more) { flex:none; width:20px; height:24px; padding:0; color:var(--ink-3); opacity:0 }
-.metric-parameters :deep(.metric-parameter:hover .metric-parameters__more),.metric-parameters :deep(.metric-parameter:focus-within .metric-parameters__more) { opacity:1 }
-@media(hover:none) { .metric-parameters :deep(.metric-parameters__more) { opacity:1 } }
-.metric-parameters__unused { color:var(--ink-3); font-size:11px }
-.metric-parameters__references { display:flex; align-items:center; flex-wrap:wrap; gap:4px 6px; font-size:12px; margin-top:8px; color:var(--ink-3) }
-.metric-parameters__references > :deep(.template-reference) { color:var(--accent) }
+<style scoped lang="less">
+.metric-parameters {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.metric-parameters__permission {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text-color-secondary);
+  font: inherit;
+  cursor: pointer;
+  min-height: 1.5rem;
+}
+.metric-parameters__permission:disabled {
+  cursor: default;
+}
+.metric-parameters__permission:focus-visible {
+  outline: 1px solid var(--primary-color);
+  border-radius: var(--r-1);
+}
+.metric-parameters :deep(.metric-parameters__more) {
+  flex: none;
+  width: 1.25rem;
+  height: 1.5rem;
+  padding: 0;
+  color: var(--text-color-secondary);
+  opacity: 0;
+}
+.metric-parameters :deep(.metric-parameter:hover .metric-parameters__more),
+.metric-parameters :deep(.metric-parameter:focus-within .metric-parameters__more) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .metric-parameters :deep(.metric-parameters__more) {
+    opacity: 1;
+  }
+}
+.metric-parameters__unused {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.metric-parameters__references {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) 0.375rem;
+  font-size: var(--fs-12);
+  margin-top: var(--space-2);
+  color: var(--text-color-secondary);
+}
+.metric-parameters__references > :deep(.template-reference) {
+  color: var(--primary-color);
+}
 </style>

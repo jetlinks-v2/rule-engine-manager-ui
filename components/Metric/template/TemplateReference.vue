@@ -17,8 +17,24 @@ const { t } = useI18n({ useScope:'local', messages:metricMessages })
 function locate() { if (props.metricId) context?.locate(props.metricId) }
 onBeforeUnmount(() => context?.preview())
 </script>
-<style scoped>
-.template-reference { display:inline-flex; align-items:center; min-width:0; max-width:100%; gap:4px; border-radius:var(--r-2,6px) }
-.template-reference:focus-visible { outline:1px dashed var(--accent); outline-offset:2px }
-.template-reference > :deep(.ant-btn) { flex:none; width:24px; height:24px; padding:0; color:var(--ink-3) }
+<style scoped lang="less">
+.template-reference {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--space-1);
+  border-radius: var(--r-2);
+}
+.template-reference:focus-visible {
+  outline: 1px dashed var(--primary-color);
+  outline-offset: 2px;
+}
+.template-reference > :deep(.ant-btn) {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  color: var(--text-color-secondary);
+}
 </style>

@@ -1,5 +1,5 @@
 <template>
-  <img v-if="avatarUrl" :src="avatarUrl" />
+  <img v-if="avatarUrl" :src="getFileReadUrl(avatarUrl)" />
   <div v-else class="avatar">
     {{ initials }}
   </div>
@@ -7,6 +7,7 @@
 
 <script setup>
 
+import { getFileReadUrl } from '@jetlinks-web-core/services/file-address'
 defineOptions({ name: 'JAvatar' })
 
 const props = defineProps({

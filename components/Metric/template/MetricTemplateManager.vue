@@ -1,10 +1,10 @@
 <template>
-  <div class="metric-template-manager">
+  <div ref="manager" class="metric-template-manager" @click.capture="rememberTrigger">
     <header class="metric-template-manager__head">
       <ConditionFilter v-if="entities.length" v-model="directory.terms.value" :fields="directory.fields.value" :common-fields="['keyword']" :placeholder="t('searchTemplates')" class="metric-template-manager__search" />
       <a-space :size="8" class="metric-template-manager__main-actions">
         <a-button type="text" size="small" :aria-label="t('refresh')" :title="t('refresh')" :loading="loading || categoriesLoading || startersLoading" @click="refresh"><AIcon type="ReloadOutlined" /></a-button>
-        <TemplateCreateMenu v-if="editable" @blank="requestOpen()" @example="startCreating('examples')" @copy="startCreating('templates')" />
+        <TemplateCreateMenu :editable="editable" :disabled="actionsBlocked" @blank="requestOpen()" @example="startCreating('examples')" @copy="startCreating('templates')" />
       </a-space>
     </header>
     <MetricRequestFailure v-if="error && !draft" :message="t('readFailed')" :description="error" />
@@ -18,7 +18,7 @@
       <a-spin :spinning="loading">
         <template v-if="entities.length">
           <TemplateCatalog v-if="directory.visible.value.length" :groups="directory.visible.value" flat @select="selectCard">
-            <template v-if="editable" #actions="{ entity }"><TemplateActions :entity="entity" card :disabled="actionsBlocked" @edit="requestOpen(entity)" @new-version="startNewVersion(entity)" @availability="setAvailable($event, entity.id)" @remove="requestDelete(entity)" /></template>
+            <template #actions="{ entity }"><TemplateActions :editable="editable" :entity="entity" card :disabled="actionsBlocked" @edit="requestOpen(entity)" @new-version="startNewVersion(entity)" @availability="setAvailable($event, entity.id)" @remove="requestDelete(entity)" /></template>
           </TemplateCatalog>
           <a-empty v-else :description="t('noMatchingTemplates')"><a-button @click="directory.clear">{{ t('clearFilters') }}</a-button></a-empty>
         </template>
@@ -27,19 +27,19 @@
             <h3>{{ t('startWithScenario') }}</h3>
             <TemplateCatalog :groups="starterGroups" @select="selectCard" />
           </template>
-          <a-empty v-else :description="t('emptyTemplates')"><a-button v-if="editable" type="primary" @click="requestOpen()">{{ t('newTemplate') }}</a-button></a-empty>
+          <a-empty v-else :description="t('emptyTemplates')"><j-permission-button :has-permission="editable" type="primary" @click="requestOpen()">{{ t('newTemplate') }}</j-permission-button></a-empty>
         </section>
       </a-spin>
     </div>
     <a-drawer class="metric-template-editor-drawer" :open="!!draft" width="100%" placement="right" :closable="false" :mask-closable="false" :keyboard="false" :destroy-on-close="true"
-      :header-style="{ display:'none' }" :body-style="{ padding:0, overflow:'hidden' }" @close="requestClose">
+      :header-style="{ display:'none' }" :body-style="{ padding:0, overflow:'hidden' }" @close="requestClose" @after-open-change="restoreFocus">
       <main v-if="draft" class="metric-template-manager__detail" :class="{ 'is-publication':tab === 'publication' }">
         <header class="metric-template-manager__editor-head">
           <TemplateIdentity v-model:template="draft" :disabled="!canEditIdentity || updates.applying.value" :published="selected?.released" :revision="selected?.revision" :pending="!!selected?.draft" />
           <span v-if="reference" class="metric-template-manager__reference" :title="t('independentReference')"><AIcon :type="reference.builtin ? 'ExperimentOutlined' : 'CopyOutlined'" /><span>{{ t('referencedFrom', {name:referenceName,version:reference.version}) }}<template v-if="reference.revision"> · {{ t('referenceRevision', {revision:reference.revision}) }}</template></span></span>
           <span v-if="hasChanges" class="metric-template-manager__dirty" role="status">{{ t('unsavedChanges') }}</span>
-          <a-button v-if="canCreateMetric" :type="tab === 'design' && canPublish ? 'default' : 'primary'" :disabled="hasChanges || actionsBlocked" @click="createMetric"><AIcon type="LinkOutlined" />{{ t('applyToObject') }}</a-button>
-          <a-button v-if="editable && tab === 'design'" class="metric-template-manager__simulate" :loading="simulating" :disabled="editing || trial.invalid || saving || updates.applying.value" @click="runSimulation"><AIcon type="PlayCircleOutlined" />{{ t('simulate') }}</a-button>
+          <j-permission-button :has-permission="metricEditable" v-if="canCreateMetric" :type="tab === 'design' && canPublish ? 'default' : 'primary'" :disabled="hasChanges || actionsBlocked" @click="createMetric"><AIcon type="LinkOutlined" />{{ t('applyToObject') }}</j-permission-button>
+          <j-permission-button :has-permission="editable" v-if="tab === 'design'" class="metric-template-manager__simulate" :loading="simulating" :disabled="editing || trial.invalid || saving || updates.applying.value" @click="runSimulation"><AIcon type="PlayCircleOutlined" />{{ t('simulate') }}</j-permission-button>
           <a-button type="text" class="metric-template-manager__close" :aria-label="t('close')" :title="t('close')" :disabled="saving || updates.applying.value" @click="requestClose"><AIcon type="CloseOutlined" /></a-button>
         </header>
         <MetricRequestFailure v-if="error" :message="t('templateOperationFailed')" :description="error" />
@@ -54,8 +54,8 @@
           </template>
           <a-tab-pane key="design" :tab="t('design')" :disabled="editing || simulating || updates.applying.value" />
           <a-tab-pane key="publication" :tab="t('release')" :disabled="editing || saving || simulating">
-            <TemplatePublication :template="displayTemplate!" :entity="selected" :editable="editable" :pending="hasChanges || !!selected?.draft" :saving="saving || publishing" :updates="updates">
-              <TemplateActions v-if="editable && selected?.released" :entity="selected" :disabled="actionsBlocked" @new-version="newVersion" @availability="setAvailable" @remove="requestDelete()" />
+            <TemplatePublication :template="displayTemplate!" :entity="selected" :editable="metricEditable" :readable="canReadMetrics" :pending="hasChanges || !!selected?.draft" :saving="saving || publishing" :updates="updates">
+              <TemplateActions v-if="selected?.released" :editable="editable" :entity="selected" :disabled="actionsBlocked" @new-version="newVersion" @availability="setAvailable" @remove="requestDelete()" />
             </TemplatePublication>
           </a-tab-pane>
         </a-tabs>
@@ -68,20 +68,20 @@
           </TemplateDesigner>
           <MonacoEditor v-if="mode === 'full' && tab === 'design'" v-model="fullText" :language="format" :read-only="locked" theme="vs" class="metric-template-manager__full-code" :options="editorOptions" />
         </div>
-        <StickyActionBar v-if="!readOnly" class="metric-template-manager__actions">
-          <template #hint><a-button :disabled="locked" @click="requestClose">{{ t('cancel') }}</a-button></template>
-          <a-popconfirm v-if="selected?.draft" :title="t('discardRevisionConfirm')" :ok-text="t('discardRevision')" :cancel-text="t('cancel')" @confirm="discardDraft">
-            <a-button type="text" :disabled="editing || saving || updates.applying.value">{{ t('discardRevision') }}</a-button>
+        <StickyActionBar class="metric-template-manager__actions">
+          <template #hint><a-button :disabled="saving || updates.applying.value" @click="requestClose">{{ t('cancel') }}</a-button></template>
+          <a-popconfirm :disabled="readOnly || actionsBlocked" v-if="selected?.draft" :title="t('discardRevisionConfirm')" :ok-text="t('discardRevision')" :cancel-text="t('cancel')" @confirm="discardDraft">
+            <j-permission-button :has-permission="editable" type="text" :disabled="editing || saving || updates.applying.value">{{ t('discardRevision') }}</j-permission-button>
           </a-popconfirm>
-          <a-popconfirm v-if="selected?.id && !selected.released" :title="t('confirmDeleteDraft')" :ok-text="t('deleteDraft')" :cancel-text="t('cancel')" @confirm="removeDraft()">
-            <a-button type="text" danger :loading="saving" :disabled="editing || updates.applying.value">{{ t('deleteDraft') }}</a-button>
+          <a-popconfirm :disabled="readOnly || actionsBlocked" v-if="selected?.id && !selected.released" :title="t('confirmDeleteDraft')" :ok-text="t('deleteDraft')" :cancel-text="t('cancel')" @confirm="removeDraft()">
+            <j-permission-button :has-permission="editable" type="text" danger :loading="saving" :disabled="editing || updates.applying.value">{{ t('deleteDraft') }}</j-permission-button>
           </a-popconfirm>
-          <a-button :type="canPublish ? 'default' : 'primary'" :loading="saving && !publishing" :disabled="actionsBlocked" @click="save">{{ t('save') }}</a-button>
-          <a-button v-if="canPublish" type="primary" :loading="publishing" :disabled="actionsBlocked" @click="publish"><AIcon type="CloudUploadOutlined" />{{ t('saveAndPublishTemplate') }}</a-button>
+          <j-permission-button :has-permission="editable" :type="canPublish ? 'default' : 'primary'" :loading="saving && !publishing" :disabled="actionsBlocked" @click="save">{{ t('save') }}</j-permission-button>
+          <j-permission-button :has-permission="editable" v-if="canPublish" type="primary" :loading="publishing" :disabled="actionsBlocked" @click="publish"><AIcon type="CloudUploadOutlined" />{{ t('saveAndPublishTemplate') }}</j-permission-button>
         </StickyActionBar>
       </main>
     </a-drawer>
-    <JlDrawerShell :open="choosingStarter" :title="t(referenceKind === 'examples' ? 'createFromTemplateExample' : 'copyPublishedTemplate')" :sub="t(referenceKind === 'examples' ? 'templateExampleCreateHint' : 'independentReference')" icon="AppstoreOutlined" :width="760" @update:open="choosingStarter = $event">
+    <JlDrawerShell :open="choosingStarter" @after-open-change="restoreFocus" :title="t(referenceKind === 'examples' ? 'createFromTemplateExample' : 'copyPublishedTemplate')" :sub="t(referenceKind === 'examples' ? 'templateExampleCreateHint' : 'independentReference')" icon="AppstoreOutlined" :width="760" @update:open="choosingStarter = $event">
       <ConditionFilter v-model="references.terms.value" :fields="references.fields.value.filter(field => field.dataIndex !== 'released')" :common-fields="['name']" :placeholder="t('searchTemplates')" />
       <a-spin :spinning="referenceKind === 'examples' ? startersLoading : loading">
         <a-empty v-if="referenceKind === 'templates' && error" :description="t('readFailed')"><a-button @click="load">{{ t('retry') }}</a-button></a-empty>
@@ -94,7 +94,7 @@
 </template>
 <script setup lang="ts">
 import MetricRequestFailure from '../MetricRequestFailure.vue'
-import { computed, onMounted, provide, ref, toRef, watch } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, toRef, watch } from 'vue'
 import { Modal } from 'ant-design-vue'
 import { metricErrorDescription, notifyMetricError } from '../metricErrorNotification'
 import { useI18n } from 'vue-i18n'
@@ -122,7 +122,7 @@ import { metricAggregationsKey } from '../calculatorContext'
 import { useTemplateLeaveGuard } from './useTemplateLeaveGuard'
 import type { ConfigurationFormat } from './configurationText'
 import type { MetricContext, MetricSourcePicker, MetricTemplateEntity, MetricTemplateStarter, MetricTemplateReference } from '../types'
-const props = withDefaults(defineProps<{ editable?: boolean; starters?: MetricTemplateStarter[]; pickSource?:MetricSourcePicker; sourceContext?:MetricContext; applyTemplate?:(template:MetricTemplateReference)=>void; initialTemplateId?:string }>(), { editable: false, starters: () => [] })
+const props = withDefaults(defineProps<{ editable?: boolean; metricEditable?: boolean; metricReadable?: boolean; starters?: MetricTemplateStarter[]; pickSource?:MetricSourcePicker; sourceContext?:MetricContext; applyTemplate?:(template:MetricTemplateReference)=>void; initialTemplateId?:string }>(), { editable: false, metricEditable: false, metricReadable: false, starters: () => [] })
 const { t: globalText } = useI18n({ useScope:'global' })
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
 const { discoveredStarters, startersLoading, starterError, loadStarters, categories, categoriesLoading, categoryError, loadCategories, calculators, calculatorError, loadCalculators, aggregations, aggregationError, loadAggregations, entities, selected, draft, mode, format, fullText, simulationText, keepExample,
@@ -139,12 +139,16 @@ watch([()=>props.initialTemplateId,entities,loading],([id,items,busy])=>{
   else error.value=t('overviewTemplateMissing')
 })
 const editing = ref(false)
-const updates = useTemplateUpdates(selected, toRef(props, 'editable'))
+const canReadMetrics = computed(() => props.metricReadable || props.metricEditable)
+const updates = useTemplateUpdates(selected, toRef(props, 'metricEditable'), undefined, canReadMetrics)
 const trial = useTemplateSimulation({ template:draft, text:simulationText, format, results:simulationResults, response:simulationResponse, loading:simulating, invalidate:invalidateSimulation,
   execution:{ run:simulate, enabled:() => props.editable && !editing.value && !saving.value && !updates.applying.value,
     autoEnabled:() => !!draft.value && tab.value === 'design' && mode.value === 'form' } })
 watch(editing, value => { if (value) invalidateSimulation() }, { flush:'sync' })
 const choosingStarter = ref(false)
+watch(() => props.editable, allowed => {
+  if (!allowed) choosingStarter.value = false
+})
 const initialInput = ref(false)
 const mergedStarters = computed(() => mergeTemplateStarters(discoveredStarters.value,props.starters))
 const allStarters = computed(() => mergedStarters.value.items)
@@ -161,12 +165,12 @@ const referenceName = computed(() => reference.value ? i18nText(reference.value.
 watch(locale, () => { loadCategories(); loadCalculators(); loadAggregations() })
 const publishing = ref(false)
 const actionsBlocked = computed(() => editing.value || saving.value || publishing.value || simulating.value || updates.applying.value)
-const canPublish = computed(() => !readOnly.value && (!selected.value?.released || hasChanges.value || !!selected.value.draft))
+const canPublish = computed(() => !selected.value?.released || hasChanges.value || !!selected.value.draft)
 const canCreateMetric = computed(() => !!(props.applyTemplate && selected.value?.released && selected.value.available))
 const locked = computed(() => readOnly.value || saving.value || publishing.value || updates.applying.value)
 const canEditIdentity = computed(() => !locked.value && !editing.value && mode.value === 'form')
 const displayTemplate = computed(() => draft.value ? localizedTemplate(draft.value, String(locale.value)) : undefined)
-watch(tab, value => { if (value === 'publication') updates.load() })
+watch([tab, canReadMetrics], ([value]) => { if (value === 'publication') updates.load() })
 function requestDelete(entity = selected.value) {
   if (!entity?.id || readOnly.value || actionsBlocked.value) return
   const template = localizedTemplate(entity.template, String(locale.value))
@@ -183,7 +187,7 @@ function requestDelete(entity = selected.value) {
   })
 }
 async function publish() {
-  if (actionsBlocked.value || !canPublish.value) return
+  if (readOnly.value || actionsBlocked.value || !canPublish.value) return
   publishing.value = true
   try {
     // 发布失败可能已保存草稿，只在发布成功后切换到发布页。
@@ -194,7 +198,7 @@ async function publish() {
   } finally { publishing.value = false }
 }
 function createMetric() {
-  if (canCreateMetric.value && selected.value && !hasChanges.value && !actionsBlocked.value) props.applyTemplate?.(selected.value.template)
+  if (props.metricEditable && canCreateMetric.value && selected.value && !hasChanges.value && !actionsBlocked.value) props.applyTemplate?.(selected.value.template)
 }
 const formats = computed(() => [{ value:'yaml', label:'YAML', icon:'CodeOutlined', description:t('yamlFormatHint') }, { value:'json', label:'JSON', icon:'CodeOutlined', description:t('jsonFormatHint') }])
 const editorOptions = { minimap: { enabled: false }, wordWrap: 'on', automaticLayout: true }
@@ -210,12 +214,33 @@ function startCreating(kind: 'templates' | 'examples') {
 }
 function selectCard(item: TemplateCatalogItem) { return item.kind === 'template' ? requestOpen(item.entity) : requestOpen(undefined, item.starter) }
 function selectReference(item:TemplateCatalogItem) { return requestOpen(undefined,item.kind === 'template' ? templateReferenceStarter(item.entity) : item.starter) }
+const manager = ref<HTMLElement>()
+let returnTarget: HTMLButtonElement | undefined
+// 抽屉和下拉菜单挂在 body 上，保留目录内最后一次实际触发的按钮。
+function rememberTrigger(event: MouseEvent) {
+  const trigger = (event.target as Element).closest('button')
+  if (trigger && !draft.value && !choosingStarter.value) returnTarget = trigger
+}
+async function restoreFocus(opened: boolean) {
+  if (opened) return
+  await nextTick()
+  const root = manager.value
+  if (draft.value || choosingStarter.value || !root?.isConnected || !root.getClientRects().length) return
+  const trigger = returnTarget
+  returnTarget = undefined
+  if (document.activeElement?.closest('.ant-modal-wrap, .ant-drawer-open')) return
+  const target = trigger?.isConnected && !trigger.disabled
+    ? trigger
+    : root.querySelector<HTMLButtonElement>('.template-catalog__item') ??
+      root.querySelector<HTMLButtonElement>('.metric-template-manager__main-actions button:not(:disabled)')
+  target?.focus({ preventScroll: true })
+}
 async function requestClose() {
   if (!await canLeave()) return
   close(); editing.value = false; tab.value = 'design'
 }
 async function requestOpen(entity?: MetricTemplateEntity, starter?: MetricTemplateStarter) {
-  if (actionsBlocked.value || !await canLeave()) return false
+  if (actionsBlocked.value || !await canLeave() || (!entity && !props.editable)) return false
   // 初始选择只消费一次，身份编辑或保存后的重建不能再次视为默认新输入。
   initialInput.value = !entity && !starter && props.editable
   open(entity, starter); trial.reset(); choosingStarter.value = false; tab.value = 'design'
@@ -238,56 +263,251 @@ function changeTab(value: string | number) {
 function refresh() { load(); loadCategories(); loadStarters() }
 onMounted(() => { refresh(); loadCalculators(); loadAggregations() })
 </script>
-<style scoped>
+<style scoped lang="less">
 /* 首页滚动容器常驻；抽屉编辑、关闭不重建卡片或改变滚动位置。 */
-.metric-template-manager { display:flex; flex-direction:column; flex:1; min-height:0; min-width:0; gap:var(--space-3,12px); contain:size }
-.metric-template-manager__head { display:flex; align-items:center; justify-content:space-between; gap:var(--space-3,12px); flex:none; min-height:32px }
-.metric-template-manager__search { flex:1; min-width:0 }
-.metric-template-manager__main-actions { flex:none; margin-inline-start:auto }
-.metric-template-manager__categories { display:flex; flex-wrap:wrap; flex:none; gap:var(--space-2,8px); padding-bottom:var(--space-3,12px); border-bottom:1px solid var(--line) }
-.metric-template-manager__categories button { display:flex; align-items:center; gap:8px; min-height:32px; padding:4px 10px; border:0; border-radius:var(--r-2,6px); background:none; color:var(--ink-2); font:inherit; font-size:13px; cursor:pointer }
-.metric-template-manager__categories button:hover { background:var(--bg-hover) }
-.metric-template-manager__categories button[aria-pressed="true"] { color:var(--accent); background:var(--accent-soft); font-weight:500 }
-.metric-template-manager__categories button:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
-.metric-template-manager__categories small { color:var(--ink-3); font-size:11px; font-weight:400 }
-.metric-template-manager__gallery { flex:1; min-height:0; min-width:0; overflow:auto; scrollbar-gutter:stable }
-.metric-template-manager__empty > h3 { margin:0 0 16px; font-size:var(--fs-16,16px); font-weight:500 }
-.metric-template-manager__detail { display:flex; flex-direction:column; height:100%; min-width:0; min-height:0; overflow:hidden; padding:16px 20px; box-sizing:border-box; container:metric-template / inline-size }
-.metric-template-manager__editor-head { display:flex; align-items:center; flex:none; gap:var(--space-3,12px); min-height:64px }
-.metric-template-manager__editor-head > .template-identity { flex:1 }
-.metric-template-manager__editor-head > :deep(.ant-btn) { flex:none }
-.metric-template-manager__dirty { flex:none; color:var(--ink-3); font-size:var(--fs-12,12px) }
-.metric-template-manager__reference { display:inline-flex; align-items:center; gap:6px; max-width:240px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--ink-3); font-size:var(--fs-12,12px) }
-.metric-template-manager__reference > span { min-width:0; overflow:hidden; text-overflow:ellipsis }
-.metric-template-manager__close { width:32px; padding:0; color:var(--ink-3) }
-.metric-template-manager__detail > :deep(.ant-tabs) { flex:none; min-height:0; margin-top:var(--space-3,12px) }
-.metric-template-manager__detail.is-publication > :deep(.ant-tabs) { flex:1 }
-.metric-template-manager__workspace { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; overflow:hidden }
-.metric-template-manager__detail :deep(.ant-tabs-content-holder) { min-height:0; overflow:hidden }
-.metric-template-manager__detail :deep(.ant-tabs-content) { height:100% }
-.metric-template-manager__detail :deep(.ant-tabs-tabpane-active) { height:100%; overflow:auto }
-.metric-template-manager__detail :deep(.metric-template-manager__design.ant-tabs-tabpane-active) { display:flex; flex-direction:column; min-height:0; overflow:hidden }
-.metric-template-manager__detail :deep(.ant-tabs-nav) { margin-bottom:16px; flex-shrink:0 }
-.metric-template-manager__full-code { flex:1; min-height:280px }
-.metric-template-manager__editor-tools { display:flex; align-items:center; gap:var(--space-2,8px); padding-left:var(--space-3,12px) }
-.metric-template-manager__editor-tools :deep(.ant-btn) { color:var(--ink-3); font-size:var(--fs-12,12px) }
-.metric-template-manager__editor-tools :deep(.ant-select) { width:84px }
-.metric-template-manager__actions { flex-shrink:0; margin-top:var(--space-3,12px); padding:var(--space-3,12px) 0 0; box-shadow:none }
-.metric-template-manager__actions :deep(.sab-hint) { min-width:max-content }
-.metric-template-manager__actions :deep(.sab-actions) { margin-inline-start:auto }
-@container metric-template (max-width:760px) {
-  .metric-template-manager__dirty { display:none }
-  .metric-template-manager__reference { max-width:160px }
-  .metric-template-manager__editor-head { gap:8px }
+.metric-template-manager {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  gap: var(--space-3);
+  overflow: hidden;
 }
-@container metric-template (max-width:440px) {
-  .metric-template-manager__reference { order:2; max-width:100%; flex:1 1 100% }
-  .metric-template-manager__editor-head { flex-wrap:wrap }
-  .metric-template-manager__editor-head > .template-identity { flex:1 1 calc(100% - 40px) }
-  .metric-template-manager__editor-head > :deep(.ant-btn:not(.metric-template-manager__close)) { order:2 }
-  .metric-template-manager__simulate { margin-left:auto }
-  .metric-template-manager__editor-tools { padding-left:4px; gap:4px }
-  .metric-template-manager__editor-tools :deep(.ant-btn) { max-width:100px; padding:0 4px }
-  .metric-template-manager__actions :deep(.sab-actions) { flex-shrink:1; min-width:0; flex-wrap:wrap; justify-content:flex-end }
+.metric-template-manager__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex: none;
+  min-height: 2rem;
+}
+.metric-template-manager__search {
+  flex: 1;
+  min-width: 0;
+}
+.metric-template-manager__main-actions {
+  flex: none;
+  margin-inline-start: auto;
+}
+.metric-template-manager__categories {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-self: flex-start;
+  max-width: 100%;
+  box-sizing: border-box;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border-radius: var(--r-4);
+  background: var(--bg-sunken);
+}
+.metric-template-manager__categories button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2rem;
+  padding: var(--space-1) 0.625rem;
+  border: 0;
+  border-radius: var(--r-2);
+  background: none;
+  color: var(--text-color-secondary);
+  font: inherit;
+  font-size: var(--fs-13);
+  cursor: pointer;
+}
+.metric-template-manager__categories button:hover {
+  background: var(--bg-hover);
+}
+.metric-template-manager__categories button[aria-pressed='true'] {
+  color: var(--text-color);
+  background: var(--bg);
+  box-shadow: var(--shadow-2);
+  font-weight: 500;
+}
+.metric-template-manager__categories button:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+.metric-template-manager__categories small {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.metric-template-manager__gallery {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.metric-template-manager__empty > h3 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--fs-16);
+  font-weight: 500;
+}
+.metric-template-manager__detail {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: var(--space-4) var(--space-5);
+  box-sizing: border-box;
+  container: metric-template / inline-size;
+}
+.metric-template-manager__editor-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--space-3);
+  min-height: 4rem;
+}
+.metric-template-manager__editor-head > .template-identity {
+  flex: 1;
+}
+.metric-template-manager__editor-head > :deep(.ant-btn) {
+  flex: none;
+}
+.metric-template-manager__dirty {
+  flex: none;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.metric-template-manager__reference {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 15rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.metric-template-manager__reference > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.metric-template-manager__close {
+  width: 2rem;
+  padding: 0;
+  color: var(--text-color-secondary);
+}
+.metric-template-manager__detail > :deep(.ant-tabs) {
+  flex: none;
+  min-height: 0;
+  margin-top: var(--space-3);
+}
+.metric-template-manager__detail.is-publication > :deep(.ant-tabs) {
+  flex: 1;
+}
+.metric-template-manager__workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.metric-template-manager__detail :deep(.ant-tabs-content-holder) {
+  min-height: 0;
+  overflow: hidden;
+}
+.metric-template-manager__detail :deep(.ant-tabs-content) {
+  height: 100%;
+}
+.metric-template-manager__detail :deep(.ant-tabs-tabpane-active) {
+  height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.metric-template-manager__detail :deep(.metric-template-manager__design.ant-tabs-tabpane-active) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.metric-template-manager__detail :deep(.ant-tabs-nav) {
+  margin-bottom: var(--space-4);
+  flex-shrink: 0;
+}
+.metric-template-manager__full-code {
+  flex: 1;
+  min-height: 17.5rem;
+}
+.metric-template-manager__editor-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-left: var(--space-3);
+}
+.metric-template-manager__editor-tools :deep(.ant-btn) {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.metric-template-manager__editor-tools :deep(.ant-select) {
+  width: 5.25rem;
+}
+.metric-template-manager__actions {
+  flex-shrink: 0;
+  margin-top: var(--space-3);
+  padding: var(--space-3) 0 0;
+  box-shadow: none;
+}
+.metric-template-manager__actions :deep(.sab-hint) {
+  min-width: max-content;
+}
+.metric-template-manager__actions :deep(.sab-actions) {
+  margin-inline-start: auto;
+}
+@container metric-template (max-width:47.5rem) {
+  .metric-template-manager__dirty {
+    max-width: 9em;
+    white-space: normal;
+  }
+  .metric-template-manager__reference {
+    max-width: 10rem;
+  }
+  .metric-template-manager__editor-head {
+    gap: var(--space-2);
+  }
+}
+@container metric-template (max-width:27.5rem) {
+  .metric-template-manager__reference {
+    order: 2;
+    max-width: 100%;
+    flex: 1 1 100%;
+  }
+  .metric-template-manager__editor-head {
+    flex-wrap: wrap;
+  }
+  .metric-template-manager__editor-head > .template-identity {
+    flex: 1 1 calc(100% - 2.5rem);
+  }
+  .metric-template-manager__editor-head > :deep(.ant-btn:not(.metric-template-manager__close)) {
+    order: 2;
+  }
+  .metric-template-manager__simulate {
+    margin-left: auto;
+  }
+  .metric-template-manager__editor-tools {
+    padding-left: var(--space-1);
+    gap: var(--space-1);
+  }
+  .metric-template-manager__editor-tools :deep(.ant-btn) {
+    max-width: 6.25rem;
+    padding: 0 var(--space-1);
+  }
+  .metric-template-manager__actions :deep(.sab-actions) {
+    flex-shrink: 1;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
 }
 </style>

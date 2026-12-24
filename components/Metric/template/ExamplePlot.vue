@@ -55,15 +55,55 @@ function guideLabel(guide:Visualization['guides'][number]) {
     anchor:vertical ? nearStart ? 'start' : 'end' : 'middle'}
 }
 </script>
-<style scoped>
-.example-plot { margin:8px 0; min-width:0 }
-.example-plot svg { display:block; width:100%; height:auto; overflow:visible }
-.example-plot__axis,.example-plot__tick { stroke:var(--line,#e6e8eb) }
-.example-plot__caption { fill:var(--ink-2,#595959); font-size:10px }
-.example-plot__line { fill:none; stroke:var(--accent,#1677ff); stroke-width:1.7 }
-.example-plot__bar { stroke:var(--accent,#1677ff); stroke-width:12; opacity:.45 }
-.example-plot__point circle { fill:var(--accent,#1677ff) }
-.example-plot__point text { fill:var(--ink-2,#595959); font-size:11px; font-variant-numeric:tabular-nums }
-.example-plot__guide line,.example-plot__guide circle { fill:none; stroke:var(--ink-3,#8c8c8c); stroke-width:1; stroke-dasharray:3 3 }
-.example-plot__guide text { fill:var(--ink-2,#595959); font-size:10px; paint-order:stroke; stroke:var(--bg-base,#fff); stroke-width:3px }
+<style scoped lang="less">
+.example-plot {
+  margin: var(--space-2) 0;
+  min-width: 0;
+}
+.example-plot svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.example-plot__axis,
+.example-plot__tick {
+  stroke: var(--line);
+}
+.example-plot__caption {
+  fill: var(--text-color-secondary);
+  font-size: 12px;
+}
+.example-plot__line {
+  fill: none;
+  stroke: var(--primary-color);
+  stroke-width: 1.7;
+}
+.example-plot__bar {
+  stroke: var(--primary-color);
+  stroke-width: 12;
+  opacity: 0.45;
+}
+.example-plot__point circle {
+  fill: var(--primary-color);
+}
+.example-plot__point text {
+  fill: var(--text-color-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.example-plot__guide line,
+.example-plot__guide circle {
+  fill: none;
+  stroke: var(--text-color-secondary);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.example-plot__guide text {
+  fill: var(--text-color-secondary);
+  font-size: 12px;
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 3px;
+}
 </style>

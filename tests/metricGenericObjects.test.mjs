@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {ref,effectScope} from 'vue'
 import {resolve} from 'node:path'
-import {createMetricLoader,flush,sourceRoot} from './helpers/metricRuntime.mjs'
+import { reportRegistryLogs, createMetricLoader, flush, sourceRoot } from './helpers/metricRuntime.mjs'
+
+test.beforeEach(reportRegistryLogs)
 
 let types=[]
 const load=createMetricLoader({

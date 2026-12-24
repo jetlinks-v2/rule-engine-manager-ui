@@ -62,11 +62,10 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   const savedText = ref<string>()
   const readOnly = computed(() => !editable.value)
   const hasChanges = computed(() => {
-    if (!draft.value || readOnly.value) return false
+    if (!draft.value) return false
     try { return configurationSnapshot(prepared()) !== savedText.value }
     catch { return true }
   })
-  let creatingVersion = false
   let generation = 0
   let starterGeneration = 0
   let categoryGeneration = 0
@@ -134,7 +133,6 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   }
   function open(entity?: MetricTemplateEntity, starter?: MetricTemplateStarter) {
     if (saving.value) return
-    creatingVersion = false
     simulationGeneration++
     simulating.value = false
     selected.value = entity ? copy(entity) : undefined
@@ -245,11 +243,23 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
     error.value = ''
     try {
       const template = prepared()
-      // 新版本没有编辑修订号，不能用已存在的版本号覆盖目录中的草稿。
-      if (creatingVersion && !selected.value && listedVersions(template.id).includes(String(template.version))) {
+      const current = selected.value
+      // YAML 中未加引号的版本号可能是数字，匹配目录、取修订和提交使用同一份字符串身份。
+      const identity = (value: unknown) => {
+        if (typeof value !== 'string' && typeof value !== 'number') throw new Error(t('invalidObject'))
+        return String(value).trim()
+      }
+      template.id = identity(template.id)
+      template.version = identity(template.version)
+      const matches = (item: MetricTemplateEntity) =>
+        item.template.id === template.id && item.template.version === template.version
+      const sameTarget = current && matches(current)
+      if (current?.released && !sameTarget) throw new Error(t('publishedTemplateIdentityLocked'))
+      // 标识和版本共同确定保存目标。新建、复制和改名都不能覆盖目录中的另一份草稿。
+      if (entities.value.some(item => item.id !== current?.id && matches(item))) {
         throw new Error(t('templateVersionExists'))
       }
-      const entity = await api.saveTemplate(template, selected.value?.editRevision)
+      const entity = await api.saveTemplate(template, sameTarget ? current.editRevision : undefined)
       selected.value = entity
       draft.value = copy(entity.draft || entity.template)
       restoreSavedExample(draft.value)
@@ -284,7 +294,8 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       template.version = nextTemplateVersion(template.version, listedVersions(template.id))
       open({ ...selected.value, template, draft: null, released: false })
       selected.value = undefined
-      creatingVersion = true
+      // 复制的内容可能包含上一版本的本地修改，新版本首次保存前没有已保存的快照。
+      savedText.value = undefined
     } catch (cause) { error.value = errorText(cause) }
   }
   function manageTarget(id?: string) {

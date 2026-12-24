@@ -11,6 +11,18 @@ const template = (definitions = []) => ({ id: 'test', version: '1', name: 'Test'
   outputs: definitions.length ? [{ metricId: definitions.at(-1).id, label: '结果' }] : [], parameterDefinitions: [], parameters: {} })
 const statistic = (id, size, extra = {}) => ({ id, sourceMetric: 'temperature', aggregation: 'avg', window: { mode: 'time', size, timeMode: 'event', emitPolicy: 'onEvent', ...extra } })
 
+test('输出单位按语言展示，不改写单位值和用户自定义单位', () => {
+  const { metricMessages } = load('components/Metric/messages.ts')
+  const value = template([statistic('endurance', 'PT1H')])
+  const output = value.outputs[0]
+  for (const [unit, expected] of [['天', ['天', 'days', '日']], ['次/天', ['次/天', 'times/day', '回/日']], ['kWh/t', ['kWh/t', 'kWh/t', 'kWh/t']]]) {
+    output.unit = unit
+    const texts = ['zh', 'en', 'ja'].map(locale => graphNodeSummary(value, { kind:'output', index:0 }, key => metricMessages[locale][key], [], locale).text)
+    assert.deepEqual(texts, expected)
+    assert.equal(output.unit, unit)
+  }
+})
+
 test('输入预览保留枚举值类型、日期格式、对象字段和单位；没有声明时不推断',()=>{
   const value=template()
   const summary=()=>graphNodeSummary(value,{kind:'input',index:0},t,[],'en-US')

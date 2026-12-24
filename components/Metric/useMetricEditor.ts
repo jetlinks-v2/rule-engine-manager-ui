@@ -1,3 +1,4 @@
+import { isEqual } from 'lodash-es'
 import { computed, onScopeDispose, ref, watch, type Ref } from 'vue'
 import { metricApi } from './api'
 import { createConfig, MetricActivationError, saveAndActivate } from './service'
@@ -144,9 +145,16 @@ export function useMetricEditor(
         targetType: draft.value.targetType, targetId: draft.value.targetId }, configId:draft.value.id, input:selectableInput, mapping: draft.value.inputMappings[input.id],
         hint:metricInputHint(selectedTemplate.value, input), scheduled:!!selectedTemplate.value && supportsSnapshotSource(selectedTemplate.value, input), inline:inline && !!picker.value.editor })
       if (context.value.editable && selection && choice === choiceVersion && token === generation && version === templateKey({ id: draft.value.templateId, version: draft.value.templateVersion })) {
-        draft.value.inputMappings[input.id] = copy(selection.mapping)
+        const current = draft.value.inputMappings[input.id]
+        const next = copy(selection.mapping)
+        // 服务端可补齐 includeChildren=false，字段顺序也可能与选择器不同。
+        if (current && isEqual({includeChildren:false,...current},{includeChildren:false,...next})) {
+          if (source?.error) await refreshSources()
+          return
+        }
+        draft.value.inputMappings[input.id] = next
         if (sourceKeys[input.id] !== sourceKey(input.id)) delete sourceDescriptions.value[input.id]
-        sourceLabels.value[input.id] = selection.label || ''
+        sourceLabels.value[input.id] = next.providerSource?.configuration.object?.related ? '' : selection.label || ''
         sourceKeys[input.id] = sourceKey(input.id)
       }
     } catch (cause) { if (choice === choiceVersion) error.value = errorText(cause) }

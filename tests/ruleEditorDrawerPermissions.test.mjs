@@ -126,7 +126,8 @@ function mount(t, grants, menuCode) {
 
 test('menu declares separate import and export buttons with the required backend permission sets', async () => {
   const menus = JSON.parse(await readFile(resolve(root, 'baseMenu.json'), 'utf8'))
-  const menu = menus.flatMap(item => item.children || []).find(item => item.code === 'rule-engine/Instance')
+  const menu = menus.find(item => item.code === 'rule-engine').children
+    .find(item => item.code === 'rule-automation').children.find(item => item.code === 'rule-engine/Instance')
   assert.ok(menu)
   assert.equal(new Set(menu.buttons.map(button => button.id)).size, menu.buttons.length)
   for (const [id, source, name] of [['import', 'update', '导入'], ['export', 'view', '导出']]) {

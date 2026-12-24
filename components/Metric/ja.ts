@@ -634,7 +634,7 @@ export const metricJapaneseMessages = {
   durationUnit:'期間の単位',
   minutes:'分',
   hours:'時間',
-  days:'日',
+  days:'日', timesPerDay:'回/日',
   simpleSamples:'サンプル',
   advancedSamples:'高度な設定',
   sampleTime:'データ時刻',

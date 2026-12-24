@@ -133,7 +133,11 @@ function updateFormula(value: { expression: string; expressionTree?:StructuredEx
   const fields = value.metricIds ? dependencyFields([...new Set([...ruleDependencies(props.rule), ...value.metricIds])]) : {}
   emit('patch', { ...fields, expression: value.expressionTree ? undefined : value.expression, expressionTree:value.expressionTree })
 }
-function updateDependencies(ids: string[]) { if (!props.disabled) emit('patch', dependencyFields(ids)) }
+function updateDependencies(ids: unknown) {
+  if (!props.disabled && Array.isArray(ids) && ids.every(id => typeof id === 'string')) {
+    emit('patch', dependencyFields(ids))
+  }
+}
 function temporal(field: string, value: unknown) { if (!props.disabled) emit('patch', { temporalCondition: { ...props.rule.temporalCondition, [field]: value } }) }
 /** 条件复用公式的输入别名和参数路径；补齐依赖，不改变后端表达式语义。 */
 function updateCondition(field: 'enterExpression' | 'exitExpression' | 'applicabilityExpression', value: { expression: string; expressionTree?:StructuredExpression; metricIds?: string[] }) {
@@ -151,36 +155,160 @@ function changeTiming(value: 'onEvent' | 'onSchedule') {
   emit('patch', { window })
 }
 </script>
-<style scoped>
-.rule-editor :deep(.template-clause__content)>.ant-select { width:168px; max-width:100% }
-.rule-editor :deep(.template-clause__content)>.rule-editor__source { width:100%; min-width:0 }
-.rule-editor__source { width:100%; min-width:0 }
-.rule-editor__inline-source { min-width:80px; max-width:180px; color:var(--accent) }
-.rule-editor__phase-title > :first-child { color:var(--ink-3) }
-.rule-editor__phase + .rule-editor__phase { margin-top:16px }
-.rule-editor__phase-title { display:flex; align-items:center; gap:8px; margin-bottom:8px; font-size:13px }
-.rule-editor__phase-title small { margin-left:auto; color:var(--ink-3); font-size:12px }
-.rule-editor__phase-title > .ant-btn { margin-left:auto; padding:0 }
-.rule-editor__phase-summary { min-width:0; line-height:1.8 }
-.rule-editor__timing { display:flex; align-items:center; gap:var(--space-2,8px); flex-wrap:wrap; margin:var(--space-3,12px) 0 }
-.rule-editor__timing > .rule-editor__trigger { width:auto; flex:0 1 auto; max-width:100%; color:var(--accent) }
-.rule-editor__timing > .anticon,.rule-editor__condition-summary > :first-child,.rule-editor__dependencies > :first-child { color:var(--ink-3); flex:none }
-.rule-editor__execution,.rule-editor__condition { margin:0 0 16px; padding:0 }
-.rule-editor h4 { display:flex; align-items:center; gap:8px; min-height:32px; margin:0 0 8px; font-size:13px; font-weight:500 }
-.rule-editor h4 > .anticon { width:16px; color:var(--ink-3) }
-.rule-editor :deep(.template-formula .formula-editor__symbol) { display:none }
-.rule-editor__execution .rule-editor__timing { margin:6px 0 }
-.rule-editor__execution > small { display:block; color:var(--ink-3); font-size:12px; line-height:1.6 }
-.rule-editor__condition-summary { display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-width:0; min-height:32px; font-size:13px }
-.rule-editor__condition-summary > span { flex:none }
-.rule-editor__condition-summary > .rule-editor__condition-formula { flex:0 1 auto; min-width:0; max-width:100%; overflow:hidden }
-.rule-editor__condition-summary > .ant-btn { flex:none; margin-left:auto; color:var(--ink-3); font-size:12px }
-.rule-editor__condition-body { padding-top:8px }
-.rule-editor__muted { color:var(--ink-3) }
-.rule-editor__requirements { margin-top:16px; font-size:13px }
-.rule-editor__requirements > summary { display:flex; align-items:center; gap:8px; padding:8px 0; color:var(--ink-3); cursor:pointer }
-.rule-editor__requirements > summary small { font-size:12px }
-.rule-editor__dependencies { display:flex; align-items:center; gap:8px; min-height:32px }
-.rule-editor__dependencies > span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.rule-editor__dependencies > .ant-btn { flex:none; font-size:12px; color:var(--ink-3) }
+<style scoped lang="less">
+.rule-editor :deep(.template-clause__content) > .ant-select {
+  width: 10.5rem;
+  max-width: 100%;
+}
+.rule-editor :deep(.template-clause__content) > .rule-editor__source {
+  width: 100%;
+  min-width: 0;
+}
+.rule-editor__source {
+  width: 100%;
+  min-width: 0;
+}
+.rule-editor__inline-source {
+  min-width: 5rem;
+  max-width: 11.25rem;
+  color: var(--primary-color);
+}
+.rule-editor__phase-title > :first-child {
+  color: var(--text-color-secondary);
+}
+.rule-editor__phase + .rule-editor__phase {
+  margin-top: var(--space-4);
+}
+.rule-editor__phase-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+  font-size: var(--fs-13);
+}
+.rule-editor__phase-title small {
+  margin-left: auto;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.rule-editor__phase-title > .ant-btn {
+  margin-left: auto;
+  padding: 0;
+}
+.rule-editor__phase-summary {
+  min-width: 0;
+  line-height: 1.8;
+}
+.rule-editor__timing {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin: var(--space-3) 0;
+}
+.rule-editor__timing > .rule-editor__trigger {
+  width: auto;
+  flex: 0 1 auto;
+  max-width: 100%;
+  color: var(--primary-color);
+}
+.rule-editor__timing > .anticon,
+.rule-editor__condition-summary > :first-child,
+.rule-editor__dependencies > :first-child {
+  color: var(--text-color-secondary);
+  flex: none;
+}
+.rule-editor__execution,
+.rule-editor__condition {
+  margin: 0 0 var(--space-4);
+  padding: 0;
+}
+.rule-editor h4 {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2rem;
+  margin: 0 0 var(--space-2);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.rule-editor h4 > .anticon {
+  width: 1rem;
+  color: var(--text-color-secondary);
+}
+.rule-editor :deep(.template-formula .formula-editor__symbol) {
+  display: none;
+}
+.rule-editor__execution .rule-editor__timing {
+  margin: 0.375rem 0;
+}
+.rule-editor__execution > small {
+  display: block;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  line-height: 1.6;
+}
+.rule-editor__condition-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  min-width: 0;
+  min-height: 2rem;
+  font-size: var(--fs-13);
+}
+.rule-editor__condition-summary > span {
+  flex: none;
+}
+.rule-editor__condition-summary > .rule-editor__condition-formula {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+.rule-editor__condition-summary > .ant-btn {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.rule-editor__condition-body {
+  padding-top: var(--space-2);
+}
+.rule-editor__muted {
+  color: var(--text-color-secondary);
+}
+.rule-editor__requirements {
+  margin-top: var(--space-4);
+  font-size: var(--fs-13);
+}
+.rule-editor__requirements > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) 0;
+  color: var(--text-color-secondary);
+  cursor: pointer;
+}
+.rule-editor__requirements > summary small {
+  font-size: var(--fs-12);
+}
+.rule-editor__dependencies {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2rem;
+}
+.rule-editor__dependencies > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rule-editor__dependencies > .ant-btn {
+  flex: none;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+}
 </style>

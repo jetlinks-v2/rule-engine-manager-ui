@@ -6,7 +6,7 @@
         <slot name="sampleTools" />
         <a-popover v-if="trial.facts" trigger="click" placement="bottom">
           <template #content>
-            <a-input type="datetime-local" :value="sampleDate(typeof trial.facts.endAt === 'number' ? trial.facts.endAt : undefined)" :disabled="disabled" :aria-label="t('observeUntil')" step="1" @change="trial.changeEndAt($event.target.value)" />
+            <a-input type="datetime-local" :value="sampleDate(typeof trial.facts.endAt === 'number' ? trial.facts.endAt : undefined)" :disabled="disabled" :aria-label="t('observeUntil')" step="1" @change="trial.changeEndAt($event.target.value ?? '')" />
             <a-button v-if="trial.facts.endAt !== undefined" type="link" size="small" :disabled="disabled" @click="trial.changeEndAt('')">{{ t('observeToLastSample') }}</a-button>
           </template>
           <a-button type="text" size="small" :disabled="disabled" :danger="trial.endAtInvalid"><AIcon type="ClockCircleOutlined" />{{ t('observeUntil') }}<template v-if="typeof trial.facts.endAt === 'number'"> · {{ sampleDate(trial.facts.endAt) }}</template></a-button>
@@ -75,16 +75,65 @@ async function focusSamples(editValue = false, inputId?:string) {
 defineExpose({ focusSamples })
 const editorOptions = { minimap:{ enabled:false }, wordWrap:'on', automaticLayout:true }
 </script>
-<style scoped>
-.template-simulation { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; margin-top:16px; padding-top:12px; border-top:1px solid var(--line) }
-.template-simulation summary { display:flex; align-items:center; gap:6px; min-height:28px; font-size:12px; color:var(--ink-3); cursor:pointer; list-style:none }
-.template-simulation summary::-webkit-details-marker { display:none }
-.template-simulation summary > :last-child { margin-left:auto; font-size:10px; transform:rotate(-90deg) }
-.template-simulation details[open] > summary > :last-child { transform:none }
-.template-simulation small { color:var(--ink-3); font-size:11px }
-.template-simulation__tools { display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap; margin:6px 0 }
-.template-simulation__advanced { min-width:0; display:grid; gap:8px }
-.template-simulation__code { height:280px }
-.template-simulation__timeline { max-height:40vh; overflow:auto; scrollbar-gutter:stable }
-.template-simulation__tools :deep(.ant-btn) { font-size:11px; padding-inline:0 }
+<style scoped lang="less">
+.template-simulation {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+.template-simulation summary {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.75rem;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+  cursor: pointer;
+  list-style: none;
+}
+.template-simulation summary::-webkit-details-marker {
+  display: none;
+}
+.template-simulation summary > :last-child {
+  margin-left: auto;
+  font-size: var(--fs-12);
+  transform: rotate(-90deg);
+}
+.template-simulation details[open] > summary > :last-child {
+  transform: none;
+}
+.template-simulation small {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.template-simulation__tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+  margin: 0.375rem 0;
+}
+.template-simulation__advanced {
+  min-width: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.template-simulation__code {
+  height: 17.5rem;
+}
+.template-simulation__timeline {
+  max-height: 40vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.template-simulation__tools :deep(.ant-btn) {
+  font-size: var(--fs-12);
+  padding-inline: 0;
+}
 </style>

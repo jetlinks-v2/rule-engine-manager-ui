@@ -61,31 +61,128 @@ function setCode(index:number, text:string) {
   setLabel(index, { ...labels.value[index]!, value })
 }
 </script>
-<style scoped>
-.state-tracking { display:grid; gap:8px; padding:0; margin:0 0 16px; font-size:13px }
-.state-tracking__sentence { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-height:32px; color:var(--ink-2); font-size:13px; font-weight:500 }
-.state-tracking__sentence > .anticon { width:16px; color:var(--ink-3) }
-.state-tracking__sentence :deep(.ant-switch) { margin-inline-start:auto }
-.state-tracking__details { display:grid; gap:8px; min-width:0 }
-.state-tracking__limit { color:var(--ink-2); line-height:28px }
-.state-tracking__limit > span:last-child { white-space:nowrap }
-.state-tracking__limit :deep(.template-duration) { width:112px; height:28px }
-.state-tracking__limit :deep(.template-duration__unit) { width:64px }
-.state-tracking__labels { display:grid; min-width:0 }
-.state-tracking__columns,.state-tracking__label { display:grid; grid-template-columns:20px minmax(40px,.6fr) 12px minmax(0,1fr) 24px; align-items:center; column-gap:4px; min-width:0 }
-.state-tracking__columns { min-height:22px; color:var(--ink-3); font-size:11px; border-bottom:1px solid var(--line) }
-.state-tracking__columns > :first-child { grid-column:2 }
-.state-tracking__columns > :last-child { grid-column:4 }
-.state-tracking__label { min-height:32px; border-bottom:1px solid var(--line) }
-.state-tracking__label > .editable-field { min-width:0 }
-.state-tracking__arrow { color:var(--ink-3) }
-.state-tracking :deep(.editable-field),.state-tracking :deep(.editable-field > .text) { height:28px; line-height:28px }
-.state-tracking__label :deep(.ant-btn) { width:24px; height:24px; padding:0; color:var(--ink-3) }
-.state-tracking__add { justify-self:start; height:28px; padding:0 2px; color:var(--ink-2); font-size:12px }
-.state-tracking__icon { border:0; padding:0; background:transparent; cursor:pointer; flex:none }
-.state-tracking__icon:focus-visible { outline:2px solid var(--accent); outline-offset:3px; border-radius:4px }
-.state-tracking__appearance { width:280px; max-width:calc(100vw - 56px) }
-.state-tracking__label :deep(.i18n-text-editable) { min-width:0 }
-.state-tracking__hints { display:grid; gap:4px }
-.state-tracking small { color:var(--ink-3); font-size:11px; line-height:18px }
+<style scoped lang="less">
+.state-tracking {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  margin: 0 0 var(--space-4);
+  font-size: var(--fs-13);
+}
+.state-tracking__sentence {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-height: 2rem;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-13);
+  font-weight: 500;
+}
+.state-tracking__sentence > .anticon {
+  width: 1rem;
+  color: var(--text-color-secondary);
+}
+.state-tracking__sentence :deep(.ant-switch) {
+  margin-inline-start: auto;
+}
+.state-tracking__details {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.state-tracking__limit {
+  color: var(--text-color-secondary);
+  line-height: 1.75rem;
+}
+.state-tracking__limit > span:last-child {
+  white-space: nowrap;
+}
+.state-tracking__limit :deep(.template-duration) {
+  width: 7rem;
+  height: 1.75rem;
+}
+.state-tracking__limit :deep(.template-duration__unit) {
+  width: 4rem;
+}
+.state-tracking__labels {
+  display: grid;
+  min-width: 0;
+}
+.state-tracking__columns,
+.state-tracking__label {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(2.5rem, 0.6fr) 0.75rem minmax(0, 1fr) 1.5rem;
+  align-items: center;
+  column-gap: var(--space-1);
+  min-width: 0;
+}
+.state-tracking__columns {
+  min-height: 1.375rem;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  border-bottom: 1px solid var(--line);
+}
+.state-tracking__columns > :first-child {
+  grid-column: 2;
+}
+.state-tracking__columns > :last-child {
+  grid-column: 4;
+}
+.state-tracking__label {
+  min-height: 2rem;
+  border-bottom: 1px solid var(--line);
+}
+.state-tracking__label > .editable-field {
+  min-width: 0;
+}
+.state-tracking__arrow {
+  color: var(--text-color-secondary);
+}
+.state-tracking :deep(.editable-field),
+.state-tracking :deep(.editable-field > .text) {
+  height: 1.75rem;
+  line-height: 1.75rem;
+}
+.state-tracking__label :deep(.ant-btn) {
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  color: var(--text-color-secondary);
+}
+.state-tracking__add {
+  justify-self: start;
+  height: 1.75rem;
+  padding: 0 2px;
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+}
+.state-tracking__icon {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  flex: none;
+}
+.state-tracking__icon:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 0.1875rem;
+  border-radius: var(--r-1);
+}
+.state-tracking__appearance {
+  width: 17.5rem;
+  max-width: calc(100vw - 3.5rem);
+}
+.state-tracking__label :deep(.i18n-text-editable) {
+  min-width: 0;
+}
+.state-tracking__hints {
+  display: grid;
+  gap: var(--space-1);
+}
+.state-tracking small {
+  color: var(--text-color-secondary);
+  font-size: var(--fs-12);
+  line-height: 1.125rem;
+}
 </style>

@@ -25,6 +25,8 @@ const emptyRoot:ExpressionNode={type:'literal',valueType:'null',value:null}
 const tree=computed(()=>props.tree || expressionToTree(props.modelValue,props.references) || (empty.value ? {version:1 as const,root:emptyRoot} : undefined))
 function change(value:FormulaChange) {if(!props.disabled)emit('change',value)}
 </script>
-<style scoped>
-.template-formula { min-width:0 }
+<style scoped lang="less">
+.template-formula {
+  min-width: 0;
+}
 </style>

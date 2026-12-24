@@ -666,14 +666,20 @@ test('成员按关系、引用和后续关系选取当前值，保留原方向�
   const options=await loadMetricReferences('site')
   assert.equal(options.length,1)
   const first={objectType:'asset',related:{relation:'contains',objectType:'site',options:{reverse:true}}}
-  const path=editRelation('asset',first).append(options[0].step)
+  const path=editRelation('asset',first).replace(1,1,options[0].step)
   assert.deepEqual(path.related.next,{objectType:'station',options:{reference:{providerId:'site',property:'observatory'}}})
   const editor=editRelation('asset',path)
-  assert.equal(editor.from,'station');assert.deepEqual(editor.undo(),first)
+  assert.equal(editor.endpoint,'station');assert.deepEqual(editor.replace(1,2),first)
   const last={relation:'reportsTo',objectType:'endpoint'}
-  const chain=editor.replace(last)
-  assert.deepEqual(editRelation('asset',chain).tail,{objectType:'station',related:last})
-  assert.deepEqual(editRelation('asset',chain).replace(),path)
+  const chain=editor.replace(2,2,{objectType:'station',related:last})
+  assert.deepEqual(editRelation('asset',chain).fields()[2].relation,{objectType:'station',related:last})
+  assert.deepEqual(editRelation('asset',chain).replace(2,3),path)
+  const other={objectType:'station',options:{reference:{providerId:'site',property:'other'}}}
+  const switched=editRelation('asset',chain).replace(1,2,other)
+  assert.deepEqual(switched.related.next,{...other,next:last})
+  const longer={objectType:'asset',related:{relation:'via',objectType:'hub',next:{relation:'to',objectType:'node',next:first.related}}}
+  assert.deepEqual(editRelation('asset',chain).replace(0,1,longer),longer,'a suffix cannot exceed the shared path length')
+  assert.deepEqual(editRelation('asset',chain).replace(0,1,{objectType:'asset',related:last}),{objectType:'asset',related:last})
   const {scope,state}=fixture()
   const source={provider:'objects',sourceType:'property',configuration:{providerId:'readings',property:'amount',valuePath:'$'}}
   const capability={id:'readings/amount',name:'读数',kind:'property',capabilities:['current','subscribe'],reference:source,metadata:{valueType:{type:'double'}}}
