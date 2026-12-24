@@ -1,4 +1,5 @@
 import { computed, onActivated, onDeactivated, onScopeDispose, ref, shallowRef, watch, type InjectionKey, type Ref } from 'vue'
+import { isEqual } from 'lodash-es'
 import { Observable } from 'rxjs'
 import { bufferOnFrame } from '@jetlinks-web-core/utils/streamFrame'
 import { metricApi } from './api'
@@ -21,7 +22,7 @@ export function metricTrendTarget(config: MetricConfig, template: MetricTemplate
   const recordingOutputs = metricRecordingOutputIds(template.outputs, config.outputStorage || {})
   const intervalOutputs = template.outputs.map(output => output.metricId).filter(id => tracksStateIntervals(template, id))
   const target = metricDataTarget(config, context)
-  return { id: config.id!, key: metricResultKey(config, '') + JSON.stringify([outputs, recordingOutputs, intervalOutputs, target]),
+  return { id: config.id!, key: metricResultKey(config, '') + JSON.stringify([recordingOutputs, intervalOutputs, target]),
     outputs, recordingOutputs, intervalOutputs, ...target }
 }
 
@@ -62,7 +63,7 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
   const owners = new WeakMap<Element, string>()
   const intersections = new Set<Element>()
   const queued = new Map<string, { target: MetricTrendTarget; state: MetricHistoryState; recovery?: number }>()
-  const keys = new Map<string, string>()
+  let previousTargets = new Map<string, MetricTrendTarget>()
   const streams = new Map<string, { stop: () => void; release: () => void }>()
   let active = true
   let running = 0
@@ -188,12 +189,15 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       if (active && streams.get(id) === job) entries.value = { ...entries.value, [id]: state }
     }, error(cause) {
       if (streams.get(id) !== job) return
-      if (pendingReset) stream?.onFrame(id, { kind:'reset' })
       // 反复收到首帧后立即断流仍是同一轮故障。以最长退避间隔作为稳定期，不单独启动定时器。
       const attempt = liveSince !== undefined && Date.now() - liveSince >= recoveryDelays[recoveryDelays.length - 1] ? 0 : recovery
       const retrying = attempt !== undefined && attempt < recoveryDelays.length
       entries.value = { ...entries.value, [id]: { ...entries.value[id], error: errorText(cause), loading: false, latestLoading: false, retrying } }
-      if (!retrying) { stopStream(id); return }
+      if (!retrying) {
+        // 同一项仍在退避时保留已授权读数，后续授权重置与不可访问帧已在上面即时处理。
+        if (pendingReset) stream?.onFrame(id, { kind:'reset' })
+        stopStream(id); return
+      }
       // 等待不占历史查询额度。沿用原刷新队列、可见性和对象切换时的取消逻辑。
       job.release()
       pending = setTimeout(() => refresh(id, false, true, attempt + 1), recoveryDelays[attempt])
@@ -215,9 +219,13 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
     const current = new Map(targets.value.map(target => [target.id, target]))
     const retained: Record<string, MetricHistoryState> = {}
     for (const [id, state] of Object.entries(entries.value)) {
-      if (current.get(id)?.key === keys.get(id)) retained[id] = state
-      else { stopStream(id); queued.delete(id); keys.delete(id) }
+      const target = current.get(id), previous = previousTargets.get(id)
+      // 完整详情由选中的输出决定。仅概览需要随主图变化重新取样。
+      if (target && previous && target.key === previous.key && (state.paging === false || isEqual(target.outputs, previous.outputs))) {
+        retained[id] = state
+      } else { stopStream(id); queued.delete(id) }
     }
+    previousTargets = current
     entries.value = retained
     for (const id of streams.keys()) if (!admitted.value.has(id)) { stopStream(id); delete entries.value[id] }
     if (!active) return
@@ -226,7 +234,6 @@ export function useMetricTrends(targets: Ref<MetricTrendTarget[]>, selected: Ref
       if (!target || entries.value[id]) continue
       const state: MetricHistoryState = { values: [], bounds: [...bounds], loading: true, latestLoading: Boolean(api.watchResults), error: '', paging:historyPaging(id) }
       entries.value = { ...entries.value, [id]: state }
-      keys.set(id, target.key)
       queued.set(id, { target, state })
     }
     drain()

@@ -415,7 +415,7 @@ test('概览只回放实际趋势输出，保留全部实时读数和其他输�
   assert.deepEqual(overview.outputs, ['value'])
   const original = metricTrendTarget({ id:'a' }, template, {})
   assert.deepEqual(original.outputs, ['state'])
-  assert.notEqual(original.key, overview.key)
+  assert.equal(original.key, overview.key, '同一配置只切换主图，不改变详情身份')
   const f = fixture(['a'])
   try {
     f.targets.value = [overview]
@@ -432,8 +432,16 @@ test('概览只回放实际趋势输出，保留全部实时读数和其他输�
     assert.deepEqual(f.calls[1].request.outputs, ['state'])
     assert.deepEqual(f.calls[1].request.intervalOutputs, ['state'])
     assert.equal(f.calls[1].request.query.paging, false)
+    f.calls[1].frame({ kind:'history', value:{...value(0), metricId:'state'} })
+    f.calls[1].frame({ kind:'ready' }); await flush()
+    f.targets.value = [original]; await flush()
+    assert.equal(f.calls.length, 2, '只改主图不重放同一详情')
+    assert.equal(f.model.entries.value.a.values[0].value, 0)
     f.selected.value = undefined; await flush()
-    assert.deepEqual(f.calls[2].request.outputs, ['value'])
+    assert.deepEqual(f.calls[2].request.outputs, ['state'])
+    assert.deepEqual(f.calls[2].request.intervalOutputs, ['state'])
+    f.targets.value = [overview]; await flush()
+    assert.deepEqual(f.calls[3].request.outputs, ['value'], '在概览切换主图时只重读新输出')
     assert.equal(f.calls.filter(item => !item.stopped).length, 1)
     const property = metricTrendTarget(config, { ...template,
       inputDefinitions:[{id:'raw', valueType:{type:'double'}}],
@@ -451,7 +459,14 @@ test('单项退避和初次握手保留原图，历史重新到达时替换，�
     const state = () => f.model.entries.value.a
     assert.equal(state().retrying, true)
     t.mock.timers.tick(1000); await nextTick()
-    const resumed = f.calls[1]
+    const before = f.received.length
+    f.calls[1].frame({ kind:'reset' })
+    f.calls[1].error(new Error('lost during handshake'))
+    assert.equal(f.received.length, before, '同一项握手中断不向卡片发送清空读数的重置')
+    assert.equal(state().retrying, true)
+    assert.deepEqual(state().values.map(item => item.value), [1])
+    t.mock.timers.tick(2000); await nextTick()
+    const resumed = f.calls[2]
     resumed.frame({ kind:'reset' }); t.mock.timers.tick(0); await nextTick()
     assert.deepEqual(state().values.map(item => item.value), [1])
     resumed.frame({ kind:'history', value:value(2) })
@@ -459,9 +474,10 @@ test('单项退避和初次握手保留原图，历史重新到达时替换，�
     assert.equal(state().retrying, false)
     assert.deepEqual(state().values.map(item => item.value), [2])
     resumed.frame({ kind:'reset' }); t.mock.timers.tick(0); await nextTick()
+    assert.equal(f.received.at(-1)[1].kind, 'reset', '后续授权重置仍立即清空读数')
     assert.deepEqual(state().values, [])
     resumed.frame({ kind:'inaccessible' }); t.mock.timers.tick(0); await nextTick()
     assert.equal(state().retrying, false)
-    assert.equal(f.calls.length, 2)
+    assert.equal(f.calls.length, 3)
   } finally { f.close() }
 })
