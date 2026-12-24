@@ -1755,6 +1755,8 @@
   "IotSceneLinkage.operations.unavailable": "この操作はここでは編集できません。設定は保持されています",
   "IotSceneLinkage.operations.completed": "操作の呼び出し完了",
   "IotSceneLinkage.operations.pending": "結果を確認中",
+  "IotSceneLinkage.operations.unavailableResult": "受け付けました。現在、結果を確認できません。",
+  "IotSceneLinkage.operations.refreshResult": "結果を更新",
   "IotSceneLinkage.operations.attention": "確認が必要です",
   "IotSceneLinkage.operations.accepted": "受付済み、結果待ち",
   "IotSceneLinkage.operations.failed": "操作未完了",

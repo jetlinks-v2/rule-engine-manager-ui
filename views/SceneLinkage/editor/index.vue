@@ -476,7 +476,10 @@ const descriptionEdit = ref<InstanceType<typeof InputEditable>>()
 async function commitHeading() {
   return await nameEdit.value?.commit() !== false && await descriptionEdit.value?.commit() !== false
 }
-const hasUnsavedChanges = computed(() => !loadingScene.value && (modeResetDirty.value || (editorMode.value === 'detail' ? detailDirty.value : nameEdit.value?.dirty || descriptionEdit.value?.dirty || quickChanges.dirty.value || comparisonIndex.value !== undefined)))
+const pendingQuickEdits = computed(() => nameEdit.value?.dirty || descriptionEdit.value?.dirty
+  || operations.dirty.value || comparisonIndex.value !== undefined)
+const hasUnsavedChanges = computed(() => !loadingScene.value && (modeResetDirty.value
+  || (editorMode.value === 'detail' ? detailDirty.value : pendingQuickEdits.value || quickChanges.dirty.value)))
 const detailedEditor = ref<InstanceType<typeof DetailedSceneEditor>>()
 const delaySubmitted = ref(false)
 const triggerEditorError = ref<string>()
@@ -1024,13 +1027,14 @@ const hasValidAiEventTrigger = (aiEvent: SceneLinkageForm['aiEvent']) => Boolean
   && !aiEvent.mediaTargets?.some(target => target.unavailable),
 )
 
+function invalid(field: string, message: string, params?: Record<string, unknown>) {
+  validation.field = field
+  validation.message = message
+  onlyMessage(t(message, params || {}), 'warning')
+  return false
+}
+
 async function validate() {
-  const invalid = (field: string, message: string, params?: Record<string, unknown>) => {
-    validation.field = field
-    validation.message = message
-    onlyMessage(t(message, params || {}), 'warning')
-    return false
-  }
   if (!form.name?.trim()) {
     void nameEdit.value?.edit()
     return invalid('name', 'IotSceneLinkage.message.nameRequired')
@@ -1061,10 +1065,6 @@ async function validate() {
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && !condition.ranges.length)) return invalid('condition', 'IotSceneLinkage.message.timeRangeRequired')
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && condition.ranges.some(range => range.start === range.end))) return invalid('condition', 'IotSceneLinkage.message.timeRangeInvalid')
   if (form.additionalConditions.some(condition => condition.type === 'deviceProperty' && isEmptyValue(condition.value))) return invalid('condition', 'IotSceneLinkage.message.conditionValueRequired')
-  if (comparisonIndex.value !== undefined) {
-    const current = newComparison.value || comparisonEditors.value.find(editor => editor.$props.editing)
-    if (!current?.finish()) return invalid('condition', 'IotSceneLinkage.compare.mismatch')
-  }
   if (!form.actions.length) return invalid('action', 'IotSceneLinkage.message.actionRequired')
   if (form.triggerKind === 'metric') {
     const selected = form.metric
@@ -1260,7 +1260,12 @@ async function save(navigate: boolean | Event = true) {
       return
     }
     if (!await operations.prepareSave(loadSceneProviders)) return
+    if (comparisonIndex.value !== undefined) {
+      const current = newComparison.value || comparisonEditors.value.find(editor => editor.$props.editing)
+      if (!current?.finish()) return invalid('condition', 'IotSceneLinkage.compare.mismatch')
+    }
     const revision = quickChanges.snapshot.value
+    const unchanged = () => !pendingQuickEdits.value && revision === quickChanges.snapshot.value
     if (!await validate()) return
     const conditionColumns = await resolveSceneConditionColumns(form)
     const deviceConditionCount = form.additionalConditions.filter(condition => condition.type === 'deviceProperty').length
@@ -1280,12 +1285,12 @@ async function save(navigate: boolean | Event = true) {
       return
     }
     const scene = mergeQuickDraft(quickProjectionBase.value, buildRequest(checked, conditionColumns, operations.reading.value))
-    if (revision !== quickChanges.snapshot.value) {
+    if (!unchanged()) {
       onlyMessage(t('IotSceneLinkage.message.changedDuringSave'), 'warning')
       return false
     }
     const id = await persistCanonicalDraft(scene)
-    if (!savedCurrentRevision(revision === quickChanges.snapshot.value, id)) return false
+    if (!savedCurrentRevision(unchanged(), id)) return false
     canonicalDraft.value = scene
     quickChanges.markClean()
     saving.value = false

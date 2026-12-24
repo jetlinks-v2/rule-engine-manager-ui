@@ -24,6 +24,7 @@ export function recordState(record: SceneExecutionRecord) {
   if (record.executor === 'scene') return { status: 'processing', text: 'IotSceneLinkage.operations.triggered' }
   if (record.executor === PROCESS_EXECUTOR) {
     const result = record.attrs?.processResult ?? record.attrs?.ruleActionSummary?.processResult
+    if (result === 'unavailable') return { status: 'warning', text: 'IotSceneLinkage.operations.unavailableResult' }
     if (result === 'attention') return { status: 'warning', text: 'IotSceneLinkage.operations.attention' }
     if (result === 'completed') return { status: 'success', text: 'IotSceneLinkage.operations.completed' }
     if (result === 'failed') return { status: 'error', text: 'IotSceneLinkage.operations.failed' }
@@ -159,6 +160,7 @@ export function useSceneExecutionRecords() {
 
     expandedContextId.value = record.contextId
     expandedRecord.value = record
+    detailRecords.value = []
     await loadDetail(record)
   }
 
@@ -173,7 +175,6 @@ export function useSceneExecutionRecords() {
     const currentSceneId = sceneId.value
     detailLoading.value = true
     detailError.value = false
-    detailRecords.value = []
     try {
       const result = normalizeResult<SceneExecutionRecord>(await querySceneContextRecords(currentSceneId, record.contextId, {
         paging: false,

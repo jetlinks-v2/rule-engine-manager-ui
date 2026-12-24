@@ -89,6 +89,13 @@
                       <p v-if="detail.errorDetail" class="scene-record-timeline__node-result">{{ detail.errorDetail }}</p>
                     </div>
                   </section>
+                  <a-button
+                    v-if="state.detailRecords.some(item => item.executor === PROCESS_EXECUTOR && recordState(item).status === 'warning')"
+                    type="link"
+                    size="small"
+                    :disabled="state.detailLoading"
+                    @click="emit('retry-detail')"
+                  >{{ $t('IotSceneLinkage.operations.refreshResult') }}</a-button>
                 </div>
               </a-spin>
             </section>

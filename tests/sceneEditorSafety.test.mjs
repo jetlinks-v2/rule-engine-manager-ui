@@ -440,6 +440,20 @@ test('cancelling a newly selected detailed trigger restores the exact draft and 
   assert.equal(triggerPending.value, false)
 })
 
+test('an unconfirmed operation protects a clean quick draft until it is discarded', () => {
+  const operations = { dirty: vue.ref(false) }
+  const { hasUnsavedChanges } = sfcBindings('index.vue', ['pendingQuickEdits', 'hasUnsavedChanges'], {
+    computed: vue.computed, loadingScene: vue.ref(false), modeResetDirty: vue.ref(false),
+    editorMode: vue.ref('quick'), nameEdit: vue.ref(), descriptionEdit: vue.ref(),
+    quickChanges: { dirty: vue.ref(false) }, comparisonIndex: vue.ref(), operations,
+  })
+  assert.equal(hasUnsavedChanges.value, false)
+  operations.dirty.value = true
+  assert.equal(hasUnsavedChanges.value, true)
+  operations.dirty.value = false
+  assert.equal(hasUnsavedChanges.value, false)
+})
+
 test('concurrent saves share the guard from the first await and release it on validation failure', async () => {
   const saving = vue.ref(false)
   let finish, attempts = 0
@@ -462,9 +476,15 @@ test('saving an older revision keeps later edits and retries using the created s
   let release, submitted, edits = 0, creates = 0, navigations = 0
   const gate = new Promise(resolve => { release = resolve })
   const request = new Promise(resolve => { submitted = resolve })
+  const comparisonIndex = vue.ref(0), pendingQuickEdits = vue.ref(false)
   const { save } = sfcBindings('index.vue', ['persistCanonicalDraft', 'savedCurrentRevision', 'save'], {
     form, quickChanges, saving: vue.ref(false), modeResetDirty: vue.ref(false), commitHeading: async () => true,
     quickResetFromDetailed: vue.ref(false), ensureSceneCompatible: async () => true,
+    comparisonIndex, pendingQuickEdits, newComparison: vue.ref({ finish() {
+      form.name = 'Confirmed'
+      comparisonIndex.value = undefined
+      return true
+    } }),
     operations: { prepareSave: async () => true, reading: vue.ref() }, loadSceneProviders() {},
     validate: async () => true, resolveSceneConditionColumns: async () => ({}), withTriggerFields: async value => value,
     mergeQuickDraft: (_, input) => input, buildRequest: value => JSON.parse(JSON.stringify(value)),
@@ -475,6 +495,7 @@ test('saving an older revision keeps later edits and retries using the created s
   })
   const pending = save()
   assert.equal(await request, 23)
+  assert.equal(form.name, 'Confirmed')
   form.actions[0].value = 26
   release()
   assert.equal(await pending, false)
@@ -507,7 +528,7 @@ test('toggle retains the confirmed direction, serializes per scene and requires 
   const second = toggle(scene, true)
   finish({ success: true })
   await second
-  scene.state = 'started'
+  assert.equal(scene.state, 'started')
   await toggle(scene, true)
   assert.equal(calls, 2)
   assert.equal(reloads, 1)

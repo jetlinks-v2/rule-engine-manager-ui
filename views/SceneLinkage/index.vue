@@ -203,7 +203,7 @@
 <script setup lang="ts">
 import { createReusableTemplate } from '@vueuse/core'
 
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Modal } from 'ant-design-vue'
@@ -213,7 +213,8 @@ import { useAuthStore } from '@jetlinks-web-core/store/auth'
 import { useMenuStore } from '@jetlinks-web-core/store/menu'
 import { isPrivateDeployment } from '@jetlinks-web-core/utils/deployment'
 import { useScenePermission } from '@rule-engine-manager-ui/hook/usePermission'
-import { deleteScene, disableScene, enableScene, executeScene, getSceneDetail, queryScenes } from '../../api/scene-linkage'
+import { deleteScene, disableScene, enableScene, executeScene, getSceneDetail, queryScenes, querySceneSupportedTriggers, type SceneProviderInfo } from '../../api/scene-linkage'
+import { normalizeResult } from './utils'
 import SceneRecordTimeline from './components/SceneRecordTimeline.vue'
 import SceneTemplateImportModal from './components/SceneTemplateImportModal.vue'
 import { formatSceneExecutionTime, useSceneExecutionRecords } from './hooks/useSceneExecutionRecords'
@@ -228,7 +229,7 @@ interface SceneRecordTarget {
   name?: string
 }
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const showEditorMode = isPrivateDeployment()
 // 与编辑入口共用模式判定，未标记模式的历史场景按详细配置展示。
 const editorModeLabel = (scene: unknown) => t(resolveInitialEditorMode(scene) === 'quick'
@@ -263,9 +264,17 @@ const recordDrawerOpen = ref(false)
 const recordLogs = useSceneExecutionRecords()
 const recordState = computed(() => recordLogs.state.value)
 const templateImportVisible = ref(false)
-const triggerTypeOptions = computed(() => ['manual', 'timer', 'device', 'alarm', 'multi'].map(value => ({
-  label: t(`IotSceneLinkage.triggerType.${value}`),
-  value,
+const triggerProviders = ref<SceneProviderInfo[]>([])
+onMounted(async () => {
+  const triggers = await querySceneSupportedTriggers()
+  triggerProviders.value = normalizeResult<SceneProviderInfo>(triggers).data
+})
+function triggerName(provider: string, fallback?: string) {
+  const key = `IotSceneLinkage.triggerType.${provider}`
+  return te(key) ? t(key) : fallback || provider
+}
+const triggerTypeOptions = computed(() => triggerProviders.value.map(({ provider, name }) => ({
+  value: provider, label: triggerName(provider, name),
 })))
 const filterCommonFields: ConditionFilterCommonField[] = [{ label: t('IotSceneLinkage.form.name'), value: 'name' }, { label: t('IotSceneLinkage.form.triggerType'), value: 'triggerType' }, { label: t('IotSceneLinkage.form.state'), value: 'state' }]
 const filterFields = computed<ConditionFilterField[]>(() => [{ dataIndex: 'name', title: t('IotSceneLinkage.form.name'), search: { type: 'string', defaultTermType: 'like' } }, { dataIndex: 'triggerType', title: t('IotSceneLinkage.form.triggerType'), search: { type: 'select', defaultTermType: 'eq', options: triggerTypeOptions.value } }, { dataIndex: 'state', title: t('IotSceneLinkage.form.state'), search: { type: 'select', defaultTermType: 'eq', options: [{ label: t('IotSceneLinkage.state.started'), value: 'started' }, { label: t('IotSceneLinkage.state.disable'), value: 'disable' }] } }])
@@ -280,7 +289,10 @@ const columns = computed(() => [
 const stateValue = (scene: any) => scene.state?.value || scene.state
 const sceneStateLabel = (scene: any) => scene.state?.text || t(stateValue(scene) === 'started' ? 'IotSceneLinkage.state.started' : 'IotSceneLinkage.state.disable')
 const sceneTriggerType = (scene: any) => scene.triggerType || scene.trigger?.type
-const triggerLabel = (scene: any) => t(`IotSceneLinkage.triggerType.${sceneTriggerType(scene)}`)
+function triggerLabel(scene: any) {
+  const type = sceneTriggerType(scene)
+  return triggerName(type, triggerProviders.value.find(item => item.provider === type)?.name)
+}
 const sceneSummary = (scene: any) => scene.options?.summary || `${t('IotSceneLinkage.rule.when')} ${triggerLabel(scene)}，${t('IotSceneLinkage.rule.then')} ${(scene.actions || []).map((a: any) => t(`IotSceneLinkage.action.${a.executor}`)).join('、')}`
 const splitNames = (value?: string | string[]) => Array.isArray(value) ? value : String(value || '').split(/[、,，]/).map(item => item.trim()).filter(Boolean)
 const normalizeScope = (scope: any, extraOptions: Record<string, any> = {}): SceneDeviceScopeValue => {
@@ -380,6 +392,7 @@ async function toggle(scene: any, enabled: boolean) {
       onlyMessage(t('IotSceneLinkage.operations.failed'), 'error')
       return
     }
+    scene.state = enabled ? 'started' : 'disable'
     onlyMessage(t(enabled ? 'IotSceneLinkage.message.enabled' : 'IotSceneLinkage.message.disabled', { name: scene.name }), 'success')
     reload()
   } finally {

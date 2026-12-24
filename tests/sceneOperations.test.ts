@@ -506,6 +506,7 @@ test('trigger success and missing, accepted or failed process results are distin
   assert.equal(recordState({ id: 's', executor: 'scene' }).status, 'processing')
   const nested = { id: 'p', executor: 'thing-process', attrs: { ruleActionSummary: { processResult: 'accepted' } } }
   assert.equal(recordState(nested).text, 'IotSceneLinkage.operations.accepted')
+  assert.equal(recordState({ ...nested, attrs: { processResult: 'unavailable' } }).text, 'IotSceneLinkage.operations.unavailableResult')
   assert.equal(recordState({ ...nested, attrs: { ...nested.attrs, processResult: 'attention' } }).text, 'IotSceneLinkage.operations.attention')
   for (const [processResult, status] of [[undefined, 'warning'], ['pending', 'warning'], ['accepted', 'warning'], ['failed', 'error'], ['completed', 'success']]) {
     assert.equal(recordState({ id: 'p', executor: 'thing-process', attrs: { processResult } }).status, status)

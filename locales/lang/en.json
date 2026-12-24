@@ -1699,6 +1699,8 @@
   "IotSceneLinkage.operations.unavailable": "These actions cannot be edited here. The original settings are preserved.",
   "IotSceneLinkage.operations.completed": "Action calls completed",
   "IotSceneLinkage.operations.pending": "Result pending",
+  "IotSceneLinkage.operations.unavailableResult": "Accepted. The result is currently unavailable.",
+  "IotSceneLinkage.operations.refreshResult": "Refresh result",
   "IotSceneLinkage.operations.attention": "Needs review",
   "IotSceneLinkage.operations.accepted": "Accepted, awaiting the result",
   "IotSceneLinkage.operations.failed": "Actions did not complete",
