@@ -1758,7 +1758,7 @@
   "IotSceneLinkage.operations.unavailableResult": "受け付けました。現在、結果を確認できません。",
   "IotSceneLinkage.operations.refreshResult": "結果を更新",
   "IotSceneLinkage.operations.attention": "確認が必要です",
-  "IotSceneLinkage.operations.accepted": "受付済み、結果待ち",
+  "IotSceneLinkage.operations.accepted": "受付済み",
   "IotSceneLinkage.operations.failed": "操作未完了",
   "IotSceneLinkage.operations.triggered": "トリガー済み",
   "IotSceneLinkage.title.list": "シーン連動",

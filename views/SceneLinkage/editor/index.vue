@@ -402,7 +402,7 @@ import { onlyMessage } from '@jetlinks-web-core/utils/comm'
 import { isPrivateDeployment } from '@jetlinks-web-core/utils/deployment'
 import { createSceneLinkage, getProduct, getSceneDetail, queryCurrentSceneNotifyUser, queryProtocolUnits, querySceneNotifyMethods, querySceneNotifyUsers, querySceneSupportedActions, querySceneSupportedTriggers, updateSceneLinkage, type SceneNotifyMethod, type SceneNotifyUser, type SceneProviderInfo } from '../../../api/scene-linkage'
 import { canReceiveProfileBackedNotification, getNotifyUserOrganization, mergeNotifyUsersById } from '../../../utils/notifyUser'
-import { PROCESS_EXECUTOR, applyMultiTriggerForm, buildRequest, defaultForm, fixedTriggerDevice, hasTriggerTerm, formatSceneDuration, MULTI_TRIGGER_PROVIDERS, normalizeResult, toForm, type SceneActionForm, type SceneConditionForm, type SceneEditorMode, type SceneLinkageForm, type SceneMultiTriggerForm, type SceneTimeRange, type SceneTriggerKind } from '../utils'
+import { PROCESS_EXECUTOR, applyMultiTriggerForm, buildRequest, defaultForm, ensureSceneIds, fixedTriggerDevice, hasTriggerTerm, formatSceneDuration, MULTI_TRIGGER_PROVIDERS, normalizeResult, toForm, type SceneActionForm, type SceneConditionForm, type SceneEditorMode, type SceneLinkageForm, type SceneMultiTriggerForm, type SceneTimeRange, type SceneTriggerKind } from '../utils'
 import DetailedSceneEditor from './detail/DetailedSceneEditor.vue'
 import { createClearedDetailedDraft, mergeDetailedDraft, mergeQuickDraft, resolveInitialEditorMode, resolveLockedTriggerProviders, type SceneRuleRecord } from './editorMode'
 import { changeSceneNotifyMethod, isSceneNotifyConfigured, requiresSceneNotifyRecipients } from '../../../utils/sceneNotify'
@@ -1271,6 +1271,7 @@ async function save(navigate: boolean | Event = true) {
       const current = newComparison.value || comparisonEditors.value.find(editor => editor.$props.editing)
       if (!current?.finish()) return invalid('condition', 'IotSceneLinkage.compare.mismatch')
     }
+    ensureSceneIds(form)
     const revision = quickChanges.snapshot.value
     const unchanged = () => !pendingQuickEdits.value && revision === quickChanges.snapshot.value
     if (!await validate()) return

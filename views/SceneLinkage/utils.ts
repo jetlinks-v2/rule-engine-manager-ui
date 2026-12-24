@@ -728,10 +728,16 @@ export function sceneProcess(form: SceneLinkageForm) {
   return form.process ?? form.actions.find(action => action.type === PROCESS_EXECUTOR)
 }
 
+// 保存前一次性固定身份。预览、解析变量与构造请求都不回写正在编辑的草稿。
+export function ensureSceneIds(form: SceneLinkageForm) {
+  form.branchId ??= randomNumber()
+  for (const item of form.additionalConditions) {
+    if (item.type !== 'timeRange') item.actionId ??= randomNumber()
+  }
+  for (const item of form.actions) item.actionId ??= randomNumber()
+}
+
 export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneConditionColumns = {}, reading = form.triggerReading) => {
-  const createId = () => randomNumber()
-  const ensureActionId = (item: { actionId?: number }) => item.actionId || (item.actionId = createId())
-  // 原版编辑器将 branchId/actionId 作为已保存分支和动作的身份标识；首次保存后回写表单，后续编辑不会重建它们。
   const buildTriggerOptions = () => {
     if (form.triggerKind === 'collector') return { ...form.collectorOptions }
     const triggerTypes: Record<Exclude<SceneTriggerKind, 'collector'>, string> = {
@@ -874,7 +880,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     if (condition.type === 'deviceProperty') {
       const column = conditionColumns.devicePropertyColumns?.[deviceConditionIndex++]
       return [{
-        actionId: ensureActionId(condition),
+        actionId: condition.actionId ?? randomNumber(),
         executor: 'device-data',
         configuration: {
           productId: condition.productId,
@@ -899,7 +905,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     const alarm = condition.alarm
     const visualAiAlarm = alarm.sourceKind === 'visual-ai' || alarm.targetType === 'aiTaskMediaTarget'
     return [{
-      actionId: ensureActionId(condition),
+      actionId: condition.actionId ?? randomNumber(),
       executor: 'alarm-record-query',
       configuration: {
         alarmConfigId: alarm.alarmConfigId,
@@ -979,7 +985,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     : []
   // 串行节点以前一动作的 terms 控制后续节点，条件动作本身不会替代用户配置的执行动作。
   const actions = [...manualTimeRangeGate, ...conditionActions, ...form.actions.map(action => {
-    const actionId = ensureActionId(action)
+    const actionId = action.actionId ?? randomNumber()
     const options = buildActionOptions(action)
     if (action.type === PROCESS_EXECUTOR) return { actionId, executor: action.type, configuration: action.config, options }
     if (action.type === 'delay') return { actionId, executor: 'delay', delay: { time: action.time || 1, unit: action.unit || 'seconds' }, options }
@@ -997,7 +1003,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     ...visualAiAlarmTriggerTerms,
     ...(!legacy || form.triggerKind !== 'manual' ? timeConditionTerms : []),
   ]
-  const branchId = form.branchId || (form.branchId = createId())
+  const branchId = form.branchId ?? randomNumber()
   const branches = [{
     when: branchWhen,
     ...(!legacy && { condition, options: { conditionLabels: labels, processOptions: form.process?.options, triggerFieldId: threshold ? reading?.id : null,

@@ -1702,7 +1702,7 @@
   "IotSceneLinkage.operations.unavailableResult": "Accepted. The result is currently unavailable.",
   "IotSceneLinkage.operations.refreshResult": "Refresh result",
   "IotSceneLinkage.operations.attention": "Needs review",
-  "IotSceneLinkage.operations.accepted": "Accepted, awaiting the result",
+  "IotSceneLinkage.operations.accepted": "Accepted",
   "IotSceneLinkage.operations.failed": "Actions did not complete",
   "IotSceneLinkage.operations.triggered": "Triggered",
   "IotSceneLinkage.title.list": "Scene Linkage",

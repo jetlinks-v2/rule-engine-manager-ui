@@ -378,7 +378,7 @@ async function toggle(scene: any, enabled: boolean) {
   if (pendingIds.value.has(scene.id) || enabled === (stateValue(scene) === 'started')) return
   pendingIds.value.add(scene.id)
   try {
-    if (enabled && scene.options?.editorMode === 'quick') {
+    if (enabled) {
       const response = await getSceneDetail(scene.id)
       const detail = response?.result ?? response
       if (!detail?.trigger || !await checkSceneOperations(detail)) {

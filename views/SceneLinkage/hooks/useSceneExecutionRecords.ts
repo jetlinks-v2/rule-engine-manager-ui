@@ -10,7 +10,7 @@ export interface SceneExecutionRecord {
   timestamp?: number | string
   nodeName?: string
   executor?: string
-  attrs?: { processResult?: string; processExecutionId?: string; ruleActionSummary?: { processResult?: string } }
+  attrs?: { processResult?: string; processExecutionId?: string; ruleActionSummary?: { processResult?: string; processExecutionId?: string } }
   cancel?: boolean
   action?: string | { value?: string, text?: string }
   useNanos?: number | string
@@ -23,6 +23,12 @@ export function isProcessRecord(record: SceneExecutionRecord) {
   return record.executor === PROCESS_EXECUTOR || (record.executor === 'scene' && action === PROCESS_EXECUTOR)
 }
 
+export function canRefreshResult(record: SceneExecutionRecord) {
+  const attrs = record.attrs
+  const id = attrs?.processExecutionId ?? attrs?.ruleActionSummary?.processExecutionId
+  return !!id && isProcessRecord(record) && recordState(record).status === 'warning'
+}
+
 /** 触发记录只能证明已触发。过程没有结果证据时保留待确认状态。 */
 export function recordState(record: SceneExecutionRecord) {
   if (record.hasError || record.cancel) return { status: 'error', text: 'IotSceneLinkage.record.failed' }
@@ -32,7 +38,9 @@ export function recordState(record: SceneExecutionRecord) {
     if (result === 'attention') return { status: 'warning', text: 'IotSceneLinkage.operations.attention' }
     if (result === 'completed') return { status: 'success', text: 'IotSceneLinkage.operations.completed' }
     if (result === 'failed') return { status: 'error', text: 'IotSceneLinkage.operations.failed' }
-    return { status: 'warning', text: result === 'accepted' ? 'IotSceneLinkage.operations.accepted' : 'IotSceneLinkage.operations.pending' }
+    // 以受理为完成条件时不能推断业务成功，也没有后续结果可等待。
+    if (result === 'accepted') return { status: 'default', text: 'IotSceneLinkage.operations.accepted' }
+    return { status: 'warning', text: 'IotSceneLinkage.operations.pending' }
   }
   if (record.executor === 'scene') return { status: 'processing', text: 'IotSceneLinkage.operations.triggered' }
   return { status: 'success', text: 'IotSceneLinkage.record.success' }

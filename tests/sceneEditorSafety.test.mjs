@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import ts from 'typescript'
 import * as vue from 'vue'
+import utils from './sceneFormUtils.mjs'
 import { parse } from 'vue/compiler-sfc'
 
 const require = createRequire(import.meta.url)
@@ -470,7 +471,19 @@ test('concurrent saves share the guard from the first await and release it on va
 })
 
 test('saving an older revision keeps later edits and retries using the created scene ID', async () => {
-  const form = vue.reactive({ name: 'A', additionalConditions: [], actions: [{ value: 23 }] })
+  const form = vue.reactive({ ...utils.defaultForm(), triggerKind: 'manual', name: 'A',
+    actions: [{ type: 'delay', time: 23, unit: 'seconds' }] })
+  utils.buildRequest(form)
+  assert.equal(form.branchId, undefined)
+  assert.equal(form.actions[0].actionId, undefined)
+  const delay = scene => {
+    const branch = scene.branches[0]
+    const action = branch.then[0].actions[0]
+    assert.ok(branch.branchId && action.actionId)
+    assert.equal(branch.branchId, form.branchId)
+    assert.equal(action.actionId, form.actions[0].actionId)
+    return action.delay.time
+  }
   const quickChanges = draftHooks().useSceneDraftChanges(() => form)
   quickChanges.markClean()
   let release, submitted, edits = 0, creates = 0, navigations = 0
@@ -487,16 +500,16 @@ test('saving an older revision keeps later edits and retries using the created s
     } }),
     operations: { prepareSave: async () => true, reading: vue.ref() }, loadSceneProviders() {},
     validate: async () => true, resolveSceneConditionColumns: async () => ({}), withTriggerFields: async value => value,
-    mergeQuickDraft: (_, input) => input, buildRequest: value => JSON.parse(JSON.stringify(value)),
+    mergeQuickDraft: (_, input) => input, buildRequest: utils.buildRequest, ensureSceneIds: utils.ensureSceneIds,
     quickProjectionBase: vue.ref(), canonicalDraft: vue.ref(), t: key => key, onlyMessage() {},
     menuStore: { jumpPage: () => navigations++ }, sceneRouteKey: vue.ref('list'),
-    createSceneLinkage: async scene => { creates++; submitted(scene.actions[0].value); await gate; return { success: true, result: { id: 'created', modifyTime: 10 } } },
-    updateSceneLinkage: async (id, scene) => { assert.equal(id, 'created'); assert.equal(scene.modifyTime, 10); assert.equal(scene.actions[0].value, 26); edits++; return { success: edits > 1 } },
+    createSceneLinkage: async scene => { creates++; submitted(delay(scene)); await gate; return { success: true, result: { id: 'created', modifyTime: 10 } } },
+    updateSceneLinkage: async (id, scene) => { assert.equal(id, 'created'); assert.equal(scene.modifyTime, 10); assert.equal(delay(scene), 26); edits++; return { success: edits > 1 } },
   })
   const pending = save()
   assert.equal(await request, 23)
   assert.equal(form.name, 'Confirmed')
-  form.actions[0].value = 26
+  form.actions[0].time = 26
   release()
   assert.equal(await pending, false)
   assert.equal(navigations, 0)
@@ -532,19 +545,28 @@ test('toggle retains the confirmed direction, serializes per scene and requires 
   let finish, calls = 0, reloads = 0
   const { toggle } = sfcBindings('../index.vue', ['toggle'], {
     pendingIds, stateValue: scene => scene.state, t: key => key,
+    getSceneDetail: async () => ({ result: { trigger: { type: 'manual' }, branches: [{ process: {} }] } }),
+    checkSceneOperations: detail => detail.branches[0].process && allowed,
     enableScene: () => { calls++; return new Promise(resolve => { finish = resolve }) },
     disableScene: () => { throw new Error('stale enable must never disable') },
     onlyMessage: (_, level) => messages.push(level), reload: () => reloads++,
   })
   const scene = { id: 'one', state: 'disable' }
+  let allowed = false
+  await toggle(scene, true)
+  assert.equal(calls, 0)
+  assert.deepEqual(messages.splice(0), ['warning'])
+  allowed = true
   const first = toggle(scene, true)
   await toggle(scene, true)
+  await new Promise(setImmediate)
   assert.equal(calls, 1)
   finish({ success: false })
   await first
   assert.equal(reloads, 0)
   assert.deepEqual(messages, ['error'])
   const second = toggle(scene, true)
+  await new Promise(setImmediate)
   finish({ success: true })
   await second
   assert.equal(scene.state, 'started')

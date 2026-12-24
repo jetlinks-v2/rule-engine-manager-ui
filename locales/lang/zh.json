@@ -1703,7 +1703,7 @@
   "IotSceneLinkage.operations.unavailableResult": "已受理，暂时无法查询结果",
   "IotSceneLinkage.operations.refreshResult": "刷新结果",
   "IotSceneLinkage.operations.attention": "需要人工确认",
-  "IotSceneLinkage.operations.accepted": "已受理，等待处理结果",
+  "IotSceneLinkage.operations.accepted": "已受理",
   "IotSceneLinkage.operations.failed": "操作未完成",
   "IotSceneLinkage.operations.triggered": "已触发",
   "IotSceneLinkage.title.list": "场景联动",

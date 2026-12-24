@@ -12,7 +12,7 @@ import {
   readSequence, sequenceAction, targetReader, type Operation,
 } from '@jetlinks-web-core/components/ProcessEditor/model'
 import { processAction } from '../../../jetlinks-web-core/src/components/ProcessEditor/sequence'
-import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
+import { canRefreshResult, recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { currentMetric, metricSelection, readingSource, triggerReading } from '../views/SceneLinkage/editor/operations/service'
 import { parseProductMetadata, useProductMetadata } from '../views/SceneLinkage/editor/useProductMetadata'
 import coreMessages from '../../../jetlinks-web-core/src/locales/lang/zh.json'
@@ -509,9 +509,15 @@ test('trigger success and missing, accepted or failed process results are distin
   assert.equal(recordState({ ...direct, action: { value: direct.action }, attrs: { processResult: 'completed' } }).status, 'success')
   const nested = { id: 'p', executor: 'thing-process', attrs: { ruleActionSummary: { processResult: 'accepted' } } }
   assert.equal(recordState(nested).text, 'IotSceneLinkage.operations.accepted')
+  assert.equal(canRefreshResult(nested), false)
+  const attrs = { ruleActionSummary: { processResult: 'accepted', processExecutionId: 'run' } }
+  assert.equal(canRefreshResult({ ...nested, attrs }), false)
+  assert.equal(canRefreshResult({ ...nested, attrs: { ...attrs, processResult: 'pending' } }), true)
+  assert.equal(canRefreshResult({ ...nested, attrs: { processResult: 'pending' } }), false)
+  assert.equal(canRefreshResult({ ...nested, attrs: { ...attrs, processResult: 'completed' } }), false)
   assert.equal(recordState({ ...nested, attrs: { processResult: 'unavailable' } }).text, 'IotSceneLinkage.operations.unavailableResult')
   assert.equal(recordState({ ...nested, attrs: { ...nested.attrs, processResult: 'attention' } }).text, 'IotSceneLinkage.operations.attention')
-  for (const [processResult, status] of [[undefined, 'warning'], ['pending', 'warning'], ['accepted', 'warning'], ['failed', 'error'], ['completed', 'success']]) {
+  for (const [processResult, status] of [[undefined, 'warning'], ['pending', 'warning'], ['accepted', 'default'], ['failed', 'error'], ['completed', 'success']]) {
     assert.equal(recordState({ id: 'p', executor: 'thing-process', attrs: { processResult } }).status, status)
   }
 })

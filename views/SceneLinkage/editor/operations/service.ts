@@ -116,10 +116,10 @@ export async function withTriggerFields(form: SceneLinkageForm) {
 }
 
 export async function checkSceneOperations(scene: SavedRule) {
-  const direct = scene.branches?.some(branch => branch.process != null)
-  if (!direct && scene.options?.editorMode !== 'quick') return true
+  const embedded = scene.branches?.some(branch => branch.process != null || branch.condition != null)
+  if (!embedded && scene.options?.editorMode !== 'quick') return true
   try {
-    if ((direct || scene.branches?.some(branch => branch.condition != null)) && !getSceneCompatibility(scene).supported) return false
+    if (embedded && !getSceneCompatibility(scene).supported) return false
     const form = await withTriggerFields(toForm(scene))
     if (form.triggerKind === 'metric') {
       if (!form.metric?.configId || !form.metric.outputId) return false

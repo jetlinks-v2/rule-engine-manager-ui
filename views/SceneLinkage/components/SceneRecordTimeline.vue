@@ -90,7 +90,7 @@
                     </div>
                   </section>
                   <a-button
-                    v-if="state.detailRecords.some(item => isProcessRecord(item) && recordState(item).status === 'warning')"
+                    v-if="state.detailRecords.some(canRefreshResult)"
                     type="link"
                     size="small"
                     :disabled="state.detailLoading"
@@ -115,7 +115,7 @@
 import type { PropType } from 'vue'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useI18n } from 'vue-i18n'
-import { formatSceneExecutionDuration, formatSceneExecutionTime, isProcessRecord, recordState, type SceneExecutionRecord, type SceneExecutionRecordRange, type SceneExecutionRecordState } from '../hooks/useSceneExecutionRecords'
+import { canRefreshResult, formatSceneExecutionDuration, formatSceneExecutionTime, isProcessRecord, recordState, type SceneExecutionRecord, type SceneExecutionRecordRange, type SceneExecutionRecordState } from '../hooks/useSceneExecutionRecords'
 import { enumText } from '../utils'
 
 interface SceneInfo {
@@ -267,6 +267,10 @@ function onRangeChange(value: [Dayjs, Dayjs] | [string, string] | null) {
   box-shadow: 0 0 0 4px #e8ffea;
 }
 
+.scene-record-timeline__node > i.scene-record-timeline__dot--default {
+  background: var(--ant-color-text-tertiary);
+  box-shadow: 0 0 0 4px var(--ant-color-fill-quaternary);
+}
 .scene-record-timeline__node > i.scene-record-timeline__dot--warning { background: var(--ant-color-warning); }
 .scene-record-timeline__node > i.scene-record-timeline__dot--processing { background: var(--ant-color-primary); }
 .scene-record-timeline__node > i.scene-record-timeline__dot--error {
