@@ -504,6 +504,9 @@ test('automatic actions require an explicit instance declaration and valid input
 
 test('trigger success and missing, accepted or failed process results are distinct from completed work', () => {
   assert.equal(recordState({ id: 's', executor: 'scene' }).status, 'processing')
+  const direct = { id: 'p', executor: 'scene', action: 'thing-process' }
+  assert.equal(recordState(direct).status, 'warning')
+  assert.equal(recordState({ ...direct, action: { value: direct.action }, attrs: { processResult: 'completed' } }).status, 'success')
   const nested = { id: 'p', executor: 'thing-process', attrs: { ruleActionSummary: { processResult: 'accepted' } } }
   assert.equal(recordState(nested).text, 'IotSceneLinkage.operations.accepted')
   assert.equal(recordState({ ...nested, attrs: { processResult: 'unavailable' } }).text, 'IotSceneLinkage.operations.unavailableResult')
@@ -883,7 +886,7 @@ test('save commits the first draft before checking current capabilities and reje
   let refreshes = 0
   const refresh = async () => {
     refreshes++
-    assert.equal(form.actions[0].type, 'thing-process')
+    assert.ok(form.process?.config?.template)
     providers.value = []
   }
   assert.equal(await editor.prepareSave(refresh), true)
@@ -894,10 +897,11 @@ test('save commits the first draft before checking current capabilities and reje
   assert.equal(await editor.prepareSave(refresh), true)
   assert.equal(refreshes, 1)
   assert.equal(await editor.validate(), false)
-  assert.equal(form.actions.length, 1)
+  assert.equal(form.actions.length, 0)
+  assert.ok(form.process)
 })
 
-test('the shared editor keeps one scene action, its identity and display options, and refuses unfinished edits', async t => {
+test('the shared editor keeps the process and display options on the scene, and refuses unfinished edits', async t => {
   const form = reactive(defaultForm())
   const scope = effectScope()
   t.after(() => scope.stop())
@@ -905,19 +909,33 @@ test('the shared editor keeps one scene action, its identity and display options
   editor.editing.value = 0
   assert.equal(await editor.validate(), false)
   editor.apply(second)
-  assert.equal(form.actions.length, 1)
-  assert.equal(form.actions[0].config?.template.id, 'scene-actions')
-  form.actions[0].actionId = 9
-  form.actions[0].options!.description = '保留'
+  assert.equal(form.actions.length, 0)
+  assert.ok(form.process)
+  assert.equal(form.process.config?.template.id, 'scene-actions')
+  form.process.options!.description = '保留'
   editor.editing.value = 1
   editor.apply(first)
   editor.move(1, -1)
-  assert.equal(form.actions.length, 1)
-  assert.equal(form.actions[0].actionId, 9)
-  assert.equal(form.actions[0].options?.description, '保留')
-  assert.deepEqual(readSequence(form.actions[0].config, form.actions[0].options), [first, second])
+  assert.equal(form.actions.length, 0)
+  assert.ok(form.process)
+  assert.equal(form.process.options?.description, '保留')
+  assert.deepEqual(readSequence(form.process.config, form.process.options), [first, second])
+  Object.assign(form, { triggerKind: 'manual', name: '自动处理' })
+  const scene = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(form))))
+  const branch = scene.branches[0]
+  assert.equal(branch.then, undefined)
+  assert.deepEqual(branch.process, JSON.parse(JSON.stringify(form.process.config)))
+  assert.equal(branch.options.processOptions.description, '保留')
+  const imported = toSceneTemplate(scene) as typeof scene
+  assert.equal(canCreateFromTemplate(imported), true)
+  const reopened = toForm(imported)
+  assert.deepEqual(readSequence(reopened.process?.config, reopened.process?.options), [first, second])
+  assert.deepEqual(buildRequest(reopened).branches[0].process, branch.process)
+  branch.then = [{ actions: [sequenceAction([second])] }]
+  assert.equal(canCreateFromTemplate(scene), false)
   editor.remove(1)
   editor.remove(0)
+  assert.equal(form.process, undefined)
   assert.equal(form.actions.length, 0)
 })
 

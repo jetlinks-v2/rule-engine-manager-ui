@@ -18,11 +18,15 @@ export interface SceneExecutionRecord {
   errorDetail?: string
 }
 
-/** 触发记录只能证明已触发。过程节点没有结果证据时保留待确认状态。 */
+export function isProcessRecord(record: SceneExecutionRecord) {
+  const action = typeof record.action === 'string' ? record.action : record.action?.value
+  return record.executor === PROCESS_EXECUTOR || (record.executor === 'scene' && action === PROCESS_EXECUTOR)
+}
+
+/** 触发记录只能证明已触发。过程没有结果证据时保留待确认状态。 */
 export function recordState(record: SceneExecutionRecord) {
   if (record.hasError || record.cancel) return { status: 'error', text: 'IotSceneLinkage.record.failed' }
-  if (record.executor === 'scene') return { status: 'processing', text: 'IotSceneLinkage.operations.triggered' }
-  if (record.executor === PROCESS_EXECUTOR) {
+  if (isProcessRecord(record)) {
     const result = record.attrs?.processResult ?? record.attrs?.ruleActionSummary?.processResult
     if (result === 'unavailable') return { status: 'warning', text: 'IotSceneLinkage.operations.unavailableResult' }
     if (result === 'attention') return { status: 'warning', text: 'IotSceneLinkage.operations.attention' }
@@ -30,6 +34,7 @@ export function recordState(record: SceneExecutionRecord) {
     if (result === 'failed') return { status: 'error', text: 'IotSceneLinkage.operations.failed' }
     return { status: 'warning', text: result === 'accepted' ? 'IotSceneLinkage.operations.accepted' : 'IotSceneLinkage.operations.pending' }
   }
+  if (record.executor === 'scene') return { status: 'processing', text: 'IotSceneLinkage.operations.triggered' }
   return { status: 'success', text: 'IotSceneLinkage.record.success' }
 }
 

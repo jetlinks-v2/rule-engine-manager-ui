@@ -79,7 +79,7 @@
                     <i :class="'scene-record-timeline__dot--' + recordState(detail).status" />
                     <div>
                       <header>
-                        <b>{{ detail.executor === PROCESS_EXECUTOR ? $t('IotSceneLinkage.operations.title') : detail.nodeName || formatAction(detail.action) }}</b>
+                        <b>{{ isProcessRecord(detail) ? $t('IotSceneLinkage.operations.title') : detail.nodeName || formatAction(detail.action) }}</b>
                         <small>{{ formatSceneExecutionTime(detail.createTime || detail.timestamp) }}</small>
                         <j-badge-status
                           :status="recordState(detail).status"
@@ -90,7 +90,7 @@
                     </div>
                   </section>
                   <a-button
-                    v-if="state.detailRecords.some(item => item.executor === PROCESS_EXECUTOR && recordState(item).status === 'warning')"
+                    v-if="state.detailRecords.some(item => isProcessRecord(item) && recordState(item).status === 'warning')"
                     type="link"
                     size="small"
                     :disabled="state.detailLoading"
@@ -115,8 +115,8 @@
 import type { PropType } from 'vue'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useI18n } from 'vue-i18n'
-import { formatSceneExecutionDuration, formatSceneExecutionTime, recordState, type SceneExecutionRecord, type SceneExecutionRecordRange, type SceneExecutionRecordState } from '../hooks/useSceneExecutionRecords'
-import { PROCESS_EXECUTOR, enumText } from '../utils'
+import { formatSceneExecutionDuration, formatSceneExecutionTime, isProcessRecord, recordState, type SceneExecutionRecord, type SceneExecutionRecordRange, type SceneExecutionRecordState } from '../hooks/useSceneExecutionRecords'
+import { enumText } from '../utils'
 
 interface SceneInfo {
   id: string
@@ -154,6 +154,7 @@ const emit = defineEmits<{
 const { t: $t } = useI18n()
 
 function formatAction(value: SceneExecutionRecord['action']) {
+  if ((typeof value === 'string' ? value : value?.value) === 'execute') return $t('IotSceneLinkage.action.execute')
   return enumText(value, $t('IotSceneLinkage.action.execute'))
 }
 

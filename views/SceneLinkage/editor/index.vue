@@ -935,7 +935,7 @@ function hasIncompleteNotifyAction(action: any) { return action.type === 'sceneN
 function clearActionValidationIfResolved() {
   // 用户补齐当前错误对应的动作配置后，立即撤销红框和提示，避免旧校验状态滞留到下一次保存。
   if (hasError('action')) {
-    if (validation.message === 'IotSceneLinkage.message.actionRequired' && form.actions.length) return clearValidationField('action')
+    if (validation.message === 'IotSceneLinkage.message.actionRequired' && (form.process || form.actions.length)) return clearValidationField('action')
     if (validation.message === 'Collector.actions.index-6100078-13' && !form.actions.some(action => action.type === 'collector' && !isValidCollectorAction(action.config))) return clearValidationField('action')
     if (validation.message === 'IotSceneLinkage.message.deviceActionRequired' && !form.actions.some(hasIncompleteDeviceAction)) return clearValidationField('action')
     if (validation.message === 'IotSceneLinkage.message.deviceActionValueRequired' && !form.actions.some(hasMissingWritePropertyValue)) return clearValidationField('action')
@@ -1065,7 +1065,7 @@ async function validate() {
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && !condition.ranges.length)) return invalid('condition', 'IotSceneLinkage.message.timeRangeRequired')
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && condition.ranges.some(range => range.start === range.end))) return invalid('condition', 'IotSceneLinkage.message.timeRangeInvalid')
   if (form.additionalConditions.some(condition => condition.type === 'deviceProperty' && isEmptyValue(condition.value))) return invalid('condition', 'IotSceneLinkage.message.conditionValueRequired')
-  if (!form.actions.length) return invalid('action', 'IotSceneLinkage.message.actionRequired')
+  if (!form.process && !form.actions.length) return invalid('action', 'IotSceneLinkage.message.actionRequired')
   if (form.triggerKind === 'metric') {
     const selected = form.metric
     const latest = selected && await currentMetric(selected).catch(() => undefined)
@@ -1150,14 +1150,14 @@ function switchFromDetailed(mode: SceneEditorMode, detailedDraft: SceneRuleRecor
 
 /** 名称和说明以外的快速模式输入才视为需要用户确认丢弃的规则配置。 */
 function hasQuickConfiguration() {
-  return Boolean(form.triggerKind || form.comparisons.length || form.additionalConditions.length || form.actions.length || form.debounceEnabled)
+  return Boolean(form.triggerKind || form.comparisons.length || form.additionalConditions.length || form.process || form.actions.length || form.debounceEnabled)
 }
 
 /** 原版详细编辑器会初始化空分支和条件占位；只有真实内容才需要切换确认。 */
 function hasDetailedConfiguration(draft: SceneRuleRecord) {
   if (draft.triggerType || draft.trigger?.type) return true
   return (draft.branches || []).some((branch: SceneRuleRecord) => {
-    const hasAction = (branch.then || []).some((group: SceneRuleRecord) => (group.actions || []).length)
+    const hasAction = branch.process || (branch.then || []).some((group: SceneRuleRecord) => (group.actions || []).length)
     const hasCondition = (branch.when || []).some((condition: SceneRuleRecord) => (condition.terms || []).some((term: SceneRuleRecord) => term.column || term.value?.value !== undefined))
     return hasAction || hasCondition || branch.shakeLimit?.enabled
   })
@@ -1306,7 +1306,7 @@ async function save(navigate: boolean | Event = true) {
 watch(() => form.repeatMode, (_value, previous) => { if (!loadingScene.value && previous) resetRepeatSelections() })
 watch(() => form.name, value => { if (value.trim() && hasError('name')) { validation.field = ''; validation.message = '' } })
 watch(() => [form.propertyId, form.termValue], ([propertyId, termValue]) => { if (propertyId && termValue !== undefined && termValue !== null && termValue !== '' && hasError('property')) { validation.field = ''; validation.message = '' } })
-watch(() => form.actions, clearActionValidationIfResolved, { deep: true })
+watch(() => form.process ?? form.actions, clearActionValidationIfResolved, { deep: true })
 // Keep persisted weekly or monthly selections while the edit form is being populated.
 async function init() {
   void loadSceneUnits()

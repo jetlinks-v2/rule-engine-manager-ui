@@ -107,6 +107,11 @@ function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
 
 function validateActions(branch: SceneRecord): SceneCompatibilityResult {
   const groups = asArray(branch.then)
+  if (branch.process != null) {
+    if (groups.length) return unsupported('IotSceneLinkage.message.unsupportedBranch')
+    return readProcess(branch.process, branch.options?.processOptions)
+      ? { supported: true } : unsupported('IotSceneLinkage.operations.unavailable')
+  }
   if (groups.length !== 1 || groups[0].parallel === true) return unsupported('IotSceneLinkage.message.unsupportedBranch')
 
   const actions = asArray(groups[0].actions)
@@ -179,7 +184,12 @@ export function toSceneTemplate(scene: unknown): unknown {
 
 /** 旧格式可回读和维护，导入会创建新场景，必须符合新建入口的动作契约。 */
 export function canCreateFromTemplate(scene: SceneRecord) {
-  const actions = [...asArray(scene.actions), ...asArray(scene.branches)
+  const branches = asArray(scene.branches)
+  if (branches.some(branch => branch.process != null)) {
+    return !asArray(scene.actions).length && branches.every(branch =>
+      branch.process != null && !asArray(branch.then).length && validateActions(branch).supported)
+  }
+  const actions = [...asArray(scene.actions), ...branches
     .flatMap(branch => asArray(branch.then).flatMap(group => asArray(group.actions)))]
   return actions.length > 0 && actions.every(action => action.executor === PROCESS_EXECUTOR)
 }

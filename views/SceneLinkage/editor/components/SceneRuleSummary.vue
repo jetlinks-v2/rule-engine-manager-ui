@@ -60,6 +60,7 @@ const hasRuleConfiguration = computed(() => Boolean(
   || props.form.multiTriggers?.length
   || props.form.comparisons.length
   || props.form.additionalConditions.length
+  || props.form.process
   || props.form.actions.length,
 ))
 // 当前快速规则始终按片段预览；历史摘要只作为无法识别任何快速规则时的只读兜底。
@@ -135,20 +136,22 @@ const conditionSummaries = computed(() => displayRows.value.map(row => {
     return { value, title: value, parts }
   })))
 
-const actionSummaries = computed(() => props.form.actions.map(action => {
-  if (action.type === PROCESS_EXECUTOR && props.processSummary) {
-    const value = props.processSummary
-    return { value, title: value, parts: [summaryField(value)] }
+const actionSummaries = computed(() => {
+  if (props.form.process || props.processSummary && props.form.actions.some(action => action.type === PROCESS_EXECUTOR)) {
+    const value = props.processSummary || t('IotSceneLinkage.operations.title')
+    return [{ value, title: value, parts: [summaryField(value)] }]
   }
-  const config = action.config || {}
-  const message = config.message || {}
-  const id = message.messageType === 'INVOKE_FUNCTION' ? message.functionId : message.messageType === 'WRITE_PROPERTY' ? Object.keys(message.properties || {})[0] : message.properties?.[0]
-  const property = message.messageType === 'INVOKE_FUNCTION' ? functionName(config.productId, id) : propertyLabel(config.productId, id)
-  const native = { executor: action.type, delay: action, configuration: config, device: config, options: { ...config.options, ...action.options } }
-  if (action.type === 'device') native.options = { ...native.options, name: actionTargetName(action), productName: productName(config.productId), propertiesName: property }
-  const parts = actionNodeSummaryParts(native, t, { users: props.users, presentations: presentations.value })
-  return { value: summaryPartsText(parts), title: summaryPartsText(parts), parts }
-}))
+  return props.form.actions.map(action => {
+    const config = action.config || {}
+    const message = config.message || {}
+    const id = message.messageType === 'INVOKE_FUNCTION' ? message.functionId : message.messageType === 'WRITE_PROPERTY' ? Object.keys(message.properties || {})[0] : message.properties?.[0]
+    const property = message.messageType === 'INVOKE_FUNCTION' ? functionName(config.productId, id) : propertyLabel(config.productId, id)
+    const native = { executor: action.type, delay: action, configuration: config, device: config, options: { ...config.options, ...action.options } }
+    if (action.type === 'device') native.options = { ...native.options, name: actionTargetName(action), productName: productName(config.productId), propertiesName: property }
+    const parts = actionNodeSummaryParts(native, t, { users: props.users, presentations: presentations.value })
+    return { value: summaryPartsText(parts), title: summaryPartsText(parts), parts }
+  })
+})
 
 const debounceSummary = computed(() => {
   if (!props.form.debounceEnabled || !props.form.debounceLimitEnabled) return ''

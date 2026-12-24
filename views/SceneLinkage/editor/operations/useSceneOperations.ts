@@ -6,7 +6,8 @@ import { triggerObject, loadReading, readingSource } from './service'
 
 export function useSceneOperations(form: SceneLinkageForm, providers: Readonly<Ref<SceneProviderInfo[]>>,
   triggers?: Readonly<Ref<SceneProviderInfo[]>>) {
-  const current = computed(() => form.actions.find(action => action.type === PROCESS_EXECUTOR))
+  const legacy = computed(() => form.actions.find(action => action.type === PROCESS_EXECUTOR))
+  const current = computed(() => form.process ?? legacy.value)
   const host = computed(() => processHost(providers.value))
   const supported = computed(() => !!host.value)
   const hostReliable = computed(() => host.value?.reliable === true)
@@ -36,7 +37,8 @@ export function useSceneOperations(form: SceneLinkageForm, providers: Readonly<R
   const editor = useProcessEditor({
     current, target, reading, supported, hostReliable, conditions, templateId: 'scene-actions',
     update(value) {
-      form.actions = value ? [{ ...current.value, ...value, type: PROCESS_EXECUTOR }] : []
+      if (legacy.value) form.actions = value ? [{ ...legacy.value, ...value }] : []
+      else form.process = value
     },
   })
   async function prepareSave(refreshProviders: () => Promise<void>) {
@@ -47,7 +49,7 @@ export function useSceneOperations(form: SceneLinkageForm, providers: Readonly<R
   }
   const validateEditor = editor.validate
   async function validate(read = targetReader(target.value)) {
-    if (current.value && form.actions.length !== 1) return false
+    if (form.process ? form.actions.length > 0 : legacy.value && form.actions.length !== 1) return false
     return validateEditor(read)
   }
   // 保留公共编辑器的响应式能力声明，接口返回前不能把 getter 展开成初始值。

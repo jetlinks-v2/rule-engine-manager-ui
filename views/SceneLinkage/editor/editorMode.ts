@@ -137,6 +137,11 @@ const mergeBranches = (originalBranches: SceneRuleRecord[], quickBranches: Scene
   const original = originalBranches.find(item => item.branchId && item.branchId === branch.branchId)
     || originalBranches[index]
   const merged = mergeRuleNode(original, branch)
+  if (branch.process) {
+    delete merged.then
+    return merged
+  }
+  delete merged.process
   return {
     ...merged,
     then: mergeActionGroups(asRecords(original?.then), asRecords(branch.then)),
@@ -175,7 +180,7 @@ const omitEditorFields = (value: unknown): any => {
   if (Array.isArray(value)) return value.map(omitEditorFields)
   if (!isRecord(value)) return value
   return Object.entries(value).reduce<SceneRuleRecord>((result, [key, item]) => {
-    if (!EDITOR_ONLY_FIELDS.has(key)) result[key] = key === 'configuration' ? cloneRule(item) : omitEditorFields(item)
+    if (!EDITOR_ONLY_FIELDS.has(key)) result[key] = (key === 'configuration' || key === 'process') ? cloneRule(item) : omitEditorFields(item)
     return result
   }, {})
 }

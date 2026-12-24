@@ -15,7 +15,7 @@ interface SavedAction { executor?: string; configuration?: Record<string, unknow
 interface SavedRule {
   options?: { editorMode?: string }
   actions?: SavedAction[]
-  branches?: { condition?: unknown; then?: { actions?: SavedAction[] }[] }[]
+  branches?: { condition?: unknown; process?: Record<string, unknown>; options?: { processOptions?: unknown }; then?: { actions?: SavedAction[] }[] }[]
 }
 
 export interface TriggerEventMetadata {
@@ -116,9 +116,10 @@ export async function withTriggerFields(form: SceneLinkageForm) {
 }
 
 export async function checkSceneOperations(scene: SavedRule) {
-  if (scene.options?.editorMode !== 'quick') return true
+  const direct = scene.branches?.some(branch => branch.process != null)
+  if (!direct && scene.options?.editorMode !== 'quick') return true
   try {
-    if (scene.branches?.some(branch => branch.condition != null) && !getSceneCompatibility(scene).supported) return false
+    if ((direct || scene.branches?.some(branch => branch.condition != null)) && !getSceneCompatibility(scene).supported) return false
     const form = await withTriggerFields(toForm(scene))
     if (form.triggerKind === 'metric') {
       if (!form.metric?.configId || !form.metric.outputId) return false
@@ -152,8 +153,11 @@ export async function checkSceneOperations(scene: SavedRule) {
 }
 
 export function processActions(scene: SavedRule): SavedAction[] {
-  return [...(scene.actions || []), ...(scene.branches || []).flatMap(branch =>
+  const branches = scene.branches || []
+  const legacy = [...(scene.actions || []), ...branches.flatMap(branch =>
     (branch.then || []).flatMap(group => group.actions || []))].filter(action => action.executor === PROCESS_EXECUTOR)
+  return [...legacy, ...branches.flatMap(branch => branch.process
+    ? [{ configuration: branch.process, options: branch.options?.processOptions }] : [])]
 }
 
 /** 当前对象由服务端触发声明绑定。单实例配置只补充预览起点。 */

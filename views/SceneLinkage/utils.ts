@@ -185,6 +185,7 @@ export interface SceneLinkageForm {
   collector?: TriggerCollector
   collectorOptions?: Record<string, unknown>
   additionalConditions: SceneConditionForm[]
+  process?: Pick<SceneActionForm, 'config' | 'options'>
   actions: SceneActionForm[]
   multiTriggers?: SceneMultiTriggerForm[]
 }
@@ -251,6 +252,7 @@ export const defaultForm = (): SceneLinkageForm => ({
   aiEvent: { mediaTargets: [] },
   comparisons: [],
   legacyActions: false,
+  process: undefined,
   collector: undefined,
   collectorOptions: undefined,
   additionalConditions: [],
@@ -443,7 +445,7 @@ export const toForm = (detail: any): SceneLinkageForm => {
       terms: [],
       options: { ...scene.options, trigger: item.options || scene.options?.trigger },
       // 叶子的识别计数与全局分支防抖独立；详细模式尚无分支时也要还原叶子条件。
-      branches: [{ ...scene.branches?.[0], when: item.terms || [], condition: item.condition, options: item.options, shakeLimit: item.shakeLimit }],
+      branches: [{ ...scene.branches?.[0], when: item.terms || [], condition: item.condition, options: { ...item.options, processOptions: scene.branches?.[0]?.options?.processOptions }, shakeLimit: item.shakeLimit }],
     })
     const first = items[0]
     if (first) {
@@ -539,6 +541,9 @@ export const toForm = (detail: any): SceneLinkageForm => {
     id: scene.id,
     editorMode: scene.options?.editorMode === 'detail' ? 'detail' : 'quick',
     branchId: scene.branches?.[0]?.branchId,
+    process: scene.branches?.[0]?.process ? {
+      config: scene.branches[0].process, options: scene.branches[0].options?.processOptions,
+    } : undefined,
     legacyActions: rawSourceActions.some((action: any) => action.executor !== PROCESS_EXECUTOR),
     comparisons: decoded?.rows || [],
     triggerReading: decoded?.reading,
@@ -838,6 +843,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
             ...item,
             debounceEnabled: false,
             branchId: undefined,
+            process: undefined,
             actions: [],
             comparisons: [],
             additionalConditions: [],
@@ -948,6 +954,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   }))
   // 已有串行动作保留原判断位置。新过程场景的所有条件都在进入动作前求值。
   const legacy = form.legacyActions || conditionActions.length || form.actions.some(action => action.type !== PROCESS_EXECUTOR)
+  if (form.process && (legacy || form.actions.length)) throw new Error('Cannot mix a process with legacy actions')
   const threshold = !legacy && !multiTriggers && reading
     ? form.triggerKind === 'property' && triggerTerms.length && reading.id === form.propertyId
       ? triggerComparison(reading, form.termType, form.termValue)
@@ -988,9 +995,10 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   const branchId = form.branchId || (form.branchId = createId())
   const branches = [{
     when: branchWhen,
-    ...(!legacy && { condition, options: { conditionLabels: labels, triggerFieldId: threshold ? reading?.id : null,
+    ...(!legacy && { condition, options: { conditionLabels: labels, processOptions: form.process?.options, triggerFieldId: threshold ? reading?.id : null,
         eventOutputId: !threshold && form.triggerKind === 'event' ? form.eventOutputId || null : null } }),
-    then: [{ parallel: false, actions }],
+    process: form.process?.config,
+    then: form.process ? undefined : [{ parallel: false, actions }],
     branchId,
     branchName: '条件 1',
     executeAnyway: true,
