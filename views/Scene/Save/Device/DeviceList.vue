@@ -36,7 +36,7 @@
         <template #img>
           <slot name="img">
             <Image
-              :src="slotProps.photoUrl || sceneImages.deviceCard"
+              :src="getFileReadUrl(slotProps.photoUrl || sceneImages.deviceCard)"
               class="card-list-img-80"
             />
           </slot>
@@ -72,6 +72,7 @@
 </template>
 
 <script setup lang="ts">
+import { getFileReadUrl } from '@jetlinks-web-core/services/file-address';
 import type { PropType } from "vue";
 import { sceneImages } from "../../../../assets/index";
 import { query } from "../../../../api/others";

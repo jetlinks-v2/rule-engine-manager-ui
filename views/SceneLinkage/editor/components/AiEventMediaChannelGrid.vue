@@ -33,7 +33,7 @@
                 </button>
                 <button class="ai-event-media-channel-grid__content" type="button" :disabled="channel.modelConfigured !== true" @click="select(channel)">
                   <span class="ai-event-media-channel-grid__image" :data-preview-placeholder="channelImage(channel) ? undefined : channel.mappingType">
-                    <img v-if="channelImage(channel)" :src="channelImage(channel)" :alt="channel.name || channel.channelId" @error="handleImageError">
+                    <img v-if="channelImage(channel)" :src="getFileReadUrl(channelImage(channel))" :alt="channel.name || channel.channelId" @error="handleImageError">
                     <span v-else-if="!channel.mappingType" class="ai-event-media-channel-grid__image-empty"><AIcon type="VideoCameraOutlined" /></span>
                     <em
                       class="ai-event-media-channel-grid__configuration-status"
@@ -61,6 +61,7 @@
 </template>
 
 <script setup lang="ts">
+import { getFileReadUrl } from '@jetlinks-web-core/services/file-address'
 import { useI18n } from 'vue-i18n'
 import { computed, reactive } from 'vue'
 import { aiEventSourceKey } from '../aiEventSourceService'

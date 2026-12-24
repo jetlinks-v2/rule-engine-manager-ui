@@ -2,7 +2,7 @@ export const metricHostMessages = {
   ja: {
     defaultSourceUnavailable:'この対象では既定のデータソースを利用できません。別の対象またはデータソースを選択してください。',
     chooseOtherSource:'別のデータソースを選択',
-    relatedObject:'現在の対象の関連対象',referenceStep:'参照先へ進む',undoReference:'前の参照に戻る',viaReference:'中間対象を経由',
+    relatedObject:'関連対象',referenceStep:'参照プロパティ',followSource:'{type}から自動取得',otherPaths:'その他の経路',directPaths:'直接の候補のみ',extendPath:'{type}の関連対象を選択…',readData:'取得するデータ',viaProperty:'{type}のプロパティから選択',pathUnavailable:'関連パスの名前を取得できません',targetHint:'{type}を探す',orProperty:'または{type}のプロパティから選択',
     boundObjectHint:'現在の{type}から取得できるデータ',
     sourceNoSubscribe:'このデータソースはリアルタイム購読に対応していません。定期計算を使用してください。',
     sourceNoCurrent:'このデータソースは履歴の取得のみ対応しています。',
@@ -187,7 +187,7 @@ export const metricHostMessages = {
   zh: {
     defaultSourceUnavailable:'此对象未提供默认数据项，请选择其他对象或数据来源。',
     chooseOtherSource:'选择其他数据来源',
-    relatedObject:'当前对象的关联对象',referenceStep:'沿引用属性继续',undoReference:'撤回上一步引用',viaReference:'经中间对象引用',
+    relatedObject:'关联对象',referenceStep:'引用属性',followSource:'跟随{type}',otherPaths:'更多方式',directPaths:'只看直接选项',extendPath:'从{type}继续查找…',readData:'读取的数据',viaProperty:'通过{type}的属性选择',pathUnavailable:'关联路径名称暂不可用',targetHint:'查找{type}',orProperty:'或通过{type}的属性选择',
     boundObjectHint:'当前{type}可提供的数据',sourceNoSubscribe:'此来源不提供实时订阅，请使用定时计算。',sourceNoCurrent:'此来源仅支持历史读取。',
     sourceHint_property:'物模型属性的当前值或历史记录',sourceHint_event:'设备上报的物模型事件',sourceHint_builtin:'平台状态、连接信息和对象统计等数据',
     sourceHint_metric:'复用已有指标的计算结果',sourceHint_businessEvent:'对象关联的业务更新事件',sourceHint_businessQuery:'计算时读取对象关联的业务数据',
@@ -248,7 +248,7 @@ export const metricHostMessages = {
   en: {
     defaultSourceUnavailable:'The default data source is unavailable for this object. Choose another object or source.',
     chooseOtherSource:'Choose another data source',
-    relatedObject:'Related object of the current object',referenceStep:'Follow a reference',undoReference:'Undo last reference',viaReference:'Via an intermediate object',
+    relatedObject:'Related object',referenceStep:'Reference property',followSource:'Use the default from {type}',otherPaths:'More options',directPaths:'Direct options only',extendPath:'Choose an object related to {type}…',readData:'Data to read',viaProperty:'Choose via a property of {type}',pathUnavailable:'Path names unavailable',targetHint:'Find {type}',orProperty:'Or use a property of {type}',
     boundObjectHint:'Data available from the current {type}',sourceNoSubscribe:'This source has no live subscription. Use scheduled calculation.',sourceNoCurrent:'This source supports historical reads only.',
     sourceHint_property:'Current values or history of model properties',sourceHint_event:'Model events reported by devices',sourceHint_builtin:'Platform state, connection information and object statistics',
     sourceHint_metric:'Reuse existing metric results',sourceHint_businessEvent:'Business updates associated with an object',sourceHint_businessQuery:'Read associated business data when calculating',

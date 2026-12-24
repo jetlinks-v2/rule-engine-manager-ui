@@ -32,7 +32,7 @@
                 <template #img>
                     <slot name="img">
                       <Image
-                        :src="slotProps.photoUrl ||
+                        :src="getFileReadUrl(slotProps.photoUrl) ||
                                 sceneImages.deviceProduct"
                         class="card-list-img-80"
                       />
@@ -67,6 +67,7 @@
 </template>
 
 <script setup lang='ts'>
+import { getFileReadUrl } from '@jetlinks-web-core/services/file-address';
 import {
     getProviders,
     queryGatewayList,
