@@ -5,7 +5,7 @@ import { PROCESS_EXECUTOR, type SceneLinkageForm } from '../../utils'
 import { triggerObject, loadReading, readingSource } from './service'
 
 export function useSceneOperations(form: SceneLinkageForm, providers: Ref<string[]>, hostReliable: Ref<boolean>,
-  triggers?: Ref<SceneProviderInfo[]>) {
+  triggers?: Ref<SceneProviderInfo[]>, conditions?: Readonly<Ref<boolean>>) {
   const current = computed(() => form.actions.find(action => action.type === PROCESS_EXECUTOR))
   const supported = computed(() => providers.value.includes(PROCESS_EXECUTOR))
   const target = computed(() => triggerObject(form, triggers?.value || []))
@@ -31,14 +31,16 @@ export function useSceneOperations(form: SceneLinkageForm, providers: Ref<string
   }, { immediate: true })
   onScopeDispose(() => request?.controller.abort())
   const editor = useProcessEditor({
-    current, target, reading, supported, hostReliable, templateId: 'scene-actions',
+    current, target, reading, supported, hostReliable, conditions, templateId: 'scene-actions',
     update(value) {
       form.actions = value ? [{ ...current.value, ...value, type: PROCESS_EXECUTOR }] : []
     },
   })
+  const validateEditor = editor.validate
   async function validate(read = targetReader(target.value)) {
     if (current.value && form.actions.length !== 1) return false
-    return editor.validate(read)
+    return validateEditor(read)
   }
-  return { ...editor, refreshReading, validate }
+  // 保留公共编辑器的响应式能力声明，接口返回前不能把 getter 展开成初始值。
+  return Object.assign(editor, { refreshReading, validate })
 }

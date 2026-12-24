@@ -552,7 +552,7 @@ export const toForm = (detail: any): SceneLinkageForm => {
     propertyName: scene.options?.trigger?.action,
     eventId: device.operation?.eventId,
     eventName: scene.options?.trigger?.action,
-    eventOutputId: event?.id || eventTriggerTerm?.column?.replace(/^event\.data\./, ''),
+    eventOutputId: event?.id || scene.branches?.[0]?.options?.eventOutputId || eventTriggerTerm?.column?.replace(/^event\.data\./, ''),
     eventTermType: eventTriggerTerm?.termType || 'eq',
     eventTermValue: eventTriggerTerm?.termType === 'notnull' ? undefined : eventTriggerTerm?.value,
     deviceState: String(deviceStateTriggerTerm?.value) === '1' ? 'online' : deviceStateTriggerTerm ? 'offline' : 'any',
@@ -965,7 +965,8 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   const branchId = form.branchId || (form.branchId = createId())
   const branches = [{
     when: branchWhen,
-    ...(!legacy && { condition, options: { conditionLabels: labels, triggerFieldId: threshold ? reading?.id : null } }),
+    ...(!legacy && { condition, options: { conditionLabels: labels, triggerFieldId: threshold ? reading?.id : null,
+        eventOutputId: !threshold && form.triggerKind === 'event' ? form.eventOutputId || null : null } }),
     then: [{ parallel: false, actions }],
     branchId,
     branchName: '条件 1',

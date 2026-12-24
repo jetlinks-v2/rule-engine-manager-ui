@@ -2,7 +2,7 @@ import { decodeBranch } from './editor/operations/conditions'
 import { PROCESS_EXECUTOR, AI_EVENT_RESULT_COLUMNS, isManualTimeRangeGate } from './utils'
 import { cloneDeep } from 'lodash-es'
 import { resolveInitialEditorMode } from './editor/editorMode'
-import { readSequence } from '@jetlinks-web-core/components/ProcessEditor/model'
+import { readProcess } from '@jetlinks-web-core/components/ProcessEditor/model'
 export { hasUnsupportedLegacyAlarmAction } from './sceneRule'
 
 export interface SceneCompatibilityResult {
@@ -112,7 +112,7 @@ function validateActions(branch: SceneRecord): SceneCompatibilityResult {
   const actions = asArray(groups[0].actions)
   const process = actions.find(action => action.executor === PROCESS_EXECUTOR)
   if (branch.condition && (!process || actions.length !== 1)) return unsupported('IotSceneLinkage.message.unsupportedCondition')
-  if (process && (actions.at(-1) !== process || !readSequence(process.configuration, process.options)
+  if (process && (actions.at(-1) !== process || !readProcess(process.configuration, process.options)
     || asArray(process.terms).length || actions.slice(0, -1).some(item =>
       !isManualTimeRangeGate(item) && !['device-data', 'alarm-record-query'].includes(item.executor)))) {
     return unsupported('IotSceneLinkage.operations.unavailable')

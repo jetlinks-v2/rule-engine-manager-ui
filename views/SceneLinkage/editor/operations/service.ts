@@ -1,14 +1,14 @@
 import { sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import { isEqual } from 'lodash-es'
-import { comparable, triggerField, type Operand } from './conditions'
+import { comparable, triggerComparison, triggerField, type Operand } from './conditions'
 import { querySceneTriggerFields, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo, type SceneTriggerField } from '../../../../api/scene-linkage'
 import { getSceneCompatibility } from '../../sceneCompatibility'
-import { PROCESS_EXECUTOR, buildTrigger, fixedTriggerDevice, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
+import { PROCESS_EXECUTOR, buildTrigger, fixedTriggerDevice, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { MetricConfig } from '../../../../components/Metric/types'
 import {
-  integerSource, loadCatalogs, matchesGroup, readSequence, SUBJECT, targetReader,
-  type Operation, type OperationTarget, type Reading, type TriggerObject,
+  integerSource, flatten, inputField, readProcess, validateProcess, SUBJECT, targetReader,
+  type Step, type OperationTarget, type Reading, type TriggerObject,
 } from '@jetlinks-web-core/components/ProcessEditor/model'
 
 interface SavedAction { executor?: string; configuration?: Record<string, unknown>; options?: unknown }
@@ -38,19 +38,22 @@ export function readingSource(form: SceneLinkageForm) {
   if (!form.productId) return
   if (form.triggerKind === 'property' && form.propertyId)
     return { id: form.propertyId, trigger: buildTrigger(form) }
-  if (form.triggerKind === 'event' && form.eventId && form.eventOutputId && hasTriggerTerm(form.eventTermType, form.eventTermValue))
+  if (form.triggerKind === 'event' && form.eventId && form.eventOutputId)
     return { id: form.eventOutputId, eventId: form.eventId, trigger: buildTrigger(form) }
 }
 
-export function triggerReading(source: ReturnType<typeof readingSource>, fields: SceneTriggerField[]): Reading | undefined {
+export function triggerReading(source: ReturnType<typeof readingSource>, fields: SceneTriggerField[]): SceneReading | undefined {
   if (!source) return
   const field = fields.find(item => item.id === source.id)
   const type = sourceScalarType(field?.valueType)
   if (!field?.path?.length || !type) return
   return { id: field.id, name: field.name || field.id, path: field.path, type, unit: field.unit || '',
+    ...(field.valueType.type === 'enum' && { metadata: inputField({ id: field.id, name: field.name || field.id, valueType: field.valueType } as ObjectPropertyMetadata) }),
     ...(integerSource(field.valueType) && { integer: true }), ...(source.eventId && { eventId: source.eventId }),
     ...(source.configId && { configId: source.configId }) }
 }
+
+export type SceneReading = Reading & { metadata?: ObjectPropertyMetadata }
 
 export async function loadReading(source: ReturnType<typeof readingSource>, signal?: AbortSignal) {
   if (!source) return
@@ -78,8 +81,8 @@ export async function currentMetric(selection: NonNullable<SceneLinkageForm['met
   if (config.id === selection.configId && output) return metricSelection(config, output)
 }
 
-export const usesTriggerReading = (form: SceneLinkageForm, steps: Operation[]) =>
-  !!form.triggerReading || steps.some(step => step.args.some(arg => arg.reading))
+export const usesTriggerReading = (form: SceneLinkageForm, steps: Step[]) =>
+  !!form.triggerReading || steps.some(step => !('kind' in step) && step.args.some(arg => arg.reading))
     || form.comparisons.some(row => row.left.path || ('path' in row.right && row.right.path))
 
 export async function checkSceneOperations(scene: SavedRule) {
@@ -97,8 +100,10 @@ export async function checkSceneOperations(scene: SavedRule) {
     const provider = normalizeResult<SceneProviderInfo>(await querySceneSupportedActions()).data.find(item => item.provider === PROCESS_EXECUTOR)
     if (!provider || actions.length !== 1) return false
     const { configuration, options } = actions[0]
-    const steps = readSequence(configuration, options)
-    if (!steps) return false
+    const blocks = readProcess(configuration, options)
+    if (!blocks) return false
+    const steps = flatten(blocks)
+    if (!provider.processInputs && steps.some(step => 'kind' in step)) return false
     const reliable = configuration?.reliable === true
     if (reliable && !provider.reliableExecution) return false
     let reading: Reading | undefined
@@ -112,7 +117,7 @@ export async function checkSceneOperations(scene: SavedRule) {
     const subject = dynamic ? triggerObject(form, normalizeResult<SceneProviderInfo>(await querySceneSupportedTriggers()).data) : undefined
     const read = targetReader(subject)
     if (!await checkConditions(form, reading, read)) return false
-    return matchesGroup(steps, await loadCatalogs(steps, read), reading, reliable)
+    return !(await validateProcess(blocks, read, reading, reliable)).issue
   } catch { return false }
 }
 
@@ -137,9 +142,10 @@ export function triggerObject(form: SceneLinkageForm, providers: SceneProviderIn
     ...(metric?.targetId && metric.targetId !== '*' && { id: metric.targetId }) }
 }
 
-export function operandTarget(field?: Operand): OperationTarget | undefined {
+export function operandTarget(field?: Operand, subject?: TriggerObject): OperationTarget | undefined {
   const root = field?.object
   return root?.objectId ? { type: root.objectType, id: root.objectId, name: field?.rootName,
+    ...(root.objectId === SUBJECT && subject?.subjectTypeKey && { subjectTypeKey: subject.subjectTypeKey }),
     related: root.related, relationNames: field?.relationNames, subjectKey: field?.subjectKey } : undefined
 }
 
@@ -147,20 +153,29 @@ export async function checkConditions(form: SceneLinkageForm, reading?: Reading,
   try {
     if (form.triggerReading && (!reading || !isEqual(form.triggerReading.path, reading.path)
       || form.triggerReading.type !== reading.type || (form.triggerReading.unit || '') !== (reading.unit || ''))) return false
-    for (const { left, right, operator } of form.comparisons) {
-      if (!comparable(left, right, operator)) return false
-      for (const field of 'value' in right ? [left] : [left, right]) {
-        if (field.path) {
-          if (!reading || !isEqual(field.path, triggerField(reading).path)
-            || field.valueType !== reading.type || (field.unit || '') !== (reading.unit || '')) return false
-          continue
-        }
-        const target = operandTarget(field)
-        if (!target) return false
-        const fields = await read.properties(target)
-        if (!fields.some(item => item.memberProvider === field.memberProvider
-          && item.property === field.property && item.valueType === field.valueType && item.unit === field.unit)) return false
+    if (form.triggerReading && reading) {
+      const condition = form.triggerKind === 'event'
+        ? triggerComparison(reading, form.eventTermType || 'eq', form.eventTermValue)
+        : triggerComparison(reading, form.termType, form.termValue)
+      if (!condition || !comparable(condition.left, condition.right, condition.operator)) return false
+    }
+    // 保存和启用均以刚读到的声明为准。草稿不能代替真实值域或当前实例。
+    async function resolve(field: Operand) {
+      if (field.path) {
+        if (reading && isEqual(field.path, reading.path) && field.valueType === reading.type
+          && (field.unit || '') === (reading.unit || '')) return triggerField(reading)
+        return
       }
+      const target = operandTarget(field)
+      if (!target) return
+      const fields = await read.properties(target, true)
+      return fields.find(item => item.memberProvider === field.memberProvider && item.property === field.property
+        && item.valueType === field.valueType && (item.unit || '') === (field.unit || ''))
+    }
+    for (const row of form.comparisons) {
+      const left = await resolve(row.left)
+      const right = 'value' in row.right ? row.right : await resolve(row.right)
+      if (!left || !right || !comparable(left, right, row.operator)) return false
     }
     return true
   } catch { return false }

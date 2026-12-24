@@ -753,3 +753,19 @@
   overflow-wrap: anywhere;
   text-align: left;
 }
+.scene-steps { display: grid; gap: 18px; font-size: 16px; line-height: 36px; }
+.scene-step { position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; }
+.scene-step:not(:last-child)::after { content: ""; position: absolute; inset-inline-start: 17px; top: 39px; bottom: -14px; border-inline-start: 1px solid var(--scene-editor-section-border); }
+.scene-step__icon { display: grid; place-items: center; height: 34px; border-radius: 10px; background: var(--ant-color-fill-quaternary, #f5f6f8); }
+.scene-step__body { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-start; min-width: 0; }
+.scene-step__body > .process-editor { flex: 1 1 240px; }
+.scene-step__body > .process-phrase { max-width: calc(100% - 12px); }
+.scene-step__body > .ant-btn { margin-block: 6px; }
+.scene-conditions { flex-direction: column; }
+.scene-step__body .phrase-prefix { font-weight: 600; margin-inline-end: 6px; }
+.scene-editor__debounce-panel > summary {
+    display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px;
+    border-radius: 20px; background: var(--ant-color-fill-quaternary, #f5f6f8); cursor: pointer;
+}
+.scene-editor__debounce-panel[open] > summary { margin-bottom: 12px; }
+.scene-editor__debounce-panel[open] > summary > :last-child { transform: rotate(180deg); }

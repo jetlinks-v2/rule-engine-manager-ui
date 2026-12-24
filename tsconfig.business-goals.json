@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "moduleResolution": "Bundler", "types": ["vite/client"] },
+  "include": [
+    "views/BusinessGoal/*.ts",
+    "views/BusinessGoal/*.vue",
+    "api/business-goals.ts",
+    "../../jetlinks-web-core/src/env.d.ts",
+    "../../jetlinks-web-core/src/auto-imports.d.ts"
+  ]
+}

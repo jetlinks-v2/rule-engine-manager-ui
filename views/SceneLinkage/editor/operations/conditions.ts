@@ -1,7 +1,7 @@
 import { sceneUnitLabel } from '../thingModel'
 import { isEqual } from 'lodash-es'
-import type { ObjectSpec } from '@jetlinks-web-core/components'
-import { targetText, scalar, type Reading, type ScalarType } from '@jetlinks-web-core/components/ProcessEditor/model'
+import type { ObjectPropertyMetadata, ObjectSpec } from '@jetlinks-web-core/components'
+import { comparisonOperators, matchesValue, scalarLabel, targetText, scalar, type Reading, type ScalarType } from '@jetlinks-web-core/components/ProcessEditor/model'
 
 export type Field = {
   valueType: ScalarType
@@ -12,19 +12,25 @@ export type Field = {
   memberProvider?: string
   property?: string
 }
-export type Operand = Field & { label: string; rootName?: string; relationNames?: string[] }
+export type Operand = Field & { label: string; metadata?: ObjectPropertyMetadata; providerName?: string; rootName?: string; relationNames?: string[] }
 export type Constant = { value: string | boolean | number | null }
 export type Comparison = { left: Operand; operator: string; right: Operand | Constant }
-export const triggerField = (reading: Reading): Operand => ({
-  label: reading.name, unit: reading.unit, valueType: reading.type, path: reading.path,
+export const triggerField = (reading: Reading & { metadata?: ObjectPropertyMetadata }): Operand => ({
+  label: reading.name, ...(reading.metadata && { metadata: reading.metadata }), unit: reading.unit, valueType: reading.type, path: reading.path,
 })
 export const operators: Record<string, string> = { eq: '=', ne: '≠', gt: '>', ge: '≥', lt: '<', le: '≤' }
 export const comparable = (left: Operand, right: Comparison['right'], operator: string) => {
+  const a = left.metadata, b = 'value' in right ? undefined : right.metadata
   if (operator === 'like' || operator === 'nlike')
-    return left.valueType === 'string' && 'value' in right && typeof right.value === 'string'
+    return a?.valueType.type !== 'enum' && left.valueType === 'string' && 'value' in right && typeof right.value === 'string'
   if (!Object.hasOwn(operators, operator) || (left.valueType !== 'number' && !['eq', 'ne'].includes(operator))) return false
+  if (a && !comparisonOperators(a).includes(operator)) return false
   if ('value' in right) return right.value === null ? !!left.path && operator === 'ne'
-    : scalar(right.value) && typeof right.value === left.valueType
+    : a ? !!matchesValue(right.value, a) : scalar(right.value) && typeof right.value === left.valueType
+  if (a?.valueType.type === 'enum' || b?.valueType.type === 'enum') {
+    if (a?.valueType.type !== 'enum' || b?.valueType.type !== 'enum') return false
+    if (!isEqual(new Set(a.valueType.elements?.map(item => item.value)), new Set(b.valueType.elements?.map(item => item.value)))) return false
+  }
   return left.valueType === right.valueType && (left.unit || '') === (right.unit || '')
 }
 
@@ -37,7 +43,7 @@ const json = (value: unknown) => JSON.parse(JSON.stringify(value, (_, node) =>
 /** 编辑标签只写 options。运行时按引用绑定变量，不从显示名称猜测成员或取值路径。 */
 export function encodeConditions(rows: Comparison[]) {
   const inputs: Record<string, Field> = {}, labels: Record<string, Label> = {}
-  const reference = ({ label, rootName, relationNames, ...field }: Operand) => {
+  const reference = ({ label, rootName, relationNames, metadata: _metadata, providerName: _providerName, ...field }: Operand) => {
     const id = Object.keys(inputs).find(key => isEqual(inputs[key], field)) || 'v' + Object.keys(inputs).length
     inputs[id] = field
     labels[id] = { label, rootName, ...(relationNames?.length && { relationNames }) }
@@ -128,13 +134,13 @@ export function comparisonText(row: Comparison, t: (key: string, params?: Record
     const { objectType, objectId, related } = field.object
     const root = targetText({ type: objectType, id: objectId || '', name: field.rootName,
       related, relationNames: field.relationNames }, t)
-    return root + t('components.ProcessEditor.possessive') + field.label
+    return root + t('IotSceneLinkage.summary.deviceThingModelConnector') + field.label
   }
   const literal = (value: Constant['value']) => typeof value === 'boolean'
     ? t('components.ProcessEditor.' + value) : [value, typeof value === 'number' && row.left.unit ? sceneUnitLabel(row.left.unit) : undefined].join(' ').trim()
   const term = comparisonTerm(row.operator, 'value' in row.right ? row.right.value : undefined)
   return t('IotSceneLinkage.sentence.comparison', {
     left: display(row.left), term: t('IotSceneLinkage.term.' + term),
-    right: 'value' in row.right ? literal(row.right.value) : display(row.right),
+    right: 'value' in row.right ? (row.left.metadata && scalarLabel(row.left.metadata.valueType, row.right.value)) || literal(row.right.value) : display(row.right),
   }).trim()
 }

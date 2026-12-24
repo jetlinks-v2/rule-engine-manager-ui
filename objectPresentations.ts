@@ -23,6 +23,16 @@ const openAlarmLog = async (query: Record<string, string>) => {
 }
 
 export default {
+  businessGoal: {
+    typeId: 'businessGoal',
+    fields: [],
+    goals: async target => {
+      const [{ goalNavigation }, { useMenuStore }] = await Promise.all([
+        import('./views/BusinessGoal/goalNavigation'), import('@jetlinks-web-core/store/menu')
+      ])
+      return goalNavigation(target, String(i18n.global.locale.value), useMenuStore())
+    },
+  },
   metricAnalyses: {
     typeId: '*',
     fields: [],

@@ -1,7 +1,8 @@
+import type { ObjectSpec, RelationSpec } from '@jetlinks-web-core/types/relation'
 import type { Component, Ref } from 'vue'
 import type { RouteLocationRaw } from 'vue-router'
-import type { SourceReference as MetricSourceReference, SourceSemantics as MetricInputSemantics } from '@jetlinks-web-core/data-capability/sourceSchema'
-export type { SourceReference as MetricSourceReference, SourceSemantics as MetricInputSemantics } from '@jetlinks-web-core/data-capability/sourceSchema'
+import type { SourceReference, SourceSemantics as MetricInputSemantics } from '@jetlinks-web-core/data-capability/sourceSchema'
+export type { SourceSemantics as MetricInputSemantics } from '@jetlinks-web-core/data-capability/sourceSchema'
 
 /** 与通用指标 JSON 契约一致；业务宿主仅提供对象及来源选择。 */
 export interface MetricInputMapping {
@@ -17,6 +18,15 @@ export interface MetricInputMapping {
   /** 相对来源实际返回值的对象路径；物理 id 保持不变。 */
   valuePath?: string[]
   id: string
+}
+/** 普通关系保留 ObjectSpec 原结构。引用步只保存模型声明的来源、属性和目标类型。 */
+export type ReferenceStep = {objectType:string;options:{reference:{providerId:string;property:string}}}
+export type MetricRelationStep = RelationSpec
+export type MetricRelation = ObjectSpec
+
+/** 业务选择器引用原事件/对象能力；公共组件只传递固定配置，不解释业务字段或执行查询。 */
+export interface MetricSourceReference extends SourceReference {
+  configuration: SourceReference['configuration'] & { object?: MetricRelation }
 }
 export interface MetricProviderSourceDescription {
   name: string
@@ -64,9 +74,15 @@ export interface MetricTemplateInput {
   source?: { kind?: MetricInputMapping['kind']; providerSource?: MetricSourceReference; lookback?: string; maxPoints?: number; [key: string]: unknown }
   valueType?: Record<string, unknown>
   semantics?: MetricInputSemantics
+  /** 模板的对象类型数据项配方；实际对象或关系在应用模板时绑定。 */
+  defaultSource?: MetricDefaultSource
   [key: string]: unknown
 }
-/** 原物模型语义的必要子集；未声明时保持现有候选范围。 */
+export interface MetricDefaultSource {
+  objectType:string
+  source:MetricSourceReference
+  valuePath?:string[]
+}
 export interface MetricParameter {
   id: string
   name?: string
@@ -354,7 +370,7 @@ export interface MetricSourceSelection {
   mapping: MetricInputMapping
   label?: string
   /** 参考只复制声明；建议标识可避重，真实来源仍在应用时绑定。 */
-  declaration?: Pick<MetricTemplateInput, 'name' | 'unit' | 'valueType' | 'semantics'> & { id?:string }
+  declaration?: Pick<MetricTemplateInput, 'name' | 'unit' | 'valueType' | 'semantics' | 'defaultSource'> & { id?:string }
 }
 export interface MetricInputHint {
   sources?: string[]
@@ -363,6 +379,7 @@ export interface MetricInputHint {
 }
 export interface MetricTemplateReference { id:string; version:string }
 export interface MetricSourceDescription {
+  semantics?: MetricInputSemantics
   label?: string
   detail?: string
   unit?: string
@@ -374,6 +391,8 @@ export interface MetricSourceRequest {
   configId?: string
   context: MetricContext
   input: MetricTemplateInput
+  /** Explicit type-only recipe restoration for template default-source editing. */
+  initialSource?: MetricDefaultSource
   mapping?: MetricInputMapping
   inline?: boolean
   /** 内置快照及成员统计只适用于直接下游均为定时计算的最新输入。 */

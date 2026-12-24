@@ -28,7 +28,7 @@ watch([target, mode, retry], async ([root, kind], _, onCleanup) => {
   onCleanup(() => controller.abort())
   loading.value = true
   try {
-    const fields = await targetReader(props.subject, controller.signal).properties(root)
+    const fields = await targetReader(props.subject, controller.signal).properties(root, true)
     if (controller.signal.aborted) return
     options.value = fields
     const index = fields.findIndex(item => item.memberProvider === props.initial?.memberProvider && item.property === props.initial?.property)
@@ -46,7 +46,7 @@ watch([target, mode, retry], async ([root, kind], _, onCleanup) => {
     </a-radio-group>
     <span v-if="mode === 'trigger'">{{ reading?.name }} {{ reading?.unit && sceneUnitLabel(reading.unit) }}</span>
     <template v-else>
-      <ObjectTargetPicker :initial="operandTarget(initial)" :target="subject" @change="target = $event" />
+      <ObjectTargetPicker purpose="current" :initial="operandTarget(initial, subject)" :target="subject" @change="target = $event" />
       <template v-if="target">
         <a-spin v-if="loading" />
         <a-button v-else-if="failed" type="link" @click="retry++">{{ t('IotSceneLinkage.action.retry') }}</a-button>

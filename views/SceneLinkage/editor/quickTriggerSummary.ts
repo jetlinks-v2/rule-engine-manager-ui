@@ -33,12 +33,19 @@ export function quickTriggerSummaryParts(form: QuickTriggerSummaryForm, t: Summa
   const targetParts = labels.targetParts || deviceTriggerTargetParts(form, t, undefined, labels.target)
   const target = targetParts.map(part => part.text).join('')
   const hasValue = (value: unknown) => value !== undefined && value !== null && value !== ''
-  const term = (name: string | undefined, value: unknown) => ['isnull', 'notnull'].includes(name || '')
-    ? [summaryPlainText(t(`IotSceneLinkage.term.${name}`))]
-    : hasValue(value) ? [summaryPlainText(t(`IotSceneLinkage.term.${name || 'eq'}`)), summaryField(value)] : []
+  const comparison = (left: SummaryPart[], name: string | undefined, value: unknown) => {
+    const unary = name === 'isnull' || name === 'notnull'
+    if (!unary && !hasValue(value)) return validSummaryParts(left)
+    const term = t(`IotSceneLinkage.term.${name || 'eq'}`)
+    const parts = localizedSummaryParts(t, 'IotSceneLinkage.sentence.comparison',
+      { left: target, term, right: unary ? '' : value }, { left, term: [summaryPlainText(term)] })
+    return parts.filter((part, index) => index < parts.length - 1 || part.text.trim())
+  }
   if (!form.triggerKind) return []
-  if (form.triggerKind === 'property') return validSummaryParts([...targetParts, summaryPlainText(t('IotSceneLinkage.summary.deviceThingModelConnector')), summaryField(labels.property || form.propertyName || form.propertyId), ...term(form.termType, form.termValue)])
-  if (form.triggerKind === 'event') return validSummaryParts([...targetParts, summaryPlainText(t('IotSceneLinkage.summary.report')), summaryField(labels.event || form.eventName || form.eventId), summaryField(form.eventOutputName || form.eventOutputId), ...term(form.eventTermType, form.eventTermValue)])
+  if (form.triggerKind === 'property') return comparison([...targetParts, summaryPlainText(t('IotSceneLinkage.summary.deviceThingModelConnector')),
+    summaryField(labels.property || form.propertyName || form.propertyId)], form.termType, form.termValue)
+  if (form.triggerKind === 'event') return comparison([...targetParts, summaryPlainText(t('IotSceneLinkage.summary.report')),
+    summaryField(labels.event || form.eventName || form.eventId), summaryField(form.eventOutputName || form.eventOutputId)], form.eventTermType, form.eventTermValue)
   if (form.triggerKind === 'online' || form.triggerKind === 'offline') return [...targetParts, summaryPlainText(t(`IotSceneLinkage.summary.${form.triggerKind}`))]
   if (form.triggerKind === 'state') {
     if (form.deviceState === 'any') return localizedSummaryParts(t, 'IotSceneLinkage.summary.stateAny', { product: target }, { product: targetParts })

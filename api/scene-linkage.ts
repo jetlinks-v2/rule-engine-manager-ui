@@ -80,6 +80,7 @@ export interface SceneProviderInfo {
   name?: string
   description?: string
   reliableExecution?: boolean
+  processInputs?: boolean
 }
 
 export interface AiTaskTargetOption {

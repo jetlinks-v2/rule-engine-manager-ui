@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import zh from '../locales/lang/zh.json'
 import en from '../locales/lang/en.json'
+import ja from '../locales/lang/ja.json'
 import { actionNodeSummaryParts, collectorNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
 import { quickTriggerSummaryParts } from '../views/SceneLinkage/editor/quickTriggerSummary'
 import { conditionNodeSummaryParts } from '../views/SceneLinkage/editor/conditionNodeSummary'
@@ -303,4 +304,15 @@ test('device actions enrich metadata without removing supported complex properti
   const functions = toThingModelOptions([{ id: 'start', name: '启动', valueType: { type: 'object' }, inputs: [{ id: 'config' }], outputs: [{ id: 'state' }] }], 'function', true)
   assert.equal(functions[0].inputCount, 1)
   assert.equal(functions[0].outputCount, 1)
+})
+
+test('localized trigger sentences preserve word order, units and unary conditions', () => {
+  const form = { ...defaultForm(), triggerKind: 'property' as const, propertyName: 'T', termType: 'gt', termValue: 0 }
+  const summary = (messages: Record<string, string>) => summaryPartsText(quickTriggerSummaryParts(form, translate(messages), { target: 'A' }))
+  assert.equal(summary(zh), 'A的T大于0')
+  assert.equal(summary(en), "A's T is greater than 0")
+  assert.equal(summary(ja), 'AのTが0より大きい')
+  form.termType = 'notnull'
+  assert.equal(summary(ja), 'AのTが空でない')
+  assert.equal(summary(en), "A's T is not empty")
 })

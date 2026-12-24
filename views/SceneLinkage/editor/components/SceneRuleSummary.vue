@@ -32,6 +32,8 @@ import { quickTriggerSummaryParts } from '../quickTriggerSummary'
 import { actionNodeSummaryParts } from '../actionNodeSummary'
 import { conditionNodeSummaryParts } from '../conditionNodeSummary'
 import { comparisonText } from '../operations/conditions'
+import { operandTarget } from '../operations/service'
+import { useTargetLabels } from '@jetlinks-web-core/components/ProcessEditor/model'
 import { summaryField, summaryPartsText } from '../summaryParts'
 import { computed, ref, watch, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -47,7 +49,7 @@ const emit = defineEmits<{
   (event: 'change', value: string): void
   (event: 'title-change', value: string): void
 }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const presentations = useObjectPresentationRegistry()
 const products = ref<Record<string, any>>({})
 const alarmNames = ref<Record<string, string>>({})
@@ -103,9 +105,18 @@ const triggerPhrases = computed(() => triggerForms.value.map(form => {
   return { text: summaryPartsText(parts), title: summaryPartsText(parts), parts }
 }))
 const triggerSummaries = computed(() => triggerPhrases.value.filter(item => item.text))
+// 路径名称随当前语言解析。只更新展示，不能改写已保存的选择。
+const related = computed(() => props.form.comparisons.flatMap(({ left, right }) =>
+  [left, ...('value' in right ? [] : [right])].filter(field => field.object?.related)))
+const paths = useTargetLabels(related, locale, async (reader, field) => {
+  const target = operandTarget(field)
+  const relationNames = target && await reader.path(target)
+  return relationNames ? { ...field, relationNames } : field
+})
 // 仅触发设置中的生效时段受开关影响，单独添加的时间条件仍参与规则。
 const conditionSummaries = computed(() => props.form.comparisons.map(row => {
-  const value = comparisonText(row, t)
+  const value = comparisonText({ ...row, left: paths.value.get(row.left) || row.left,
+    right: 'value' in row.right ? row.right : paths.value.get(row.right) || row.right }, t)
   return { value, title: value, parts: [summaryField(value)] }
 }).concat(props.form.additionalConditions
   .filter(condition => condition.type !== 'timeRange' || condition.source !== 'effective-period' || props.form.debounceEnabled)

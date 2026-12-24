@@ -33,47 +33,60 @@
                 <section v-if="!form.legacyActions" class="scene-editor__section">
                     <SceneRuleSummary :form="form" v-slot="{ triggers, conditions }"
                                       @change="form.summary = $event" @title-change="form.summaryTitle = $event">
-                        <ProcessEditor :editor="operations" :unit-label="sceneUnitLabel" :prefix="t('IotSceneLinkage.summary.then')">
-                            <template #before="{ disabled }">
-                                <template v-if="isMulti">
-                                    <MultiTriggerCard v-for="(item, index) in form.multiTriggers" :key="item.clientId"
-                                        :trigger="item" :index="index" :removable="canRemoveTrigger"
-                                        :auto-open="pendingMultiTriggerClientId === item.clientId" @opened="pendingMultiTriggerClientId = undefined"
-                                        @cancel-new="removeMultiTrigger(index)" @remove="removeMultiTrigger(index)" v-slot="{ edit }">
-                                        <ProcessPhrase :prefix="index ? t('IotSceneLinkage.rule.or') : t('IotSceneLinkage.rule.when')"
-                                            :text="triggers[index]?.text || t('IotSceneLinkage.editor.addTrigger')"
-                                            :disabled="disabled" :removable="canRemoveTrigger"
-                                            @edit="edit" @remove="removeMultiTrigger(index)" />
-                                    </MultiTriggerCard>
-                                </template>
-                                <ProcessPhrase v-else-if="hasTrigger" :prefix="t('IotSceneLinkage.rule.when')"
-                                    :text="triggers[0]?.text || triggerNodeTitle(form.triggerKind, t)"
-                                    :readonly="form.triggerKind === 'manual'" :disabled="disabled" removable
-                                    @edit="isDevice ? openScope() : openTriggerEditor()" @remove="clearTrigger" />
-                                <ProcessPhrase v-else :prefix="t('IotSceneLinkage.rule.when')" :text="t('IotSceneLinkage.sentence.choose')" :disabled="disabled" @edit="triggerPickerVisible = true" />
-                                <template v-for="(_, index) in form.comparisons" :key="'comparison-' + index">
-                                    <ProcessPhrase :prefix="t('IotSceneLinkage.rule.and')" :text="conditions[index].value" :disabled="disabled" removable
-                                        @edit="comparisonIndex = index" @remove="form.comparisons.splice(index, 1)" />
-                                </template>
-                                <SceneConditionRow v-for="item in quickConditions" :key="item.index" :condition="item.condition"
-                                    :index="item.index" :auto-open="autoOpenConditionIndex === item.index"
-                                    @update="updateCondition(item.index, $event)" @opened="autoOpenConditionIndex = undefined"
-                                    @cancel-new="form.additionalConditions.splice(item.index, 1)" v-slot="{ edit, parts }">
-                                    <ProcessPhrase :prefix="t('IotSceneLinkage.rule.and')" :text="summaryPartsText(parts) || t('IotSceneLinkage.editor.addCondition')" :disabled="disabled" removable
-                                        @edit="edit" @remove="form.additionalConditions.splice(item.index, 1)" />
-                                </SceneConditionRow>
-                            </template>
-                            <template #tools>
-                                <a-tooltip v-if="showMultiTriggerControl" :title="multiTriggerDisabledReason ? t(multiTriggerDisabledReason) : undefined">
-                                    <a-button type="link" size="small" :disabled="!canAddMultiTrigger" @click="addMultiTrigger">
-                                        <AIcon type="PlusOutlined" />{{ t('IotSceneLinkage.sentence.or') }}
+                        <div class="scene-steps">
+                            <div class="scene-step">
+                                <span class="scene-step__icon"><AIcon type="ThunderboltOutlined" /></span>
+                                <div class="scene-step__body">
+                                    <template v-if="isMulti">
+                                        <MultiTriggerCard v-for="(item, index) in form.multiTriggers" :key="item.clientId"
+                                            :trigger="item" :index="index" :removable="canRemoveTrigger"
+                                            :auto-open="pendingMultiTriggerClientId === item.clientId" @opened="pendingMultiTriggerClientId = undefined"
+                                            @cancel-new="removeMultiTrigger(index)" @remove="removeMultiTrigger(index)" v-slot="{ edit }">
+                                            <ProcessPhrase :prefix="index ? t('IotSceneLinkage.rule.or') : t('IotSceneLinkage.rule.when')"
+                                                :text="triggers[index]?.text || t('IotSceneLinkage.editor.addTrigger')"
+                                                :disabled="editingStep" :removable="canRemoveTrigger"
+                                                @edit="edit" @remove="removeMultiTrigger(index)" />
+                                        </MultiTriggerCard>
+                                    </template>
+                                    <ProcessPhrase v-else-if="hasTrigger" :prefix="t('IotSceneLinkage.rule.when')"
+                                        :text="triggers[0]?.text || triggerNodeTitle(form.triggerKind, t)"
+                                        :readonly="form.triggerKind === 'manual'" :disabled="editingStep" removable
+                                        @edit="isDevice ? openScope() : openTriggerEditor()" @remove="clearTrigger" />
+                                    <ProcessPhrase v-else :prefix="t('IotSceneLinkage.rule.when')" :text="t('IotSceneLinkage.sentence.choose')" :disabled="editingStep" @edit="triggerPickerVisible = true" />
+                                    <a-tooltip v-if="showMultiTriggerControl" :title="multiTriggerDisabledReason ? t(multiTriggerDisabledReason) : undefined">
+                                        <a-button type="link" size="small" :disabled="editingStep || !canAddMultiTrigger" @click="addMultiTrigger">
+                                            <AIcon type="PlusOutlined" />{{ t('IotSceneLinkage.sentence.or') }}
+                                        </a-button>
+                                    </a-tooltip>
+                                </div>
+                            </div>
+                            <div class="scene-step">
+                                <span class="scene-step__icon"><AIcon type="FilterOutlined" /></span>
+                                <div class="scene-step__body scene-conditions">
+                                    <template v-for="(_, index) in form.comparisons" :key="'comparison-' + index">
+                                        <ProcessPhrase :prefix="t('IotSceneLinkage.rule.and')" :text="conditions[index].value" :disabled="editingStep" removable
+                                            @edit="comparisonIndex = index" @remove="form.comparisons.splice(index, 1)" />
+                                    </template>
+                                    <SceneConditionRow v-for="item in quickConditions" :key="item.index" :condition="item.condition"
+                                        :index="item.index" :auto-open="autoOpenConditionIndex === item.index"
+                                        @update="updateCondition(item.index, $event)" @opened="autoOpenConditionIndex = undefined"
+                                        @cancel-new="form.additionalConditions.splice(item.index, 1)" v-slot="{ edit, parts }">
+                                        <ProcessPhrase :prefix="t('IotSceneLinkage.rule.and')" :text="summaryPartsText(parts) || t('IotSceneLinkage.editor.addCondition')" :disabled="editingStep" removable
+                                            @edit="edit" @remove="form.additionalConditions.splice(item.index, 1)" />
+                                    </SceneConditionRow>
+                                    <a-button type="link" size="small" :disabled="editingStep || !hasTrigger" @click="comparisonIndex = form.comparisons.length">
+                                        <AIcon type="PlusOutlined" />{{ t('IotSceneLinkage.sentence.condition') }}
                                     </a-button>
-                                </a-tooltip>
-                                <a-button type="link" size="small" @click="conditionVisible = true">
-                                    <AIcon type="PlusOutlined" />{{ t('IotSceneLinkage.sentence.condition') }}
-                                </a-button>
-                            </template>
-                        </ProcessEditor>
+                                </div>
+                            </div>
+                            <div class="scene-step">
+                                <span class="scene-step__icon"><AIcon type="PlayCircleOutlined" /></span>
+                                <div class="scene-step__body">
+                                    <strong>{{ t('IotSceneLinkage.summary.then') }}</strong>
+                                    <ProcessEditor :editor="operations" :unit-label="sceneUnitLabel" />
+                                </div>
+                            </div>
+                        </div>
                     </SceneRuleSummary>
                     <p v-if="hasError('trigger') || hasError('condition') || hasError('action') || hasError('notify')"
                        class="scene-editor__error-message" role="alert">{{ errorMessage(validation.field) }}</p>
@@ -160,7 +173,9 @@
 				</div>
 			</section>
                 </template>
-					<section v-if="isMulti || form.triggerKind !== 'state'" class="scene-editor__sidebar-section scene-editor__debounce-panel">
+					<details v-if="isMulti || form.triggerKind !== 'state'" class="scene-editor__debounce-panel" :open="form.legacyActions || hasAiEventRecognitionRule || hasError('condition')">
+                <summary><AIcon type="ClockCircleOutlined" />{{ timeSummary }}<AIcon type="DownOutlined" /></summary>
+                <div class="scene-editor__sidebar-section">
 						<div class="scene-editor__sidebar-title"><AIcon class="scene-editor__section-symbol" type="SettingOutlined" aria-hidden="true" />
 							<span>{{ $t('IotSceneLinkage.debounce.settings') }} <a-tooltip :title="$t('IotSceneLinkage.debounce.hint')"><a-button type="text" size="small" :aria-label="$t('IotSceneLinkage.debounce.hint')"><AIcon type="QuestionCircleOutlined"/></a-button></a-tooltip></span>
 							<a-switch v-model:checked="form.debounceEnabled" :aria-label="$t('IotSceneLinkage.debounce.settings')"/>
@@ -183,8 +198,9 @@
 								<small :class="{ 'scene-editor__field-warning': hasAiEventRecognitionRule }">{{ hasAiEventRecognitionRule ? $t('IotSceneLinkage.debounce.aiEventConflict') : debounceContinuousHint }}</small>
 							</div>
 						</div>
-					</section>
-			</SceneEditorWorkspace>
+					</div>
+            </details>
+            </SceneEditorWorkspace>
 			<SceneEditorFooter>
 				<a-button @click="menuStore.jumpPage(sceneRouteKey)">{{ $t('IotSceneLinkage.action.cancel') }}</a-button>
 				<j-permission-button type="primary" :hasPermission="savePermission" :loading="saving" @click="save">{{
@@ -222,7 +238,7 @@
 							<a-form-item v-if="selectedDeviceTriggerKind === 'property'" :label="$t('IotSceneLinkage.condition.current')">
 								<a-space direction="vertical" class="scene-editor__device-trigger-fields">
 									<ThingModelSelect v-model="form.propertyId" :options="propertyOptions" :placeholder="$t('IotSceneLinkage.placeholder.property')" @change="updateTriggerProperty"/>
-									<a-select v-model:value="form.termType" :options="termOptions"/>
+									<a-select v-if="form.legacyActions || isMulti || form.termType !== 'notnull'" v-model:value="form.termType" :options="termOptions"/>
 									<ThingModelValueInput v-if="form.termType !== 'notnull'" v-model="form.termValue" :value-type="selectedProperty?.valueType" :unit="selectedProperty?.unit"/>
 								</a-space>
 							</a-form-item>
@@ -231,8 +247,8 @@
 									<ThingModelSelect v-model="form.eventId" :options="eventOptions" :placeholder="$t('IotSceneLinkage.placeholder.event')" @change="updateTriggerEvent"/>
 									<template v-if="form.eventId">
 										<ThingModelSelect v-model="form.eventOutputId" :options="eventOutputOptions" :placeholder="$t('IotSceneLinkage.placeholder.eventOutput')" @change="updateTriggerEventOutput"/>
-										<a-select v-model:value="form.eventTermType" :options="eventTermOptions"/>
-										<ThingModelValueInput v-if="form.eventTermType !== 'notnull'" v-model="form.eventTermValue" :value-type="selectedEventOutput?.valueType" :placeholder="$t('IotSceneLinkage.placeholder.eventOutputValue')"/>
+										<a-select v-if="showEventTerm" v-model:value="form.eventTermType" :options="eventTermOptions"/>
+										<ThingModelValueInput v-if="showEventTerm && form.eventTermType !== 'notnull'" v-model="form.eventTermValue" :value-type="selectedEventOutput?.valueType" :placeholder="$t('IotSceneLinkage.placeholder.eventOutputValue')"/>
 									</template>
 								</a-space>
 							</a-form-item>
@@ -510,6 +526,13 @@ const debounceContinuousHint = computed(() => hasContinuousLimit.value
   : hasFrequencyLimit.value
     ? t('IotSceneLinkage.debounce.exclusiveContinuousHint')
     : t('IotSceneLinkage.debounce.continuousUnlimitedHint'))
+const timeSummary = computed(() => {
+  if (!form.debounceEnabled) return t('IotSceneLinkage.sentence.time')
+  const hours = timeRangeCondition.value.map(range => range.start + ' – ' + range.end).join(' / ')
+  const limit = form.debounceLimitEnabled && t('IotSceneLinkage.debounce.summary.' + form.debounceMode,
+    { time: debounceTimeLabel(form.debounceTime) })
+  return [hours || t('IotSceneLinkage.sentence.allDay'), limit].filter(Boolean).join(' · ')
+})
 const effectivePeriodHint = computed(() => {
   const [range] = timeRangeCondition.value
   if (!range) return t('IotSceneLinkage.debounce.effectivePeriodAllHint')
@@ -543,6 +566,7 @@ const eventOutputOptions = computed(() => {
   return toThingModelOptions(eventOutputs(selectedEvent.value), 'property')
 })
 const selectedEventOutput = computed(() => eventOutputOptions.value.find(item => item.value === form.eventOutputId))
+const showEventTerm = computed(() => form.legacyActions || isMulti.value || !!form.triggerReading || hasTriggerTerm(form.eventTermType, form.eventTermValue))
 const eventTermOptions = computed(() => reportTerms(selectedEventOutput.value?.valueType).map(value => ({ value, label: t(`IotSceneLinkage.term.${value}`) })))
 const scopeDialogTitle = computed(() => t('IotSceneLinkage.title.selectDevices'))
 type QuickTriggerPickerKind = SceneTriggerKind | 'iot-alarm' | 'visual-alarm'
@@ -556,8 +580,10 @@ const availableTriggerOptions = computed(() => {
   return options
 })
 const reliableExecution = computed(() => actionProviders.value.some(item => item.provider === PROCESS_EXECUTOR && item.reliableExecution === true))
-const operations = useSceneOperations(form, supportedActions, reliableExecution, triggerProviders)
+const processInputs = computed(() => actionProviders.value.some(item => item.provider === PROCESS_EXECUTOR && item.processInputs === true))
+const operations = useSceneOperations(form, supportedActions, reliableExecution, triggerProviders, processInputs)
 const canRemoveTrigger = computed(() => isEditing.value || (form.multiTriggers?.length || 0) > 1)
+const editingStep = computed(() => operations.editing.value !== undefined)
 const comparisonIndex = ref<number>()
 function applyComparison(row: Comparison) {
   if (comparisonIndex.value === undefined) return
@@ -609,11 +635,12 @@ async function loadSceneProviders() {
 }
 
 // 同一场景的触发器、条件和动作在首次选中设备时共用一次单位查询。
-provide('load-scene-units', once(async () => {
+const loadSceneUnits = once(async () => {
   const response = await queryProtocolUnits().catch(() => undefined)
   const units = response?.result ?? response
   if (Array.isArray(units)) setThingModelUnitNames(units)
-}))
+})
+provide('load-scene-units', loadSceneUnits)
 
 async function loadMetadata(open: boolean) { if (open) await reloadMetadata() }
 function addMultiTrigger() { beginMultiTrigger(); if (addingMultiTrigger.value) triggerPickerVisible.value = true }
@@ -783,7 +810,7 @@ function resetRepeatSelections() { form.repeatWeekdays = []; form.repeatMonthDay
 function changeRepeatCustomMode() { resetRepeatSelections() }
 function updateTriggerProperty(value: string) { const property = propertyOptions.value.find(item => item.value === value); const termTypes = reportTerms(property?.valueType); form.propertyName = property?.label || value; form.termType = termTypes[0]; form.termValue = undefined; if (value && hasError('property')) { validation.field = ''; validation.message = '' } }
 function updateTriggerEvent(value: string) { form.eventName = eventOptions.value.find(item => item.value === value)?.label || value; form.eventOutputId = undefined; form.eventOutputName = undefined; form.eventTermType = 'eq'; form.eventTermValue = undefined }
-function updateTriggerEventOutput(value: string) { const output = eventOutputOptions.value.find(item => item.value === value); const termTypes = reportTerms(output?.valueType); form.eventOutputName = output?.label || value; form.eventTermType = termTypes[0]; form.eventTermValue = undefined }
+function updateTriggerEventOutput(value: string) { const output = eventOutputOptions.value.find(item => item.value === value); const termTypes = reportTerms(output?.valueType); form.eventOutputName = output?.label || value; form.eventTermType = form.legacyActions || isMulti.value ? termTypes[0] : 'eq'; form.eventTermValue = undefined }
 function clearScope() { form.propertyName = undefined; form.eventName = undefined; form.termValue = undefined; form.termType = 'eq'; form.deviceIds = []; form.groupIds = []; form.propertyId = undefined; form.eventId = undefined; form.eventOutputId = undefined; form.eventOutputName = undefined; form.eventTermValue = undefined; productMetadata.value = { properties: [], functions: [], events: [] } }
 function addCondition(type: Exclude<SceneConditionForm['type'], 'alarmState'>) { if (type === 'timeRange') form.additionalConditions.push({ type, ranges: [{ start: '09:00', end: '18:00' }] }); else form.additionalConditions.push({ type, productId: '', selector: 'fixed', selectorValues: [], propertyId: '', termType: 'eq', value: '' }); autoOpenConditionIndex.value = form.additionalConditions.length - 1; conditionVisible.value = false }
 function addAlarmCondition(sourceKind: 'iot-device' | 'visual-ai') { form.additionalConditions.push({ type: 'alarmState', alarm: { sourceKind, targetType: sourceKind === 'visual-ai' ? 'aiTaskMediaTarget' : undefined, modes: [], state: 'warning', options: {} } }); autoOpenConditionIndex.value = form.additionalConditions.length - 1; conditionVisible.value = false }
@@ -981,7 +1008,7 @@ async function validate() {
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && !condition.ranges.length)) return invalid('condition', 'IotSceneLinkage.message.timeRangeRequired')
   if (form.additionalConditions.some(condition => condition.type === 'timeRange' && (condition.source !== 'effective-period' || form.debounceEnabled) && condition.ranges.some(range => range.start === range.end))) return invalid('condition', 'IotSceneLinkage.message.timeRangeInvalid')
   if (form.additionalConditions.some(condition => condition.type === 'deviceProperty' && isEmptyValue(condition.value))) return invalid('condition', 'IotSceneLinkage.message.conditionValueRequired')
-  if (operations.editing.value !== undefined) return invalid('action', 'components.ProcessEditor.finishEditing')
+  if (!operations.finishEditing()) return false
   if (!form.actions.length) return invalid('action', 'IotSceneLinkage.message.actionRequired')
   if (form.triggerKind === 'metric') {
     const selected = form.metric
@@ -990,14 +1017,15 @@ async function validate() {
     form.metric = latest
   }
   const threshold = form.triggerKind === 'property' ? selectedProperty.value : form.triggerKind === 'event'
-    && hasTriggerTerm(form.eventTermType, form.eventTermValue) ? selectedEventOutput.value : undefined
+    && form.eventOutputId ? selectedEventOutput.value : undefined
   if ((usesTriggerReading(form, operations.steps.value || []) || (!form.legacyActions && !form.multiTriggers?.length
     && sourceScalarType(threshold?.valueType))) && !await operations.refreshReading())
     return invalid('trigger', 'IotSceneLinkage.operations.check')
   const origin = operations.target.value
   const read = targetReader(origin)
   if (!await checkConditions(form, operations.reading.value, read)) return invalid('condition', 'IotSceneLinkage.compare.invalid')
-  if (origin !== operations.target.value || !await operations.validate(read)) return invalid('action', 'IotSceneLinkage.operations.check')
+  if (origin !== operations.target.value || !await operations.validate(read))
+    return operations.validationIssue.value ? false : invalid('action', 'IotSceneLinkage.operations.check')
   if (form.actions.some(action => action.type === 'collector' && !isValidCollectorAction(action.config))) return invalid('action', 'Collector.actions.index-6100078-13')
   if (form.actions.some(hasIncompleteDeviceAction)) return invalid('action', 'IotSceneLinkage.message.deviceActionRequired')
   if (form.actions.some(hasMissingWritePropertyValue)) return invalid('action', 'IotSceneLinkage.message.deviceActionValueRequired')
@@ -1188,6 +1216,7 @@ watch(() => [form.propertyId, form.termValue], ([propertyId, termValue]) => { if
 watch(() => form.actions, clearActionValidationIfResolved, { deep: true })
 // Keep persisted weekly or monthly selections while the edit form is being populated.
 async function init() {
+  void loadSceneUnits()
   await loadSceneProviders()
   const id = String(route.params.id || '')
   if (!id) {

@@ -35,7 +35,7 @@ export const setThingModelUnitNames = (units: ProtocolUnit[]) => {
   const names: Record<string, string> = {}
   units.forEach((unit) => {
     const key = String(unit.id || unit.value || '')
-    const label = String(unit.name || unit.text || unit.symbol || '').trim()
+    const label = String(unit.symbol || unit.name || unit.text || '').trim()
     if (key && label) names[key] = label
   })
   unitNames.value = names

@@ -11,6 +11,7 @@ import {
   acceptsReading, loadCatalogs, matchesOperation, operationFields, operationOptions,
   readSequence, sequenceAction, targetReader, type Operation,
 } from '@jetlinks-web-core/components/ProcessEditor/model'
+import { processAction } from '../../../jetlinks-web-core/src/components/ProcessEditor/sequence'
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
 import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, readingSource, triggerReading } from '../views/SceneLinkage/editor/operations/service'
@@ -950,4 +951,81 @@ test('action summary and editable sentence use the same presentation, units and 
   const text = actionNodeSummaryParts({ executor: group.type, configuration: group.config, options: group.options },
     translate, { presentations }).map(item => item.text).join('')
   assert.equal(text, '让一号机把温度调到26 ℃，再让二号泵设置')
+})
+
+test('process steps follow the active host even when its capabilities arrive after setup', () => {
+  const scope = effectScope()
+  const inputs = ref(false)
+  const editor = scope.run(() => useSceneOperations(reactive(defaultForm()), ref(['thing-process']), ref(false), ref([]), inputs))!
+  try {
+    assert.equal(editor.conditions, false)
+    inputs.value = true
+    assert.equal(editor.conditions, true)
+    inputs.value = false
+    assert.equal(editor.conditions, false)
+  } finally { scope.stop() }
+})
+
+test('an event output without a threshold survives a full save, including dotted field ids', () => {
+  const form = defaultForm()
+  Object.assign(form, { triggerKind: 'event', productId: 'p', deviceIds: ['1'], eventId: 'sample', eventOutputId: 'room.temp' })
+  const source = triggerReading(readingSource(form), [{ id: 'room.temp', name: '温度', path: ['data', 'room.temp'], valueType: { type: 'double' }, unit: 'celsius' }])!
+  form.actions = [sequenceAction([{ ...first, args: [{ ...first.args[0], reading: source }] }])]
+  const saved = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(form, {}, source))))
+  assert.equal(getSceneCompatibility(saved).supported, true)
+  const restored = toForm(saved)
+  assert.equal(readingSource(restored)?.id, 'room.temp')
+  assert.equal(restored.eventTermValue, undefined)
+  assert.deepEqual(saved.branches[0].then[0].actions[0].configuration.parameters.step1_arg0.root.path, ['data', 'room.temp'])
+  assert.equal(saved.branches[0].condition, null)
+  restored.eventOutputId = undefined
+  restored.actions = [sequenceAction([second])]
+  const edited = mergeQuickDraft(saved, buildRequest(restored))
+  assert.equal(toForm(edited).eventOutputId, undefined)
+})
+
+test('enum comparisons and saved thresholds are checked against the current domain', async () => {
+  const form = toForm(request())
+  const field = (codes: string[]) => triggerReading(readingSource(form), [{ id: reading.id, name: '状态', path: reading.path,
+    valueType: { type: 'enum', valueType: { type: 'int' }, elements: codes.map(value => ({ value, text: value })) } }])!
+  const live = field(['1', '2'])
+  form.triggerReading = live
+  form.termType = 'eq'
+  form.termValue = 1
+  assert.equal(await checkConditions(form, live), true)
+  assert.equal(await checkConditions(form, field(['2', '3'])), false)
+  const left = triggerField(live)
+  assert.equal(comparable(left, { value: 1 }, 'gt'), false)
+  assert.equal(comparable(left, triggerField(field(['2', '1'])), 'eq'), true)
+  assert.equal(comparable(left, triggerField(field(['1', '3'])), 'eq'), false)
+  assert.equal(comparable(left, triggerField({ ...reading, unit: undefined }), 'eq'), false)
+})
+
+test('enabling a branch and wait checks the host, nested actions and readable fields', async t => {
+  const form = defaultForm()
+  const condition = { target: second.target, provider: 'pump', property: 'level', name: '水位',
+    type: 'number' as const, maxAgeMillis: 60000, operator: 'gt', value: 3 }
+  const action = processAction([{ ...condition, kind: 'branch', whenTrue: [second], whenFalse: [] },
+    { ...condition, kind: 'wait', operator: 'le', timeoutMillis: 30000, stableMillis: 0 }])
+  Object.assign(form, { triggerKind: 'manual', actions: [action] })
+  const scene = JSON.parse(JSON.stringify(buildRequest(form)))
+  let enabled = false, readable = true, allowed = true
+  setSceneTestRequestHandler(async (_, url) => {
+    if (url === '/scene/action/supports') return { result: [{ provider: 'thing-process', processInputs: enabled }] }
+    if (url !== '/relation/objects/pump/2/providers') throw Error(String(url))
+    return { status: 200, result: [{ providerId: 'pump', metadata: {
+      properties: readable ? [{ id: 'level', name: '水位', valueType: { type: 'double' }, expands: { objectSampleAccess: true } }] : [],
+      functions: [{ id: 'adjust', name: '设置', expands: { functionKind: 'action', automatable: allowed },
+        inputs: [{ id: 'error', name: '复位', valueType: { type: 'boolean' } }, { id: 'id', name: '位置', valueType: { type: 'int' } }] }],
+    } }] }
+  })
+  t.after(() => setSceneTestRequestHandler())
+  assert.equal(await checkSceneOperations(scene), false)
+  enabled = true
+  assert.equal(await checkSceneOperations(scene), true)
+  allowed = false
+  assert.equal(await checkSceneOperations(scene), false)
+  allowed = true
+  readable = false
+  assert.equal(await checkSceneOperations(scene), false)
 })

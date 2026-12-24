@@ -16,8 +16,24 @@ test('source descriptions merge into an existing host composer and follow its lo
     },
     loadMetricDevice:async () => { throw new Error('denied') },
   }
+  const catalogReads=[]
+  const directory={
+    '/relation/types':[{id:'line',name:'产线'}],
+    '/relation/machine/relations/_all':[{relation:'owns',name:'管理',reverse:true,reverseName:'所在',targetType:'line'}],
+    '/relation/objects/line/providers':[
+      {providerId:'other',name:'其他',metadata:{properties:[{id:'link',name:'其他字段',expands:{reference:{targetType:'meter'}}}]}},
+      {providerId:'line',name:'产线',metadata:{properties:[{id:'link',name:'计量点',expands:{reference:{targetType:'meter'}}}]}},
+    ],
+    '/relation/objects/meter/providers':[{providerId:'power',metadata:{functions:[
+      {id:'demand',name:'需量',expands:{functionKind:'query'},inputs:[{id:'hours',name:'间隔（小时）'}]},
+    ]}}],
+  }
   const load = createMetricLoader({
+    '@jetlinks-web/core':{request:{get:async url=>{catalogReads.push(url);return {status:200,result:directory[url]}}}},
+    '../utils/ndjson':{},
     'vue-i18n':i18nRuntime,
+    '@jetlinks-web-core/components/ObjectNavigator':{__esModule:true,default:defineComponent({setup:()=>()=>h('object-navigator')})},
+    '@jetlinks-web-core/components/NavigationTree':{__esModule:true,default:defineComponent({setup:()=>()=>h('navigation-tree')})},
     '../../../api/metricSources':api,
     [fileURLToPath(new URL('../api/metricSources.ts',import.meta.url))]:api,
     [fileURLToPath(new URL('../api/metricBusinessSources.ts',import.meta.url))]:{
@@ -45,6 +61,33 @@ test('source descriptions merge into an existing host composer and follow its lo
     denied:{ kind:'property', id:'power', thingId:'device' },
   }
   try {
+    api.describeMetricProvider=async()=>({name:'需量',schema:{type:'double'},capabilities:['current']})
+    const object={objectType:'machine',related:{relation:'owns',objectType:'line',options:{reverse:true},
+      next:{objectType:'meter',options:{reference:{providerId:'line',property:'link'}}}}}
+    const value={kind:'provider',id:'$',providerSource:{provider:'objects',sourceType:'query',
+      configuration:{object,providerId:'power',commandId:'demand',parameters:{hours:0,hidden:10}}}}
+    const scope={ownerType:'collection',ownerId:'C',targetType:'machine',scope:'children'}
+    const related=await adapter.pickSource.describe(scope,{first:value,second:value})
+    assert.equal(related.first.label,'需量')
+    assert.equal(related.first.detail,'当前对象 → 所在 产线 → 计量点\n间隔（小时） 0')
+    assert.equal(related.second.label,related.first.label)
+    assert.equal(catalogReads.length,4,'one read per type and directory, no per-member reads')
+    directory['/relation/objects/line/providers'][0].metadata.properties[0].name='计量点'
+    const duplicate=await adapter.pickSource.describe(scope,{first:value})
+    assert.match(duplicate.first.detail,/产线 \/ 计量点/)
+    directory['/relation/types'].push({id:'meter',name:'仪表'})
+    const links=directory['/relation/objects/line/providers'].map(provider=>provider.metadata.properties[0].expands.reference)
+    links[1].defaultNavigation=true
+    const resolved=await adapter.pickSource.describe(scope,{value})
+    assert.equal(resolved.value.detail,'当前对象 → 所在 产线 → 仪表\n间隔（小时） 0')
+    links[1].defaultNavigation=false
+    links[0].defaultNavigation=true
+    const pinned=await adapter.pickSource.describe(scope,{value})
+    assert.equal(pinned.value.detail,duplicate.first.detail,'changed defaults do not relabel a different saved field')
+    directory['/relation/objects/line/providers']=[]
+    const unavailable=await adapter.pickSource.describe(scope,{value})
+    assert.equal(unavailable.value.detail,'关联路径名称暂不可用\n间隔（小时） 0')
+    assert.equal(unavailable.value.error,undefined)
     const zh = await adapter.pickSource.describe(context.value, mappings)
     assert.equal(zh.direct.detail,'仅当前 · 范围内的唯一设备')
     assert.equal(zh.descendants.detail,'包含子级 · 范围内的唯一设备')
