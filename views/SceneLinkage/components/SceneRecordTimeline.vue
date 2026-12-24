@@ -86,8 +86,6 @@
                           :text="$t(recordState(detail).text)"
                         />
                       </header>
-                      <SceneProcessProgress v-if="canQueryExecution && detail.executor === PROCESS_EXECUTOR && detail.attrs?.processExecutionId"
-                        :key="detail.attrs.processExecutionId" :execution-id="detail.attrs.processExecutionId" />
                       <p v-if="detail.errorDetail" class="scene-record-timeline__node-result">{{ detail.errorDetail }}</p>
                     </div>
                   </section>
@@ -107,7 +105,6 @@
 </template>
 
 <script setup lang="ts">
-import SceneProcessProgress from './SceneProcessProgress.vue'
 import type { PropType } from 'vue'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useI18n } from 'vue-i18n'
@@ -120,7 +117,6 @@ interface SceneInfo {
 }
 
 defineProps({
-  canQueryExecution: Boolean,
   open: {
     type: Boolean,
     required: true,

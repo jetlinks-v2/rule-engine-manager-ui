@@ -1065,7 +1065,6 @@ async function validate() {
     const current = newComparison.value || comparisonEditors.value.find(editor => editor.$props.editing)
     if (!current?.finish()) return invalid('condition', 'IotSceneLinkage.compare.mismatch')
   }
-  if (!operations.finishEditing()) return false
   if (!form.actions.length) return invalid('action', 'IotSceneLinkage.message.actionRequired')
   if (form.triggerKind === 'metric') {
     const selected = form.metric
@@ -1244,7 +1243,7 @@ async function save(navigate: boolean | Event = true) {
       onlyMessage(t(validation.message), 'warning')
       return
     }
-    if (form.actions.some(action => action.type === PROCESS_EXECUTOR)) await loadSceneProviders()
+    if (!await operations.prepareSave(loadSceneProviders)) return
     if (!await validate()) return
     const conditionColumns = await resolveSceneConditionColumns(form)
     const deviceConditionCount = form.additionalConditions.filter(condition => condition.type === 'deviceProperty').length

@@ -9,27 +9,6 @@ export type { NotificationRecipient }
 
 export type SceneEntity = Record<string, any>
 
-export interface SceneProcessProgress {
-  state: 'pending' | 'attention' | 'completed' | 'failed' | 'accepted'
-  status: string
-  step?: string
-  reason?: string
-  validUntil?: number
-  expired: boolean
-  canRedrive: boolean
-  resolutionOperationId?: string
-  canConfirm?: boolean
-}
-
-export const getSceneProcessProgress = (id: string) =>
-  request.get(`/process/executions/${encodeURIComponent(id)}`)
-
-export const recoverSceneProcess = (id: string, data: { requestId: string; reason: string }) =>
-  request.post(`/process/executions/${encodeURIComponent(id)}/_redrive`, data)
-
-export const resolveSceneProcess = (id: string, operation: string, data: { requestId: string; reason: string; decision: 'completed' | 'rejected' }) =>
-  request.post(`/process/executions/${encodeURIComponent(id)}/operations/${encodeURIComponent(operation)}/_resolve`, data)
-
 export interface SceneRuntimeInfo {
   instanceId: string
   nodeId?: string

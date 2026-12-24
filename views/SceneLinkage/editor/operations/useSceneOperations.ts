@@ -39,11 +39,17 @@ export function useSceneOperations(form: SceneLinkageForm, providers: Readonly<R
       form.actions = value ? [{ ...current.value, ...value, type: PROCESS_EXECUTOR }] : []
     },
   })
+  async function prepareSave(refreshProviders: () => Promise<void>) {
+    // 首个动作可能仍在编辑器草稿中，先提交到场景再决定是否复核能力。
+    if (!editor.finishEditing()) return false
+    if (current.value) await refreshProviders()
+    return true
+  }
   const validateEditor = editor.validate
   async function validate(read = targetReader(target.value)) {
     if (current.value && form.actions.length !== 1) return false
     return validateEditor(read)
   }
   // 保留公共编辑器的响应式能力声明，接口返回前不能把 getter 展开成初始值。
-  return Object.assign(editor, { refreshReading, validate })
+  return Object.assign(editor, { refreshReading, prepareSave, validate })
 }

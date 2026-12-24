@@ -27,12 +27,11 @@ export const formatSceneDuration = (t: SceneTranslator, seconds: number) => seco
 export const MULTI_TRIGGER_PROVIDERS = ['device', 'timer', 'alarm', 'ai-event'] as const
 export { PROCESS_EXECUTOR } from '@jetlinks-web-core/components/ProcessEditor/model'
 
-// 未声明的能力不开放配置，也不能据此认定已有执行记录已被停用。
 export function processHost(providers: SceneProviderInfo[]) {
   const host = providers.find(item => item.provider === PROCESS_EXECUTOR)
   if (!host) return
   return {
-    reliable: typeof host.reliableExecution === 'boolean' ? host.reliableExecution : undefined,
+    reliable: host.reliableExecution === true,
     inputs: host.processInputs === true,
   }
 }

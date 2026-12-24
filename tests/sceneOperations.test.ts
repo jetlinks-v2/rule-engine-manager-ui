@@ -13,7 +13,6 @@ import {
 } from '@jetlinks-web-core/components/ProcessEditor/model'
 import { processAction } from '../../../jetlinks-web-core/src/components/ProcessEditor/sequence'
 import { recordState } from '../views/SceneLinkage/hooks/useSceneExecutionRecords'
-import { useSceneProcessProgress } from '../views/SceneLinkage/hooks/useSceneProcessProgress'
 import { currentMetric, metricSelection, readingSource, triggerReading } from '../views/SceneLinkage/editor/operations/service'
 import { parseProductMetadata, useProductMetadata } from '../views/SceneLinkage/editor/useProductMetadata'
 import coreMessages from '../../../jetlinks-web-core/src/locales/lang/zh.json'
@@ -411,10 +410,10 @@ test('reliable submission needs host support and a current protocol on every tar
 test('only explicit capabilities of the process provider enable recovery and conditions', () => {
   const unrelated = { provider: 'other', reliableExecution: true, processInputs: true }
   assert.equal(processHost([unrelated]), undefined)
-  assert.deepEqual(processHost([unrelated, { provider: 'thing-process' }]), { reliable: undefined, inputs: false })
+  assert.deepEqual(processHost([unrelated, { provider: 'thing-process' }]), { reliable: false, inputs: false })
   assert.deepEqual(processHost([{ provider: 'thing-process', reliableExecution: false, processInputs: true }]), { reliable: false, inputs: true })
   const invalid = JSON.parse('[{"provider":"thing-process","reliableExecution":"false","processInputs":"true"}]')
-  assert.deepEqual(processHost(invalid), { reliable: undefined, inputs: false })
+  assert.deepEqual(processHost(invalid), { reliable: false, inputs: false })
 })
 
 test('reordering preserves reliable intent and receipt semantics even when the host loses support', async t => {
@@ -533,39 +532,6 @@ test('event readings bind to the selected output, reject changed sources and pre
   assert.equal(matchesOperation(step, options, triggerReading(readingSource(form), [{ ...field, path: ['data', field.id], unit: 'celsius' }])), false)
 })
 
-test('recovery reloads the execution, prevents double submission and reuses an uncertain request', async t => {
-  const requests: { requestId: string; reason: string }[] = []
-  let state = 'attention'
-  setSceneTestRequestHandler(async (method, url, data) => {
-    if (method === 'get') {
-      assert.equal(url, '/process/executions/run')
-      return { result: { state, canRedrive: state === 'attention' } }
-    }
-    assert.equal(url, '/process/executions/run/_redrive')
-    requests.push(data as { requestId: string; reason: string })
-    if (requests.length === 1) throw new Error('response lost')
-    state = 'pending'
-    return { result: { executionId: 'run' } }
-  })
-  t.after(() => setSceneTestRequestHandler())
-  const model = useSceneProcessProgress('run')
-  assert.equal(model.progress.value, undefined)
-  await model.refresh()
-  model.reason.value = '  '
-  await model.recover()
-  assert.equal(requests.length, 0)
-  model.reason.value = '  service restored  '
-  await Promise.all([model.recover(), model.recover()])
-  assert.equal(requests.length, 1)
-  assert.equal(model.problem.value, 'recoveryUnknown')
-  await model.recover()
-  assert.deepEqual(requests[0], requests[1])
-  assert.equal(requests[0].reason, 'service restored')
-  assert.equal(model.progress.value?.state, 'pending')
-  assert.equal(model.canSubmit.value, false)
-  assert.equal(model.problem.value, '')
-})
-
 test('single metric binds the published value and retains configuration and output identity', () => {
   const form = defaultForm()
   const config = { id: 'pressure', state: 'enabled', name: 'Pressure' }
@@ -588,28 +554,6 @@ test('single metric binds the published value and retains configuration and outp
   assert.deepEqual(readSequence(action.config, action.options)?.[0].args[0].reading, value)
   Object.values<any>(action.config.parameters)[0].root.path = ['properties', 'avg']
   assert.equal(readSequence(action.config, action.options), undefined)
-})
-
-test('expired manual verification requires evidence and never calls redrive', async t => {
-  let posted = 0
-  setSceneTestRequestHandler(async (method, url, data) => {
-    if (method === 'get') return { result: { state: 'attention', expired: true, resolutionOperationId: 'op', canConfirm: false } }
-    assert.equal(url, '/process/executions/run/operations/op/_resolve')
-    assert.equal((data as any).decision, 'rejected')
-    posted++
-    return { result: { executionId: 'run' } }
-  })
-  t.after(() => setSceneTestRequestHandler())
-  const model = useSceneProcessProgress('run')
-  await model.refresh()
-  model.reason.value = 'source ticket 7'
-  assert.equal(model.canSubmit.value, false)
-  model.decision.value = 'completed'
-  await model.recover()
-  assert.equal(posted, 0)
-  model.decision.value = 'rejected'
-  await model.recover()
-  assert.equal(posted, 1)
 })
 
 test('metric selection and summary distinguish equal names by the actual target or scope', () => {
@@ -668,22 +612,6 @@ test('metric selection reloads the authorized configuration and rejects a withdr
   assert.equal((await currentMetric(selection))?.type, 'boolean')
   published = false
   assert.equal(await currentMetric(selection), undefined)
-})
-
-test('record distinguishes denied access, disabled reliable execution and an expired record', async t => {
-  let status = 403, enabled = false
-  setSceneTestRequestHandler(async (_, url) => url === '/scene/action/supports'
-    ? { result: [{ provider: 'thing-process', reliableExecution: enabled }] } : { status })
-  t.after(() => setSceneTestRequestHandler())
-  const model = useSceneProcessProgress('run')
-  await model.refresh()
-  assert.equal(model.problem.value, 'progressForbidden')
-  status = 404
-  await model.refresh()
-  assert.equal(model.problem.value, 'executionDisabled')
-  enabled = true
-  await model.refresh()
-  assert.equal(model.problem.value, 'progressUnavailable')
 })
 
 test('trigger and directed relation bindings round-trip without freezing a preview identity', () => {
@@ -940,6 +868,29 @@ test('overlong relation paths cannot be reopened, previewed or used to check a c
   const read = targetReader({ type: 'device' })
   await assert.rejects(read.actions(target), /Invalid relation path/)
   await assert.rejects(read.properties(target), /Invalid relation path/)
+})
+
+test('save commits the first draft before checking current capabilities and rejects a removed provider', async t => {
+  const form = reactive(defaultForm())
+  const scope = effectScope()
+  t.after(() => scope.stop())
+  const providers = ref([{ provider: 'thing-process' }])
+  const editor = scope.run(() => useSceneOperations(form, providers))!
+  let refreshes = 0
+  const refresh = async () => {
+    refreshes++
+    assert.equal(form.actions[0].type, 'thing-process')
+    providers.value = []
+  }
+  assert.equal(await editor.prepareSave(refresh), true)
+  editor.editing.value = 0
+  assert.equal(await editor.prepareSave(refresh), false)
+  assert.equal(refreshes, 0)
+  editor.pending.value = { dirty: true, operation: first }
+  assert.equal(await editor.prepareSave(refresh), true)
+  assert.equal(refreshes, 1)
+  assert.equal(await editor.validate(), false)
+  assert.equal(form.actions.length, 1)
 })
 
 test('the shared editor keeps one scene action, its identity and display options, and refuses unfinished edits', async t => {

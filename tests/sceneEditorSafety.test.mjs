@@ -450,12 +450,7 @@ test('concurrent saves share the guard from the first await and release it on va
   assert.equal(saving.value, false)
 })
 
-test('execution permissions belong to the scene menu and keep recovery separate from query', () => {
+test('scene actions do not grant independent process management permissions', () => {
   const menus = JSON.parse(readFileSync(new URL('../baseMenu.json', import.meta.url), 'utf8'))
-  const tree = nodes => nodes.flatMap(node => [node, ...tree(node.children || [])])
-  const owners = tree(menus).filter(node => node.buttons?.some(button => button.id === 'executionView'))
-  assert.deepEqual(owners.map(node => node.code), ['rule-engine/Scene'])
-  const actions = id => owners[0].buttons.find(button => button.id === id).permissions
-  assert.deepEqual(actions('executionView'), [{ permission: 'process-execution', actions: ['query'] }])
-  assert.deepEqual(actions('executionRecover'), [{ permission: 'process-execution', actions: ['query', 'recover'] }])
+  assert.doesNotMatch(JSON.stringify(menus), /"permission":"process-execution"/)
 })

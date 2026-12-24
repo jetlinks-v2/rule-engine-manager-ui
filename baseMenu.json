@@ -168,8 +168,6 @@
               }
             ],
             "buttons": [
-              {"id":"executionView","name":"查看执行状态","i18nMessages":{"name":{"zh_CN":"查看执行状态","en_US":"View execution status","en":"View execution status","ja":"実行状態の表示","ja_JP":"実行状態の表示"}},"permissions":[{"permission":"process-execution","actions":["query"]}]},
-              {"id":"executionRecover","name":"恢复与核实执行","i18nMessages":{"name":{"zh_CN":"恢复与核实执行","en_US":"Recover and verify execution","en":"Recover and verify execution","ja":"実行の復旧と確認","ja_JP":"実行の復旧と確認"}},"permissions":[{"permission":"process-execution","actions":["query","recover"]}]},
               {
                 "id": "delete",
                 "name": "删除",

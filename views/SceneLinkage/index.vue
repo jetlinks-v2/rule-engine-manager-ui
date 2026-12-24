@@ -180,7 +180,6 @@
         </j-pro-table>
       </section>
       <SceneRecordTimeline
-        :can-query-execution="hasScenePermission('executionView') || hasScenePermission('executionRecover')"
         v-if="recordScene"
         :open="recordDrawerOpen"
         :scene="recordScene"
