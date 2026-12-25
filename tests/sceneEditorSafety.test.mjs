@@ -549,12 +549,17 @@ test('known list states use the page locale even when the server supplies transl
 
 test('toggle retains the confirmed direction, serializes per scene and requires server confirmation', async () => {
   const pendingIds = vue.ref(new Set()), messages = []
-  let finish, calls = 0, reloads = 0
+  let finish, calls = 0, reloads = 0, reads = 0
   const { toggle } = sfcBindings('../index.vue', ['toggle'], {
     pendingIds, stateValue: scene => scene.state, t: key => key,
-    getSceneDetail: () => { throw new Error('Activation must not load the quick editor') },
+    getSceneDetail: async id => {
+      assert.equal(id, 'one')
+      reads++
+      if (reads === 1) throw new Error('unavailable')
+      return { success: true, result: { state: 'disable' } }
+    },
     enableScene: () => { calls++; return new Promise(resolve => { finish = resolve }) },
-    disableScene: () => { throw new Error('stale enable must never disable') },
+    disableScene: async () => { throw new Error('response lost after commit') },
     onlyMessage: (_, level) => messages.push(level), reload: () => reloads++,
   })
   const scene = { id: 'one', state: 'disable', options: { editorMode: 'detail' }, branches: [{ process: {} }, { process: {} }] }
@@ -564,7 +569,8 @@ test('toggle retains the confirmed direction, serializes per scene and requires 
   assert.equal(calls, 1)
   finish({ success: false })
   await first
-  assert.equal(reloads, 0)
+  assert.equal(reloads, 1)
+  assert.equal(scene.state, 'disable')
   assert.deepEqual(messages, ['error'])
   const second = toggle(scene, true)
   await new Promise(setImmediate)
@@ -573,7 +579,12 @@ test('toggle retains the confirmed direction, serializes per scene and requires 
   assert.equal(scene.state, 'started')
   await toggle(scene, true)
   assert.equal(calls, 2)
-  assert.equal(reloads, 1)
+  assert.equal(reads, 1)
+  await toggle(scene, false)
+  assert.equal(reads, 2)
+  assert.equal(scene.state, 'disable')
+  assert.equal(reloads, 3)
+  assert.deepEqual(messages, ['error', 'success', 'warning'])
   assert.equal(pendingIds.value.size, 0)
 })
 

@@ -2356,6 +2356,8 @@
   "IotSceneLinkage.actionDesc.notify": "向指定用户发送通知",
   "IotSceneLinkage.message.saved": "已保存场景联动：{name}",
   "IotSceneLinkage.message.enabled": "已启用场景联动：{name}",
+  "IotSceneLinkage.message.toggleUnconfirmed": "未能确认操作结果，当前状态为「{state}」。",
+  "IotSceneLinkage.message.stateUnknown": "无法确认场景状态，请刷新后重试。",
   "IotSceneLinkage.message.disabled": "已禁用场景联动：{name}",
   "IotSceneLinkage.message.deleted": "已删除场景联动：{name}",
   "IotSceneLinkage.message.disableBeforeDelete": "请先禁用场景再删除",

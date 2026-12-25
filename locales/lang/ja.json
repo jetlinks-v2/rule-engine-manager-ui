@@ -2206,6 +2206,8 @@
   "IotSceneLinkage.actionDesc.notify": "指定したユーザーに通知を送信します",
   "IotSceneLinkage.message.saved": "シナリオ連携を保存しました：{name}",
   "IotSceneLinkage.message.enabled": "シナリオ連携を有効にしました：{name}",
+  "IotSceneLinkage.message.toggleUnconfirmed": "操作結果を確認できませんでした。現在の状態は「{state}」です。",
+  "IotSceneLinkage.message.stateUnknown": "シーンの状態を確認できませんでした。更新してからもう一度お試しください。",
   "IotSceneLinkage.message.disabled": "シナリオ連携を無効にしました：{name}",
   "IotSceneLinkage.message.deleted": "シナリオ連携を削除しました：{name}",
   "IotSceneLinkage.message.disableBeforeDelete": "先にシナリオを無効にしてから削除してください",

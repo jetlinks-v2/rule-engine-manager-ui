@@ -2355,6 +2355,8 @@
   "IotSceneLinkage.actionDesc.notify": "Send a notification to selected users",
   "IotSceneLinkage.message.saved": "Scene linkage saved: {name}",
   "IotSceneLinkage.message.enabled": "Scene linkage enabled: {name}",
+  "IotSceneLinkage.message.toggleUnconfirmed": "The change could not be confirmed. Current status: {state}.",
+  "IotSceneLinkage.message.stateUnknown": "Could not check the scene status. Refresh and try again.",
   "IotSceneLinkage.message.disabled": "Scene linkage disabled: {name}",
   "IotSceneLinkage.message.deleted": "Scene linkage deleted: {name}",
   "IotSceneLinkage.message.disableBeforeDelete": "Disable the scene before deleting it.",

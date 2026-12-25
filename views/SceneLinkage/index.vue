@@ -382,9 +382,18 @@ async function toggle(scene: any, enabled: boolean) {
   pendingIds.value.add(scene.id)
   try {
     // 按服务端保存的完整配置启停。快捷编辑器无法表达所有合法分支。
-    const response = enabled ? await enableScene(scene.id) : await disableScene(scene.id)
+    const response = await (enabled ? enableScene(scene.id) : disableScene(scene.id)).catch(() => undefined)
     if (!response?.success) {
-      onlyMessage(t('IotSceneLinkage.operations.failed'), 'error')
+      // 响应丢失时服务端可能已提交。只回读状态，不重新提交或改写编辑中的配置。
+      const detail = await getSceneDetail(scene.id).catch(() => undefined)
+      const current = detail?.success && detail.result && stateValue(detail.result)
+      if (current === 'started' || current === 'disable') {
+        scene.state = current
+        onlyMessage(t('IotSceneLinkage.message.toggleUnconfirmed', { state: t(`IotSceneLinkage.state.${current}`) }), 'warning')
+      } else {
+        onlyMessage(t('IotSceneLinkage.message.stateUnknown'), 'error')
+      }
+      reload()
       return
     }
     scene.state = enabled ? 'started' : 'disable'
