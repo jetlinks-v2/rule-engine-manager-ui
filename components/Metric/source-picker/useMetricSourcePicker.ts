@@ -85,7 +85,10 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const queriesVisible = computed(()=>request.value?.purpose !== 'reference' && (!!relation.value || recipeActive.value || showAllSources.value || !suggestedSources.value.length || suggestedSources.value.some(kind=>['businessQuery','businessEvent'].includes(kind)) || ['businessQuery','businessEvent'].includes(category.value)))
   const needsTarget = computed(()=>recipeActive.value && (relation.value ? businessObject.value.type !== defaultRecipe.value?.objectType
     : currentMember.value && request.value?.context.scope==='children' && defaultRecipe.value?.objectType!==request.value.context.ownerType))
-  const business = useBusinessSources(request,businessObject,computed(()=>queriesVisible.value && !needsTarget.value),relation)
+  const declaredPropertiesOnly = computed(()=>!queriesVisible.value && suggestedSources.value.includes('property'))
+  const business = useBusinessSources(request,businessObject,
+    computed(()=>request.value?.purpose !== 'reference' && (queriesVisible.value || declaredPropertiesOnly.value) && !needsTarget.value),
+    relation,declaredPropertiesOnly)
   const metricSources = useMetricOutputSources(request,deviceId,computed(()=>open.value && !choosingObject.value && !relation.value && !inherited.value),object)
   const statistics = useMetricMemberStatistics(request,builtinScope,includeChildren,finish)
   const methods = computed<SourceMethod[]>(()=>(relation.value ? business.methods.value : [

@@ -6,19 +6,20 @@
         <slot name="object-heading"><strong v-if="showObjectLabel">{{ context.label }}</strong></slot><slot name="object-actions" />
         <MetricScopeViewSwitch v-if="summaryScopes.length" :mode="mode" @change="setMode" />
       </template>
-      <template v-if="canAdd" #actions>
+      <template v-if="canAdd && !inlineToolbar" #actions>
         <slot name="batch-actions" />
         <MetricScopeAddMenu v-model:open="addOpen" :loading="bindings.busy.value" :allow-existing="!!pickSource" @choose="addMetric" />
       </template>
     </MetricPanelHeader>
     <div class="metric-scope-panel__body">
-    <MetricPanel :class="{ 'is-fill': fill }" v-show="mode==='metrics'" ref="panel" :context="context" :keyword="keyword" :pick-source="pickSource" :initial-reference="initialReference" :initial-template="initialTemplate" :detail-link-label="detailLinkLabel" :linked-read-error="mode==='metrics' ? bindings.readError.value : undefined" hide-identity hide-add :suppress-empty="hasLinkedContent || !!keyword.trim()" @apply-started="$emit('applyStarted')" @refresh="bindings.refresh()" @inspect-scope="inspectScope" @open-detail-link="$emit('openDetailLink',$event)">
+    <MetricPanel :class="{ 'is-fill': fill }" v-show="mode==='metrics'" ref="panel" :context="context" :keyword="keyword" :pick-source="pickSource" :initial-reference="initialReference" :initial-template="initialTemplate" :detail-link-label="detailLinkLabel" :linked-read-error="mode==='metrics' ? bindings.readError.value : undefined" :time-range-presets="inlineToolbar ? ['hour', 'day', 'week'] : undefined" :inline-toolbar="inlineToolbar" hide-identity hide-add :suppress-empty="hasLinkedContent || !!keyword.trim()" @apply-started="$emit('applyStarted')" @refresh="bindings.refresh()" @inspect-scope="inspectScope" @open-detail-link="$emit('openDetailLink',$event)">
       <template #toolbar-start>
         <MetricScopeViewSwitch v-if="compactToolbar && mode==='metrics' && summaryScopes.length" :mode="mode" @change="setMode" />
         <a-input-search v-model:value="keyword" class="metric-panel__search" allow-clear :placeholder="common('searchMetrics')" :aria-label="common('searchMetrics')" />
         <a-tooltip v-if="context.readScopes?.some(scope=>scope.tree)" :title="t('linkedDescendantsHint')"><a-checkbox v-model:checked="bindings.includeDescendants.value" class="metric-scope-panel__range">{{ t('linkedDescendants') }}</a-checkbox></a-tooltip>
       </template>
-      <template v-if="compactToolbar && canAdd" #toolbar-end>
+      <template v-if="canAdd && (inlineToolbar || compactToolbar)" #toolbar-end>
+        <slot v-if="inlineToolbar" name="batch-actions" />
         <MetricScopeAddMenu v-model:open="addOpen" :loading="bindings.busy.value" :allow-existing="!!pickSource" @choose="addMetric" />
       </template>
       <template #card-actions="{configuration,template}">
@@ -70,7 +71,7 @@ import {aggregateScopeKey} from './aggregatePresentation'
 import {metricSourcePickerKey} from '../useMetricSourceTemplate'
 import type {MetricAlarmReference,MetricTemplateReference,MetricContext,MetricConfig,MetricReference,MetricSourcePicker,MetricWorkspaceSelection} from '../types'
 import type {MetricAggregateScope,MetricCollectionSelection} from './types'
-const props=defineProps<{fill?:boolean;compactToolbar?:boolean;context:MetricContext;pickSource?:MetricSourcePicker;initialReference?:MetricReference;initialTemplate?:MetricTemplateReference;detailLinkLabel?:string}>()
+const props=defineProps<{fill?:boolean;compactToolbar?:boolean;inlineToolbar?:boolean;context:MetricContext;pickSource?:MetricSourcePicker;initialReference?:MetricReference;initialTemplate?:MetricTemplateReference;detailLinkLabel?:string}>()
 provide(metricSourcePickerKey,toRef(props,'pickSource'))
 defineEmits<{(event:'applyStarted'):void;(event:'openDetailLink',reference:MetricAlarmReference):void;(event:'openObject',value:MetricWorkspaceSelection):void}>()
 const composer=useI18n({useScope:'local',messages:collectionMessages})
