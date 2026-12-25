@@ -1,4 +1,4 @@
-import { onScopeDispose, reactive, watch, type Ref } from 'vue'
+import { onActivated, onMounted, onScopeDispose, reactive, watch, type Ref } from 'vue'
 import { useObjectPresentationRegistry } from '@jetlinks-web-core/object-capability/useObjectPresentationRegistry'
 import { accessChanged } from './goalAccess'
 import { goalsApi } from '../../api/business-goals'
@@ -223,6 +223,12 @@ export function useGoalResults(current: Ref<Progress | undefined>, selected: Ref
 
 export type GoalDrilldown = ReturnType<typeof useGoalResults>
 
+export function onGoalReturn(returned: () => void) {
+  onActivated(returned)
+  onMounted(() => window.addEventListener('focus', returned))
+  onScopeDispose(() => window.removeEventListener('focus', returned))
+}
+
 // 宿主先重新核验本次结果的可见性，再使用授权名称和原对象入口。
 export function useGoalObjectLinks(labels: () => Map<string, string>) {
   const registry = useObjectPresentationRegistry()
@@ -232,7 +238,9 @@ export function useGoalObjectLinks(labels: () => Map<string, string>) {
   async function openReference(object: ObjectId, valid: () => boolean) {
     const names = await goalsApi.names([{ subject: object }])
     const name = names.get(object.type + ':' + object.id)
-    if (valid() && name && canOpen(object)) registry.value.get(object.type)?.open?.({ ...object, name })
+    if (!name || !canOpen(object) || !valid()) return false
+    await registry.value.get(object.type)!.open!({ ...object, name })
+    return true
   }
   return { canOpen, openReference }
 }

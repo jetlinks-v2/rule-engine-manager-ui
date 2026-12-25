@@ -61,11 +61,7 @@
                 "name": "配置",
                 "permissions": [{ "permission": "business-goal", "actions": ["query", "save"] }]
               }
-            ],
-            "options": {
-              "previousParent": "rule-engine",
-              "previousSortIndex": 29
-            }
+            ]
           }
         ]
       }
@@ -413,10 +409,7 @@
               "deviceGroup",
               "space",
               "user"
-            ],
-            "options": {
-              "previousParent": "rule-engine"
-            }
+            ]
           },
           {
             "code": "rule-engine/Instance",
@@ -758,10 +751,7 @@
               "value": "support"
             },
             "supportDataAccess": true,
-            "assetType": "ruleInstance",
-            "options": {
-              "previousParent": "rule-engine"
-            }
+            "assetType": "ruleInstance"
           }
         ]
       },
@@ -873,14 +863,7 @@
           }
         ]
       }
-    ],
-    "options": {
-      "previousNames": [
-        "规则与计算",
-        "Rules and calculations",
-        "ルールと計算"
-      ]
-    }
+    ]
   },
   {
     "code": "alarm-center",

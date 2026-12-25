@@ -76,7 +76,7 @@ test('24小时详情不分页并保留全部10001条记录，关闭恢复轻量�
   }finally{f.close()}
 })
 
-test('详情只读取所选输出，切换同一配置的输出取消旧流，概览恢复全部输出',async()=>{
+test('详情只读取所选输出，切换同一配置的输出取消旧流，关闭详情恢复原概览输出',async()=>{
   const f=fixture(['a'])
   try {
     f.targets.value[0].outputs=['value','state'];f.targets.value[0].intervalOutputs=['state']
@@ -295,5 +295,189 @@ test('stream failure delivers queued history before failure and releases its sou
     assert.deepEqual(f.model.entries.value.a.values.map(item => item.value), [7])
     assert.equal(f.model.entries.value.a.error, 'disconnected')
     assert.equal(f.calls[0].stopped, true)
+  } finally { f.close() }
+})
+
+function interrupt(call) {
+  call.frame({ kind: 'latest', latest: { configId: call.id, outputs: { value: value(1) } } })
+  call.frame({ kind: 'ready' })
+  call.error(new Error('service lost'))
+}
+
+test('只恢复中断的可见卡片，沿用历史队列上限，首次失败不重试', async t => {
+  const f = fixture(['a','b','c','d','e','f'])
+  try {
+    f.visible(['a','b','c','d','e','f']); await flush()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    f.calls.slice(0, 3).forEach(interrupt)
+    await nextTick()
+    assert.equal(f.calls.length, 6)
+    t.mock.timers.tick(1000)
+    assert.equal(f.calls.length, 6, '其余三项正在读历史')
+    const [d,e,g] = f.calls.slice(3)
+    d.error(new Error('denied'))
+    await nextTick()
+    assert.equal(f.calls.length, 7)
+    const resumed = f.calls[6]
+    assert.equal(resumed.id, 'a')
+    assert.equal(f.calls[0].stopped, true)
+    resumed.frame({ kind: 'reset' })
+    resumed.frame({ kind: 'latest', latest: { configId:'a', outputs:{value:value(2)} } })
+    resumed.frame({ kind: 'ready' })
+    t.mock.timers.tick(0); await nextTick()
+    assert.equal(f.received.at(-2)[1].latest.outputs.value.value, 2)
+    assert.equal(f.model.entries.value.a.error, '')
+    assert.equal(e.stopped || g.stopped, false)
+    assert.equal(f.calls.filter(c => c.id === 'd').length, 1)
+    assert.equal(f.calls.filter(c => c.id === 'a' && !c.stopped).length, 1)
+  } finally { f.close() }
+})
+
+test('停止恢复已撤权或离开视区的卡片，用户重试与退避不重复订阅', async t => {
+  const f = fixture(['a','b','c'])
+  try {
+    f.visible(['a','b','c']); await flush()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    const [a,b,c] = f.calls
+    a.frame({kind:'latest',latest:{configId:'a', outputs:{}}})
+    a.frame({kind:'inaccessible'})
+    a.error(new Error('closed'))
+    interrupt(b); interrupt(c)
+    f.visible(['a','b']); await nextTick()
+    f.model.retry('b')
+    t.mock.timers.tick(60000); await nextTick()
+    assert.deepEqual(f.calls.map(c=>c.id), ['a','b','c','b'])
+    interrupt(f.calls.at(-1))
+    globalThis.document.hidden = true; f.listeners.visibilitychange()
+    t.mock.timers.tick(60000)
+    assert.equal(f.calls.length, 4)
+    assert.ok(f.calls.every(call => call.stopped))
+  } finally { f.close() }
+})
+
+test('重试期间持续失败会退避并停止，切换目标取消恢复', async t => {
+  const f = fixture(['a','b'])
+  try {
+    f.visible(['a','b']); await flush()
+    t.mock.timers.enable({ apis: ['setTimeout'] })
+    f.calls.forEach(interrupt)
+    f.targets.value = [target('a'), {...target('b'),key:'new'}]
+    await nextTick()
+    assert.equal(f.calls.length, 3)
+    for (const delay of [1000,2000,4000,8000,16000,30000]) {
+      const before = f.calls.length
+      t.mock.timers.tick(delay-1); assert.equal(f.calls.length, before)
+      t.mock.timers.tick(1); await nextTick()
+      assert.equal(f.calls.length, before+1)
+      assert.equal(f.calls.at(-1).id,'a')
+      f.calls.at(-1).error(new Error('offline'))
+    }
+    t.mock.timers.tick(120000)
+    assert.equal(f.calls.length, 9)
+    assert.equal(f.model.entries.value.a.error, 'offline')
+    assert.equal(f.model.entries.value.a.retrying, false)
+  } finally { f.close() }
+})
+
+test('重放首帧后反复中断仍退避，稳定运行后才重置次数', async t => {
+  const f = fixture(['a'])
+  try {
+    f.visible(['a']); await flush()
+    t.mock.timers.enable({ apis: ['setTimeout','Date'], now: 10000 })
+    for (const delay of [1000,2000,4000]) {
+      const before = f.calls.length
+      interrupt(f.calls.at(-1))
+      t.mock.timers.tick(delay-1); await nextTick()
+      assert.equal(f.calls.length, before)
+      t.mock.timers.tick(1); await nextTick()
+      assert.equal(f.calls.length, before+1)
+    }
+    const live = f.calls.at(-1)
+    live.frame({ kind:'latest', latest:{configId:'a', outputs:{value:value(1)}} })
+    live.frame({kind:'ready'})
+    t.mock.timers.tick(0); await nextTick()
+    t.mock.timers.tick(31000)
+    live.error(new Error('connection closed'))
+    t.mock.timers.tick(1000); await nextTick()
+    assert.equal(f.calls.length,5)
+    assert.equal(f.calls.filter(c=>!c.stopped).length,1)
+  } finally { f.close() }
+})
+
+test('概览只回放实际趋势输出，保留全部实时读数和其他输出的区间明细', async () => {
+  const { metricTrendTarget } = load('components/Metric/useMetricTrends.ts')
+  const config = { id:'a', presentation:{ primaryOutput:'primary' } }
+  const template = {
+    definitions:[{ id:'state', stateTracking:true }],
+    outputs:[{ metricId:'state' }, { metricId:'primary', options:{ cardTrendOutput:'value' } }, { metricId:'value' }]
+  }
+  const overview = metricTrendTarget(config, template, {})
+  assert.deepEqual(overview.outputs, ['value'])
+  const original = metricTrendTarget({ id:'a' }, template, {})
+  assert.deepEqual(original.outputs, ['state'])
+  assert.equal(original.key, overview.key, '同一配置只切换主图，不改变详情身份')
+  const f = fixture(['a'])
+  try {
+    f.targets.value = [overview]
+    f.visible(['a']); await flush()
+    const call = f.calls[0]
+    assert.deepEqual(call.request.outputs, ['value'])
+    assert.deepEqual(call.request.intervalOutputs, [])
+    const outputs = { value:value(1), primary:{ ...value(2), metricId:'primary' } }
+    call.frame({ kind:'latest', latest:{ configId:'a', outputs } })
+    call.frame({ kind:'ready' }); await flush()
+    assert.deepEqual(f.received[0][1].latest.outputs, outputs)
+    assert.deepEqual(f.model.entries.value.a.values.map(item => item.metricId), ['value'])
+    f.selected.value = { configId:'a', outputId:'state' }; await flush()
+    assert.deepEqual(f.calls[1].request.outputs, ['state'])
+    assert.deepEqual(f.calls[1].request.intervalOutputs, ['state'])
+    assert.equal(f.calls[1].request.query.paging, false)
+    f.calls[1].frame({ kind:'history', value:{...value(0), metricId:'state'} })
+    f.calls[1].frame({ kind:'ready' }); await flush()
+    f.targets.value = [original]; await flush()
+    assert.equal(f.calls.length, 2, '只改主图不重放同一详情')
+    assert.equal(f.model.entries.value.a.values[0].value, 0)
+    f.selected.value = undefined; await flush()
+    assert.deepEqual(f.calls[2].request.outputs, ['state'])
+    assert.deepEqual(f.calls[2].request.intervalOutputs, ['state'])
+    f.targets.value = [overview]; await flush()
+    assert.deepEqual(f.calls[3].request.outputs, ['value'], '在概览切换主图时只重读新输出')
+    assert.equal(f.calls.filter(item => !item.stopped).length, 1)
+    const property = metricTrendTarget(config, { ...template,
+      inputDefinitions:[{id:'raw', valueType:{type:'double'}}],
+      outputs:[{metricId:'primary', options:{cardTrendInput:'raw'}}] }, {})
+    assert.deepEqual(property.outputs, [])
+  } finally { f.close() }
+})
+
+test('单项退避和初次握手保留原图，历史重新到达时替换，授权重置清空', async t => {
+  const f = fixture(['a'])
+  try {
+    f.visible(['a']); await flush()
+    t.mock.timers.enable({ apis:['setTimeout'] })
+    interrupt(f.calls[0])
+    const state = () => f.model.entries.value.a
+    assert.equal(state().retrying, true)
+    t.mock.timers.tick(1000); await nextTick()
+    const before = f.received.length
+    f.calls[1].frame({ kind:'reset' })
+    f.calls[1].error(new Error('lost during handshake'))
+    assert.equal(f.received.length, before, '同一项握手中断不向卡片发送清空读数的重置')
+    assert.equal(state().retrying, true)
+    assert.deepEqual(state().values.map(item => item.value), [1])
+    t.mock.timers.tick(2000); await nextTick()
+    const resumed = f.calls[2]
+    resumed.frame({ kind:'reset' }); t.mock.timers.tick(0); await nextTick()
+    assert.deepEqual(state().values.map(item => item.value), [1])
+    resumed.frame({ kind:'history', value:value(2) })
+    resumed.frame({ kind:'ready' }); t.mock.timers.tick(0); await nextTick()
+    assert.equal(state().retrying, false)
+    assert.deepEqual(state().values.map(item => item.value), [2])
+    resumed.frame({ kind:'reset' }); t.mock.timers.tick(0); await nextTick()
+    assert.equal(f.received.at(-1)[1].kind, 'reset', '后续授权重置仍立即清空读数')
+    assert.deepEqual(state().values, [])
+    resumed.frame({ kind:'inaccessible' }); t.mock.timers.tick(0); await nextTick()
+    assert.equal(state().retrying, false)
+    assert.equal(f.calls.length, 3)
   } finally { f.close() }
 })

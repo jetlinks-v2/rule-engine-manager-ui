@@ -25,6 +25,10 @@ const props=defineProps<{context:MetricContext;state:ReturnType<typeof useMetric
 defineEmits<{(event:'manageLocation',value:MetricWorkspaceSelection):void}>()
 const {t,locale}=useI18n({useScope:'local',messages:bindingMessages})
 const results=useMetricBindingResults(computed(()=>props.state.page.data.value?.items || []),computed(()=>String(locale.value)))
+// 静默复核沿用原列表时，常规来源监听不会触发。只有加载失败的卡片需要补读。
+watch(()=>props.state.page.data.value,(page,previous)=>{
+  if(page && page.items===previous?.items)results.retryFailed()
+})
 // 外部来源不能借用宿主对象按configId索引的快照；详情按原对象授权读取。
 // 重复关联由原卡片的关联来源菜单维护，结果始终只呈现一次。
 const visibleCards=computed(()=>{const excluded=new Set(props.exclude?.map(ref=>JSON.stringify([ref.configId,ref.outputId,ref.targetType,ref.targetId])));return results.cards.value.filter(card=>!excluded.has(card.key) && matchesMetricSearch(props.search?.keyword,card.title,card.template?.name,card.output?.label))})
