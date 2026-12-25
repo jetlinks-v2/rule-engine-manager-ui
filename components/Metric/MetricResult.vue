@@ -7,7 +7,7 @@
     <div v-else>
       <div class="metric-result__summary">
         <MetricStateDuration v-if="intervals" detail :labels="labels" :value="processValue" :disabled="configuration?.state === 'disabled'" :live="!pinned && configuration?.state === 'enabled'"><template #label><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" :hint="reading.hint" @change="emit('selectOutput',$event)" /></template></MetricStateDuration>
-        <template v-else><div class="metric-result__reading"><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" :hint="reading.hint" @change="emit('selectOutput',$event)" /><MetricValueView v-if="processValue || configuration?.state === 'disabled' || runtime?.state === 'loaded'" summary :hide-feedback="sourceFeedback && configuration?.state !== 'disabled'" :hide-quality="processValue?.quality?.valid === true" :value="processValue" :card-detail="reading.detail" :card-detail-color="reading.detailColor" :card-detail-hint="reading.detailHint" :result-facts="metricResultFacts(template, latest?.outputs)" :template="template" :output="output" :unit="readingUnit" :disabled="configuration?.state === 'disabled'" :settings="settings" :labels="labels" /><strong v-else>—</strong></div><small v-if="summaryTime" class="metric-result__stamp" :title="t('updatedAtHint')">{{ t('updatedAt') }} <time>{{ time(summaryTime) }}</time></small></template>
+        <template v-else><div class="metric-result__reading"><MetricOutputSwitch :template="template" :output="output" :output-id="reference.outputId" :hint="reading.hint" @change="emit('selectOutput',$event)" /><MetricValueView v-if="processValue || configuration?.state === 'disabled' || runtime?.state === 'loaded'" summary :hide-feedback="!!matchingSourceConfiguration && sourceFeedback && configuration?.state !== 'disabled'" :hide-quality="processValue?.quality?.valid === true" :value="processValue" :card-detail="reading.detail" :card-detail-color="reading.detailColor" :card-detail-hint="reading.detailHint" :result-facts="metricResultFacts(template, latest?.outputs)" :template="template" :output="output" :unit="readingUnit" :disabled="configuration?.state === 'disabled'" :settings="settings" :labels="labels" /><strong v-else>—</strong></div><small v-if="summaryTime" class="metric-result__stamp" :title="t('updatedAtHint')">{{ t('updatedAt') }} <time>{{ time(summaryTime) }}</time></small></template>
       </div>
       <p v-if="historyStopped" class="metric-result__storage"><AIcon type="HistoryOutlined" />{{ t('storageStopped') }}</p>
       <a-alert v-if="missing || extensionFailed" type="warning" show-icon :message="t(missing ? 'presentationMissing' : 'presentationFailed')" />
@@ -27,15 +27,18 @@
       </template>
       </a-spin>
       </MetricHistoryView>
-      <section v-if="configuration && output && (sourceTemplate || sourceUnavailable)" class="metric-result__process">
-        <template v-if="sourceConfiguration && sourceTemplate">
-          <MetricExecutionProcess :template="sourceTemplate" :output="output" :value="processValue" :observation="execution">
-            <template #selection><strong>{{ t('executionProcess') }}</strong><time v-if="processValue">{{ t('evidenceComputedAt') }} {{ time(resultTime(processValue)) }}</time><small v-else>{{ t('executionSelectRecord') }}</small><a-button v-if="pinned" type="text" size="small" @click="followLatest"><AIcon type="UndoOutlined" />{{ t('executionFollowLatest') }}</a-button></template>
-          </MetricExecutionProcess>
-          <MetricSourceIssues :value="processValue" :template="sourceTemplate" :configuration="sourceConfiguration" :disabled="configuration.state === 'disabled'" :editable="canEdit" @edit-source="emit('editSource',$event)" />
-          <MetricLineage definitions-only :configuration="sourceConfiguration" :template="sourceTemplate" :output="output" :context="context" :value="processValue" />
+      <section v-if="configuration && output && sourceTemplate" class="metric-result__process">
+        <MetricExecutionProcess :template="sourceTemplate" :output="output" :value="processValue" :observation="execution">
+          <template #selection><strong>{{ t('executionProcess') }}</strong><time v-if="processValue">{{ t('evidenceComputedAt') }} {{ time(resultTime(processValue)) }}</time><small v-else>{{ t('executionSelectRecord') }}</small><a-button v-if="pinned" type="text" size="small" @click="followLatest"><AIcon type="UndoOutlined" />{{ t('executionFollowLatest') }}</a-button></template>
+        </MetricExecutionProcess>
+        <template v-if="matchingSourceConfiguration">
+          <MetricSourceIssues :value="processValue" :template="sourceTemplate" :configuration="matchingSourceConfiguration" :disabled="configuration.state === 'disabled'" :editable="canEdit" @edit-source="emit('editSource',$event)" />
+          <MetricLineage definitions-only :configuration="matchingSourceConfiguration" :template="sourceTemplate" :output="output" :context="context" :value="processValue" />
         </template>
-        <small v-else class="metric-result__source-unavailable">{{ t('sourceDetailUnavailable') }}</small>
+        <a-skeleton v-else-if="showSourceStatus && sourceLoading" active :title="false" :paragraph="{ rows:1 }" />
+        <div v-else-if="showSourceStatus && sourceUnavailable" class="metric-result__source-unavailable">
+          <small>{{ t('sourceDetailUnavailable') }}</small><a-button type="link" size="small" @click="retrySource">{{ t('retry') }}</a-button>
+        </div>
       </section>
       <MetricDisclosure v-if="processValue && !intervals && !recordHistory" :title="t('dataDetails')" icon="DatabaseOutlined"><MetricValueView :value="processValue" :output="output" :unit="output?.unit" :settings="settings" :labels="labels" /></MetricDisclosure>
       <MetricDisclosure :title="t('runtimeDiagnostics')" icon="DashboardOutlined"><MetricRuntimeFeedback :runtime="runtime" :has-value="!!current" :disabled="configuration?.state === 'disabled'" /></MetricDisclosure>
@@ -112,8 +115,15 @@ function selectHistory(entry:HistoryEntry|undefined, fixed:boolean) {
 }
 function followLatest() { pinned.value = false; selection.value = undefined; selectionReset.value++ }
 watch(historyQueryKey,followLatest)
-const { configuration: sourceConfiguration, unavailable: sourceUnavailable } = useMetricSourceConfiguration(toRef(props,'reference'),toRef(props,'template'),configuration)
-const sourceTemplate = useMetricSourceTemplate(toRef(props,'template'),sourceConfiguration,toRef(props,'context'),computed(()=>!inaccessible.value))
+const sourceActive = computed(() => !inaccessible.value)
+const { configuration: sourceConfiguration, unavailable: sourceUnavailable, loading: sourceLoading, retry: retrySource } = useMetricSourceConfiguration(toRef(props,'reference'),toRef(props,'template'),configuration,undefined,sourceActive)
+// 历史快照仍可查看；不能拿改绑后的映射解释旧记录。无版本的已选历史点也不借用当前映射。
+const showSourceStatus = computed(() => {
+  const version = processValue.value?.dataVersion
+  return version ? version === configuration.value?.dataVersion : !pinned.value
+})
+const matchingSourceConfiguration = computed(() => showSourceStatus.value && sourceConfiguration.value?.dataVersion === configuration.value?.dataVersion ? sourceConfiguration.value : undefined)
+const sourceTemplate = useMetricSourceTemplate(toRef(props,'template'),matchingSourceConfiguration,toRef(props,'context'),sourceActive)
 const readingUnit = computed(() => props.output?.unit || (!pinned.value && (!processValue.value?.dataVersion || processValue.value.dataVersion === configuration.value?.dataVersion)
   ? metricInputDisplayUnit(props.output,sourceTemplate.value,t) : undefined))
 watch(provider, () => { extensionFailed.value = false })
@@ -135,5 +145,5 @@ watch(provider, () => { extensionFailed.value = false })
 .metric-result__process { border-top:1px solid var(--line); padding-top:6px; display:grid; gap:6px; min-width:0 }
 .metric-result__process strong { font-size:13px; font-weight:500; color:var(--ink-2) }
 .metric-result__history-loading { min-height:240px; padding:16px 0 }
-.metric-result__source-unavailable { color:var(--ink-3); font-size:var(--fs-12,12px); line-height:1.7 }
+.metric-result__source-unavailable { display:flex; align-items:center; flex-wrap:wrap; gap:4px; color:var(--ink-3); font-size:var(--fs-12,12px); line-height:1.7 }
 </style>

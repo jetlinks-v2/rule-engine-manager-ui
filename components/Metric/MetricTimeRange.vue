@@ -45,7 +45,8 @@ function setDates(value: [string, string] | [Dayjs, Dayjs] | null) {
 .metric-time-range button { display:inline-flex; align-items:center; justify-content:center; height:24px; min-width:24px; border:0; background:transparent; color:var(--ink-2); border-radius:4px; padding:2px 8px; font:inherit; font-size:var(--fs-12,12px); line-height:20px; cursor:pointer; white-space:nowrap }
 .metric-time-range button[aria-pressed=true] { color:var(--accent); background:var(--panel-background) }
 .metric-time-range button:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
-.metric-time-range__short { display:none }
+.metric-time-range.is-compact .metric-time-range__full { display:var(--metric-time-range-full-display,inline) }
+.metric-time-range__short { display:var(--metric-time-range-short-display,none) }
 .metric-time-range__error { color:var(--jet-theme-error,#ff4d4f);font-size:12px;margin:4px 0 0 }
 @media(max-width:600px) { .metric-time-range__label { display:none } }
 @media(max-width:600px) { .metric-time-range.is-compact .metric-time-range__full { display:none }.metric-time-range.is-compact .metric-time-range__short { display:inline } }

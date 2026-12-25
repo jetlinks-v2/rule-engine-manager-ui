@@ -1,9 +1,12 @@
 <template>
   <section class="metric-type-results">
     <div class="metric-type-results__tools">
-      <div class="metric-type-results__filters"><a-input-search v-model:value="keyword" allow-clear :placeholder="t('searchMetrics')" :aria-label="t('searchMetrics')" @search="search" /><MetricTimeRange v-model:range="view.trends.range.value" v-model:custom-range="view.trends.customRange.value" compact hide-label :presets="['hour', 'day', 'week']" /></div>
-      <div class="metric-type-results__refresh"><MetricRefreshInterval v-if="feed.items.value.length" v-model:value="view.interval.value" /><a-button type="text" size="small" :aria-label="t('refresh')" :title="t('refresh')" :loading="feed.loading.value" @click="refresh"><AIcon type="ReloadOutlined" /></a-button></div>
-      <div v-if="$slots['toolbar-end']" class="metric-type-results__actions"><div class="metric-type-results__toolbar-end"><slot name="toolbar-end" /></div></div>
+      <a-input-search v-model:value="keyword" class="metric-type-results__search" allow-clear :placeholder="t('searchMetrics')" :aria-label="t('searchMetrics')" @search="search" />
+      <div class="metric-type-results__filters">
+        <MetricTimeRange v-model:range="view.trends.range.value" v-model:custom-range="view.trends.customRange.value" compact hide-label :presets="['hour', 'day', 'week']" />
+        <div class="metric-type-results__refresh"><MetricRefreshInterval v-if="feed.items.value.length" v-model:value="view.interval.value" /><a-button type="text" size="small" :aria-label="t('refresh')" :title="t('refresh')" :loading="feed.loading.value" @click="refresh"><AIcon type="ReloadOutlined" /></a-button></div>
+      </div>
+      <div v-if="$slots['toolbar-end']" class="metric-type-results__actions"><slot name="toolbar-end" /></div>
     </div>
     <div ref="viewport" class="metric-type-results__data">
       <MetricRequestFailure v-if="results.query.state.value.status==='error'" :description="results.query.state.value.message"><template #action><a-button type="link" size="small" @click="results.refresh">{{ t('retry') }}</a-button></template></MetricRequestFailure>
@@ -14,7 +17,7 @@
           <a-button v-if="!group.primary.unavailable && !group.primary.failed" type="link" class="metric-type-results__object" @click="openObject(group.primary)"><AIcon type="EnvironmentOutlined" /><span>{{ group.primary.source || allText('object') }}</span><AIcon type="RightOutlined" /></a-button>
           <button :ref="element=>view.observe(group.primary,element)" type="button" class="metric-type-results__card" :disabled="group.primary.failed || group.primary.unavailable || !group.primary.output" aria-haspopup="dialog" @click="view.selected.value=group.primary.links[0].reference">
             <span v-if="group.primary.failed || group.primary.unavailable">—<small>{{ t(group.primary.unavailable ? 'noAccess' : 'readFailed') }}</small></span>
-            <MetricCardContent v-else-if="group.primary.config && group.primary.template && group.primary.output" :context="view.sourceContext(group.primary)" :configuration="group.primary.config" :template="group.primary.template" :output="group.primary.output" :value="group.primary.value" :result-facts="group.primary.resultFacts" :runtime="group.primary.runtime" :history="view.trends.entries.value[group.key]" />
+            <MetricCardContent v-else-if="group.primary.config && group.primary.template && group.primary.output" :context="view.sourceContext(group.primary)" :configuration="group.primary.config" :template="group.primary.template" :output="group.primary.output" :value="group.primary.value" :related-results="group.relatedResults" :result-facts="group.primary.resultFacts" :runtime="group.primary.runtime" :history="view.trends.entries.value[group.key]" />
             <a-skeleton v-else active :title="false" :paragraph="{rows:3}" />
           </button>
           <template v-if="group.secondary.length && group.primary.config?.state!=='disabled'" #footer><div class="metric-type-results__secondary"><button v-for="card in group.secondary" :key="card.key" type="button" :disabled="card.failed || card.unavailable" @click="view.selected.value=card.links[0].reference"><span>{{ card.title }}</span><MetricValueView :value="card.value" :template="card.template" :output="card.output" :unit="card.output?.unit" :current-source="!card.failed && !card.unavailable && card.config ? { context: view.sourceContext(card), configuration: card.config } : undefined" :settings="group.settings" hide-quality inline /></button></div></template>
@@ -45,7 +48,7 @@ import {typePanelMessages} from './typePanelMessages'
 import {metricFeatured} from '../featured'
 import {metricConfigurationIcon,presentationSettings,primaryMetricOutput,summaryMetricOutputs} from '../extensions/presentationSettings'
 import {errorText,outputId} from '../service'
-import {metricCardHistoryKey,useMetricResultCards,type MetricResultCard} from '../useMetricResultCards'
+import {metricCardHistoryKey,metricCardRelatedResults,useMetricResultCards,type MetricResultCard} from '../useMetricResultCards'
 import {useMetricResultView} from '../useMetricResultView'
 import {useMetricTypeResults} from './useMetricTypeResults'
 import type {MetricSourcePicker,MetricWorkspaceSelection} from '../types'
@@ -66,7 +69,7 @@ const groups=computed(()=>{
     const first=cards[0],template=first.template,config=first.config
     const primary=template ? cards.find(card=>card.output?.metricId===outputId(primaryMetricOutput(template,config))) || first : first
     const secondary=template ? summaryMetricOutputs(template,config).flatMap(output=>cards.filter(card=>card!==primary && card.output?.metricId===outputId(output))) : []
-    return {key,primary,secondary,settings:presentationSettings(template,config)}
+    return {key,primary,secondary,relatedResults:metricCardRelatedResults(cards),settings:presentationSettings(template,config)}
   })
 })
 function search(){const next=keyword.value.trim();if(next===appliedKeyword.value)void refresh();else appliedKeyword.value=next}
@@ -76,7 +79,18 @@ defineExpose({refresh})
 </script>
 <style scoped>
 .metric-type-results{display:flex;flex:1;flex-direction:column;min-height:0;overflow:hidden;container-type:inline-size;container-name:metric-results}
-.metric-type-results__tools,.metric-type-results__filters,.metric-type-results__refresh,.metric-type-results__actions,.metric-type-results__toolbar-end{display:flex;align-items:center;flex-wrap:nowrap;gap:8px 16px}.metric-type-results__tools{padding:12px 16px;border-bottom:1px solid var(--line);min-width:0}.metric-type-results__filters{flex:0 1 auto;min-width:0}.metric-type-results__filters>.ant-input-search{flex:0 1 280px;max-width:280px;min-width:160px}.metric-type-results__filters>.metric-time-range,.metric-type-results__refresh{flex:none}.metric-type-results__refresh{gap:8px}.metric-type-results__actions{margin-left:auto;flex:none;gap:8px}.metric-type-results__toolbar-end{flex:none;gap:8px}
+.metric-type-results__tools,.metric-type-results__filters,.metric-type-results__refresh,.metric-type-results__actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.metric-type-results__tools{gap:8px 16px;padding:12px 16px;border-bottom:1px solid var(--line);min-width:0}
+.metric-type-results__search{flex:1 1 160px;max-width:280px;min-width:min(160px,100%)}
+.metric-type-results__filters,.metric-type-results__actions{min-width:0;max-width:100%}
+.metric-type-results__filters{justify-content:flex-start}
+.metric-type-results__actions{margin-inline-start:auto}
+/* Keep the filter order when the result pane narrows inside a split view. */
+@container metric-results (max-width:820px){
+  .metric-type-results__tools{--metric-time-range-full-display:none;--metric-time-range-short-display:inline}
+  .metric-type-results__search{flex-basis:100%;max-width:none}
+}
+@container metric-results (max-width:540px){.metric-type-results__actions{margin-inline-start:0}}
 .metric-type-results__data{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:16px;display:grid;align-content:start;gap:16px}.metric-type-results__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:12px}
 .metric-type-results__object.ant-btn{display:flex;align-items:center;gap:6px;height:auto;margin:0 16px 8px;padding:0;max-width:calc(100% - 32px);color:var(--ink-3);font-size:12px}.metric-type-results__object span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .metric-type-results__card{display:flex;flex-direction:column;width:100%;padding:8px 16px 12px;border:0;background:transparent;text-align:left;font:inherit;color:var(--ink-1);cursor:pointer;min-width:0}.metric-type-results__card:disabled{cursor:default}.metric-type-results__card:focus-visible,.metric-type-results__secondary button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}.metric-type-results__card>span{display:grid;gap:6px;font-size:24px}.metric-type-results__card small,.metric-type-results__hint{font-size:12px;color:var(--ink-3)}

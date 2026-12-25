@@ -9,11 +9,11 @@ export const metricSourcePickerKey:InjectionKey<Readonly<Ref<MetricSourcePicker 
 export function useMetricSourceTemplate(template:Ref<MetricTemplate | undefined>, configuration:Ref<MetricConfig | undefined>, context:Ref<MetricContext | undefined>, active:Ref<boolean>, picker = inject(metricSourcePickerKey, undefined)) {
   const query = useDiagnosticQuery<Record<string,MetricSourceDescription>>()
   const key = computed(() => active.value && context.value && configuration.value && Object.keys(configuration.value.inputMappings).length && picker?.value?.describe
-    ? JSON.stringify([context.value.ownerType,context.value.ownerId,context.value.targetType,context.value.targetId,context.value.scope,configuration.value.id,configuration.value.inputMappings]) : '')
+    ? JSON.stringify([context.value.ownerType,context.value.ownerId,context.value.targetType,context.value.targetId,context.value.scope,configuration.value.id,configuration.value.dataVersion,configuration.value.inputMappings]) : '')
   watch([key,() => picker?.value?.describe], () => {
     if (!key.value) { query.clear(); return }
     const describe = picker!.value!.describe!, owner = context.value!, mappings = configuration.value!.inputMappings
     void query.run(() => describe(owner,mappings),true)
-  }, { immediate:true })
+  }, { immediate:true, flush:'sync' })
   return computed(() => template.value && query.data.value ? metricSourceTemplate(template.value,query.data.value) : template.value)
 }

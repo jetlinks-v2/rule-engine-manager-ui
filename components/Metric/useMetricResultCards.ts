@@ -21,6 +21,18 @@ export interface MetricResultCard {
 export const metricCardKey=(link:MetricResultSource)=>link.reference ? JSON.stringify([link.reference.configId,link.reference.outputId,link.reference.targetType,link.reference.targetId]) : `unavailable:${link.id}`
 /** 同一配置可在多个实际对象上运行；历史批次按真实目标隔离。 */
 export const metricCardHistoryKey=(link:MetricResultSource)=>JSON.stringify([link.reference?.configId,link.reference?.targetType,link.reference?.targetId])
+/** 仅合并当前列表已授权的同一配置、同一实际目标输出；展示层再判断是否同轮。 */
+export function metricCardRelatedResults(cards: MetricResultCard[]): Record<string, MetricValue> {
+  const group = cards[0] && metricCardHistoryKey(cards[0].links[0])
+  const outputs: Record<string, MetricValue> = Object.create(null)
+  for (const { links, config, output, value, unavailable, failed } of cards) {
+    const link = links[0], target = link?.reference
+    if (!target || metricCardHistoryKey(link) !== group || link.unavailable || unavailable || failed
+      || !config || !output || !value || !metricValueMatches(config, target, value)) continue
+    outputs[output.metricId] = value
+  }
+  return outputs
+}
 export function metricCardContext(card:MetricResultCard):MetricContext {
   const source=card.links[0].reference
   return {ownerType:source?.targetType || '',ownerId:source?.targetId || '',targetType:source?.targetType,targetId:source?.targetId,label:card.source,editable:false}
