@@ -1,4 +1,6 @@
 import i18n from '@jetlinks-web-core/locales';
+import { builtInLanguage } from '@jetlinks-web-core/locales/translation/languages';
+import dayjs from 'dayjs';
 import type { HomeAgentCapabilityContext } from '@jetlinks-web-core/layout/components/AiChat/homeAgentCapabilities';
 import {
   clientToolOutput,
@@ -15,6 +17,7 @@ import {
 } from '@jetlinks-web-core/layout/components/AiChat/clientToolApi';
 import {
   DomainAgentInputError,
+  createDomainAgentRecordSetCardinality,
   createDomainAgentTimeScopeContract,
   domainAgentIntegerValueType,
   resolveDomainAgentTimeRange,
@@ -30,8 +33,11 @@ import { getTargetTypes } from '@rule-engine-manager-ui/api/configuration';
 import {
   createBoundedQueryEvidence,
   formatLocalDateTime,
+  toBackendState,
 } from '../../agentCapabilities/alarmAnalysis/alarmAnalysis.shared';
-import { metricInputs, recordInputs } from './homeAgentToolInputs';
+import { ALARM_RECORD_STATES } from '../../agentCapabilities/alarmAnalysis/constants';
+import { alarmEnum } from '../Alarm/Log/utils/alarmPresentation';
+import { metricInputs, recordInputs, targetInputs } from './homeAgentToolInputs';
 
 export const ALARM_DASHBOARD_OVERVIEW_TOOL = 'alarm_dashboard_get_overview';
 export const ALARM_DASHBOARD_TARGET_TYPES_TOOL = 'alarm_dashboard_get_target_types';
@@ -87,15 +93,18 @@ const runDashboardTool = async <T>(action: () => Promise<T>) => {
 };
 
 const ensureSuccess = <T>(response: ApiResponse<T> | undefined): T => {
-  if (response?.status !== 200 && response?.success !== true) {
+  if (response?.success === false || (response?.status !== 200 && response?.success !== true)) {
     throw new Error(response?.message || 'alarm dashboard request failed');
   }
   return (response.result ?? null) as T;
 };
 
-const toNumber = (value: unknown) => {
-  const numberValue = Number(value);
-  return Number.isFinite(numberValue) ? numberValue : 0;
+const toCount = (value: unknown) => {
+  const count = typeof value === 'string' && value.trim() ? Number(value) : value;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+    throw new Error(t('alarmDashboard.homeAgent.tool.invalidCount'));
+  }
+  return count;
 };
 
 const normalizeText = (value: unknown) => String(value || '').trim();
@@ -109,9 +118,9 @@ const clampLimit = (value: unknown, defaultValue: number, max = 100) => {
 };
 
 const dashboardTimeScope = () => createDomainAgentTimeScopeContract({
-  timeRange: t('DashBoard.homeAgent.tool.timeRange.preset'),
-  startTime: t('DashBoard.homeAgent.tool.timeRange.startTime'),
-  endTime: t('DashBoard.homeAgent.tool.timeRange.endTime'),
+  timeRange: t('alarmDashboard.homeAgent.tool.timeRange.preset'),
+  startTime: t('alarmDashboard.homeAgent.tool.timeRange.startTime'),
+  endTime: t('alarmDashboard.homeAgent.tool.timeRange.endTime'),
 });
 
 const pickMetricParams = (args: ToolArgs, defaults: Record<string, any>) => {
@@ -122,13 +131,15 @@ const pickMetricParams = (args: ToolArgs, defaults: Record<string, any>) => {
     to: formatLocalDateTime(range.end),
     time: args.time || args.interval || defaults.time,
     format: args.format || defaults.format,
-    limit: clampLimit(args.limit, defaults.limit || 10),
     targetType: normalizeText(args.targetType) || undefined,
     targetId: normalizeText(args.targetId) || undefined,
     alarmConfigId: normalizeText(args.alarmConfigId) || undefined,
   };
 
-  return Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined && value !== ''));
+  return {
+    ...Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined && value !== '')),
+    limit: clampLimit(args.limit, defaults.limit || 10),
+  };
 };
 
 const createRequest = (
@@ -151,56 +162,45 @@ const getDashboardItems = async (request: DashboardMeasurementRequest) => {
 
 const toTrendSeries = (items: DashboardResponseItem[], group: string) => items
   .filter((item) => item.group === group)
-  .map((item) => ({
-    time: item.data?.timeString,
-    value: toNumber(item.data?.value),
-    timestamp: toNumber(item.data?.timestamp),
-  }))
-  .reverse();
-
-const summarizeSeries = (series: Array<{ time?: string; value: number }>) => {
-  const total = series.reduce((sum, item) => sum + item.value, 0);
-  const peak = series.reduce((max, item) => (item.value > max.value ? item : max), { time: '', value: 0 });
-  const latest = series[series.length - 1] || { time: '', value: 0 };
-  return {
-    total,
-    peak,
-    latest,
-    average: series.length ? Number((total / series.length).toFixed(2)) : 0,
-  };
-};
+  .map((item) => {
+    // The dashboard's numeric timestamp is a bucket index. Only timeString carries the bucket time.
+    const time = item.data?.timeString;
+    const bucket = typeof time === 'string' ? dayjs(time) : null;
+    if (!bucket?.isValid()) throw new Error(t('alarmDashboard.homeAgent.tool.trend.invalidTime'));
+    return { time, value: toCount(item.data?.value), timestamp: bucket.valueOf() };
+  })
+  .sort((left, right) => left.timestamp - right.timestamp);
 
 const toRankItems = (items: DashboardResponseItem[], group: string) => items
   .filter((item) => item.group === group)
-  .map((item) => item.data?.value)
-  .filter(Boolean)
-  .map((item) => ({
-    targetId: normalizeText(item.targetId),
-    targetName: normalizeText(item.targetName || item.targetId),
-    count: toNumber(item.count),
+  .map(({ data }) => ({
+    targetId: normalizeText(data?.value?.targetId),
+    targetName: normalizeText(data?.value?.targetName || data?.value?.targetId),
+    count: toCount(data?.value?.count),
   }));
+
+// AlarmMeasurementUtils applies these equalities before resolving the target type's asset scope.
+const TREND_FILTER_BINDINGS = [
+  { axis: 'target_id', operator: 'eq', valueArgument: 'targetId' },
+  { axis: 'alarm_config_id', operator: 'eq', valueArgument: 'alarmConfigId' },
+] as const;
+
+const TREND_FILTERS = {
+  filters: TREND_FILTER_BINDINGS.map(binding => binding.axis),
+  filterBindings: TREND_FILTER_BINDINGS,
+};
 
 const queryAlarmTrend = async (args: ToolArgs = {}) => {
   const params = pickMetricParams(args, DEFAULT_TREND_PARAMS);
   const items = await getDashboardItems(createRequest('trend', 'alarmTrend', params));
+  const filters = Object.fromEntries(Object.entries(params).filter(([key]) =>
+    TREND_FILTER_BINDINGS.some(binding => binding.valueArgument === key)));
   const series = toTrendSeries(items, 'alarmTrend');
-  const summary = summarizeSeries(series);
-  return {
-    ok: true,
-    params,
-    peak: summary.peak,
-    latest: summary.latest,
-    average: summary.average,
-    series,
-    summary: t('DashBoard.homeAgent.tool.trend.summary', [
-      params.from,
-      params.to,
-      summary.total,
-      summary.peak.time || '-',
-      summary.peak.value,
-      summary.average,
-    ]),
-  };
+  return clientToolResult.success({ series }, {
+    // The history aggregation caps buckets without returning a total or hasMore.
+    exhaustive: series.length < params.limit,
+    ...(Object.keys(filters).length ? { summary: { filters } } : {}),
+  });
 };
 
 const queryAlarmRank = async (args: ToolArgs = {}) => {
@@ -210,21 +210,7 @@ const queryAlarmRank = async (args: ToolArgs = {}) => {
     order: normalizeText(args.order || DEFAULT_RANK_PARAMS.order).toLowerCase() === 'asc' ? 'asc' : 'desc',
   };
   const items = await getDashboardItems(createRequest('rank', 'alarmRank', params));
-  const ranking = toRankItems(items, 'alarmRank');
-  const top = ranking[0];
-  return {
-    ok: true,
-    params,
-    top,
-    items: ranking,
-    summary: t('DashBoard.homeAgent.tool.rank.summary', [
-      params.from,
-      params.to,
-      top?.targetName || '-',
-      top?.count || 0,
-      ranking.length,
-    ]),
-  };
+  return { params, items: toRankItems(items, 'alarmRank') };
 };
 
 const getConfigStats = async () => {
@@ -235,11 +221,15 @@ const getConfigStats = async () => {
   ]);
   return {
     ok: true,
-    total: toNumber(ensureSuccess<number>(total)),
-    enabled: toNumber(ensureSuccess<number>(enabled)),
-    disabled: toNumber(ensureSuccess<number>(disabled)),
+    total: toCount(ensureSuccess<number>(total)),
+    enabled: toCount(ensureSuccess<number>(enabled)),
+    disabled: toCount(ensureSuccess<number>(disabled)),
   };
 };
+
+const CONFIG_STATS_FIELDS = ['total', 'enabled', 'disabled'] as const;
+const configStatsFieldLabel = (name: string, locale?: string) =>
+  i18n.global.t(`alarmDashboard.homeAgent.fields.configStats.${name}`, {}, { locale: builtInLanguage(locale) });
 
 const getTargetTypeOptions = async () => {
   const response = await getTargetTypes() as ApiResponse<Array<Record<string, any>>>;
@@ -281,7 +271,8 @@ const queryAlarmRecords = async (args: ToolArgs = {}) => {
   ]);
   const levels = (levelsResponse && ensureSuccess<Record<string, any>>(levelsResponse)?.levels) || [];
   const records = ensureSuccess<{ data?: Array<Record<string, any>>; total?: number }>(recordsResponse);
-  const data = (records.data || []).map((item) => ({
+  if (!Array.isArray(records?.data)) throw new Error(t('alarmDashboard.homeAgent.tool.records.invalidPage'));
+  const data = records.data.map((item) => ({
     id: item.id,
     alarmName: item.alarmName,
     targetId: item.targetId,
@@ -293,38 +284,19 @@ const queryAlarmRecords = async (args: ToolArgs = {}) => {
     alarmTime: item.alarmTime,
     lastAlarmTime: item.lastAlarmTime,
   }));
+  const total = records.total;
+  if (total != null && (!Number.isSafeInteger(total) || total < data.length)) {
+    throw new Error(t('alarmDashboard.homeAgent.tool.records.invalidPage'));
+  }
   return {
     ok: true,
     timeRange: { column: timeColumn, from: range.start, to: range.end },
+    filters: Object.fromEntries(filters.map(({ column, value }) => [column, value])),
     items: data,
-    summary: t('DashBoard.homeAgent.tool.records.summary', [toNumber(records.total), data.length]),
-  };
-};
-
-const getOverview = async (args: ToolArgs = {}) => {
-  const [config, trend, rank, records, targetTypes] = await Promise.all([
-    getConfigStats(),
-    queryAlarmTrend(args),
-    queryAlarmRank(args),
-    queryAlarmRecords({ ...args, limit: args.recordsLimit || 10 }),
-    getTargetTypeOptions(),
-  ]);
-  return {
-    ok: true,
-    config,
-    trend,
-    rank,
-    records,
-    targetTypes,
-    series: trend.series,
-    summary: t('DashBoard.homeAgent.tool.overview.summary', [
-      trend.params.from,
-      trend.params.to,
-      summarizeSeries(trend.series).total,
-      rank.top?.targetName || '-',
-      rank.top?.count || 0,
-      records.items.length,
-    ]),
+    total,
+    summary: total == null
+      ? t('alarmDashboard.homeAgent.tool.records.returned', [data.length])
+      : t('alarmDashboard.homeAgent.tool.records.summary', [total, data.length]),
   };
 };
 
@@ -346,6 +318,16 @@ const bindDashboardIntents = (
   ...ClientToolAnalyticalSemanticIntentBindingDefinition[],
 ];
 
+const DASHBOARD_RECORD_FIELDS = [
+  { name: 'alarmName', type: 'string', role: 'label', key: 'AlarmDataCapability.output.alarmName' },
+  { name: 'lastAlarmTime', type: 'timestamp', role: 'temporal_dimension', encoding: 'epoch-millis', key: 'TabComponent.index.165152-1' },
+  { name: 'alarmTime', type: 'timestamp', role: 'temporal_dimension', encoding: 'epoch-millis', key: 'AlarmDataCapability.output.alarmTime' },
+  { name: 'stateText', type: 'string', role: 'state', key: 'Record.index.165150-8' },
+  { name: 'level', type: 'integer', role: 'dimension', key: 'AlarmDataCapability.output.level' },
+  { name: 'levelName', type: 'string', role: 'label', key: 'AlarmDataCapability.output.levelText' },
+  { name: 'targetName', type: 'string', role: 'label', key: 'alarmDashboard.homeAgent.fields.targetName' },
+] as const;
+
 const DASHBOARD_TREND_FIELDS = [
   {
     name: 'timestamp',
@@ -353,14 +335,14 @@ const DASHBOARD_TREND_FIELDS = [
     role: 'temporal_dimension' as const,
     axis: 'time',
     encoding: 'epoch-millis' as const,
-    label: t('DashBoard.homeAgent.fields.time'),
+    label: t('alarmDashboard.homeAgent.fields.time'),
   },
-  { name: 'time', type: 'string' as const, role: 'label' as const, label: t('DashBoard.homeAgent.fields.time') },
+  { name: 'time', type: 'string' as const, role: 'label' as const, label: t('alarmDashboard.homeAgent.fields.time') },
   {
     name: 'value',
     type: 'integer' as const,
     role: 'measure' as const,
-    label: t('DashBoard.homeAgent.fields.alarmCount'),
+    label: t('alarmDashboard.homeAgent.fields.alarmCount'),
     format: 'integer' as const,
     measure: 'alarm_count',
     unit: 'count',
@@ -369,13 +351,13 @@ const DASHBOARD_TREND_FIELDS = [
 ];
 
 const DASHBOARD_RANK_FIELDS = [
-  { name: 'targetId', type: 'string' as const, role: 'dimension' as const, label: t('DashBoard.homeAgent.fields.targetId') },
-  { name: 'targetName', type: 'string' as const, role: 'label' as const, label: t('DashBoard.homeAgent.fields.targetName') },
+  { name: 'targetId', type: 'string' as const, role: 'dimension' as const, label: t('alarmDashboard.homeAgent.fields.targetId') },
+  { name: 'targetName', type: 'string' as const, role: 'label' as const, label: t('alarmDashboard.homeAgent.fields.targetName') },
   {
     name: 'count',
     type: 'integer' as const,
     role: 'measure' as const,
-    label: t('DashBoard.homeAgent.fields.alarmCount'),
+    label: t('alarmDashboard.homeAgent.fields.alarmCount'),
     format: 'integer' as const,
     measure: 'alarm_count',
     unit: 'count',
@@ -389,11 +371,11 @@ const DASHBOARD_TREND_CAPABILITY = defineClientToolAnalyticalProducer<Record<str
   subjects: ['alarm'],
   measures: [{ name: 'alarm_count', aggregations: ['count'], units: ['count'] }],
   dimensions: ['time'],
-  filters: [],
+  ...TREND_FILTERS,
   grains: [],
   criteria: ['trend'],
   semanticIntentBindings: bindDashboardIntents(
-    [t('DashBoard.homeAgent.tool.trend.description')],
+    [t('alarmDashboard.homeAgent.tool.trend.description')],
     'trend',
     ['alarm_count'],
     ['time'],
@@ -409,11 +391,11 @@ const DASHBOARD_OVERVIEW_CAPABILITY = defineClientToolAnalyticalProducer<Record<
   subjects: ['alarm'],
   measures: [{ name: 'alarm_count', aggregations: ['count'], units: ['count'] }],
   dimensions: ['time'],
-  filters: [],
+  ...TREND_FILTERS,
   grains: [],
   criteria: ['summary'],
   semanticIntentBindings: bindDashboardIntents(
-    [t('DashBoard.homeAgent.tool.overview.description')],
+    [t('alarmDashboard.homeAgent.tool.overview.description')],
     'summary',
     ['alarm_count'],
     ['time'],
@@ -440,7 +422,7 @@ const DASHBOARD_RANK_CAPABILITY = defineClientToolBoundedAnalyticalProducer<Reco
     axis: 'target',
   },
   semanticIntentBindings: bindDashboardIntents(
-    [t('DashBoard.homeAgent.tool.rank.description')],
+    [t('alarmDashboard.homeAgent.tool.rank.description')],
     'rank',
     ['alarm_count'],
     ['target'],
@@ -453,14 +435,6 @@ const defineDashboardTool = (
   definition: ClientToolDefinition<Record<string, any>, HomeAgentCapabilityContext, any>,
 ) => defineClientTool(definition);
 
-const metricFilterInputs = (): ClientToolInput[] => (
-  metricInputs().filter((item) => !['from', 'to'].includes(item.id))
-);
-
-const recordFilterInputs = (): ClientToolInput[] => (
-  recordInputs().filter((item) => !['from', 'to', 'timeRange'].includes(item.id))
-);
-
 const readDashboardTool = (
   id: string,
   extraInputs: ClientToolInput[],
@@ -470,23 +444,24 @@ const readDashboardTool = (
     capabilities: [string, ...string[]];
     intents?: string[];
     notFor?: string[];
+    legacyArguments?: string[];
     timeScoped?: boolean;
     analytical?: ClientToolAnalyticalAuthoring<Record<string, any>>;
   },
 ) => {
   const contract = options.timeScoped ? dashboardTimeScope() : undefined;
-  return defineDashboardTool({
+  const tool = defineDashboardTool({
     id,
     description: {
-      text: t(`DashBoard.homeAgent.tool.${toolLocaleKey(id)}.description`),
+      text: t(`alarmDashboard.homeAgent.tool.${toolLocaleKey(id)}.description`),
       capabilities: options.capabilities,
       ...(options.intents?.length ? { intents: options.intents } : {}),
       ...(options.notFor?.length ? { notFor: options.notFor } : {}),
-      help: t(`DashBoard.homeAgent.tool.${toolLocaleKey(id)}.help`),
+      help: t(`alarmDashboard.homeAgent.tool.${toolLocaleKey(id)}.help`),
     },
     presentation: {
-      displayName: t(`DashBoard.homeAgent.tool.${toolLocaleKey(id)}.displayName`),
-      progressText: t(`DashBoard.homeAgent.tool.${toolLocaleKey(id)}.progressText`),
+      displayName: t(`alarmDashboard.homeAgent.tool.${toolLocaleKey(id)}.displayName`),
+      progressText: t(`alarmDashboard.homeAgent.tool.${toolLocaleKey(id)}.progressText`),
     },
     inputs: [...extraInputs, ...(contract?.inputs || [])],
     inputAlternatives: contract?.inputAlternatives,
@@ -497,6 +472,10 @@ const readDashboardTool = (
     owner: { module: 'rule-engine-manager-ui', group: 'alarm-dashboard' },
     execute: (args) => runDashboardTool(() => execute(args)),
   });
+  return options.legacyArguments ? {
+    ...tool,
+    expands: { ...tool.expands, 'x-model-compatibility': { legacyArguments: options.legacyArguments } },
+  } : tool;
 };
 
 const toolLocaleKey = (id: string) => ({
@@ -508,25 +487,29 @@ const toolLocaleKey = (id: string) => ({
   [ALARM_DASHBOARD_RANK_TOOL]: 'rank',
 }[id] || id);
 
+// Both public IDs have always delivered a single ordered series. Keep the original binding names.
+const trendOutput = (name: string) => clientToolOutput.aggregateSeries({
+  name,
+  shape: 'time-series.summary',
+  select: (result: { series: ReturnType<typeof toTrendSeries> }) => result.series,
+  recordPath: '$',
+  fields: DASHBOARD_TREND_FIELDS,
+  ordering: { keys: [{ field: 'timestamp', direction: 'asc' }], producerGuaranteed: true },
+});
+
 export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabilityContext>([
   readDashboardTool(
     ALARM_DASHBOARD_OVERVIEW_TOOL,
     [
-      ...metricFilterInputs(),
-      { id: 'recordsLimit', name: 'recordsLimit', description: t('DashBoard.homeAgent.tool.records.limit'), required: false, valueType: 'number' },
+      ...metricInputs(),
+      { id: 'recordsLimit', name: 'recordsLimit', description: t('alarmDashboard.homeAgent.tool.overview.recordsLimit'), required: false, valueType: 'number' },
     ],
-    clientToolOutput.aggregateSeries({
-      name: 'alarm-dashboard-overview',
-      shape: 'time-series.summary',
-      select: (result: any) => result.series,
-      recordPath: '$',
-      fields: DASHBOARD_TREND_FIELDS,
-      ordering: { keys: [{ field: 'timestamp', direction: 'asc' }], producerGuaranteed: true },
-    }),
-    getOverview,
+    trendOutput('alarm-dashboard-overview'),
+    queryAlarmTrend,
     {
       capabilities: ['alarm.dashboard.overview.aggregate'],
-      intents: [t('DashBoard.homeAgent.tool.overview.description')],
+      legacyArguments: ['recordsLimit'],
+      intents: [t('alarmDashboard.homeAgent.tool.overview.description')],
       timeScoped: true,
       analytical: DASHBOARD_OVERVIEW_CAPABILITY,
     },
@@ -543,6 +526,8 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
       clientToolOutput.recordSet({
         name: 'alarm-dashboard-target-types',
         shape: 'alarm.target-types',
+        recordPath: '$',
+        resolveLabel: (_result, _value, _fields, locale) => i18n.global.t('Io.index.945942-22', {}, { locale }),
         select: (result: any) => result.items,
       }),
     ],
@@ -555,13 +540,18 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
     clientToolOutput.detail({
       name: 'alarm-dashboard-config-stats',
       shape: 'alarm.config-stats',
+      recordPath: '$',
+      fields: CONFIG_STATS_FIELDS.map(name => ({
+        name, type: 'integer', role: 'measure', unit: 'count', label: configStatsFieldLabel(name),
+      })),
+      fieldLabels: (field, locale) => ({ label: configStatsFieldLabel(field.name, locale) }),
     }),
     getConfigStats,
     { capabilities: ['alarm.dashboard.config.aggregate'] },
   ),
   readDashboardTool(
     ALARM_DASHBOARD_RECORDS_TOOL,
-    recordFilterInputs(),
+    recordInputs(),
     [
       clientToolOutput.lookup({
         name: 'alarm-dashboard-record-id',
@@ -571,32 +561,55 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
       clientToolOutput.recordSet({
         name: 'alarm-dashboard-records',
         shape: 'alarm.records',
-        select: (result: any) => result.items,
+        recordPath: '$',
+        fields: DASHBOARD_RECORD_FIELDS.map(({ key, ...field }) => ({ ...field, label: t(key) })),
+        fieldLabels: (field, locale) => {
+          const column = DASHBOARD_RECORD_FIELDS.find(item => item.name === field.name);
+          return column ? { label: i18n.global.t(column.key, {}, { locale }) } : undefined;
+        },
+        resolveLabel: (page: Awaited<ReturnType<typeof queryAlarmRecords>>, _value, _fields, locale) => {
+          const label = i18n.global.t('ObjectPresentation.alarmRecords', {}, { locale });
+          const state = ALARM_RECORD_STATES.find(value => toBackendState(value) === page.filters.state);
+          return state ? [label, i18n.global.t(`AlarmGeneralAgent.values.state.${state}`, {}, { locale })].join(' · ') : label;
+        },
+        // Preserve the original state dictionary and the legacy string value for existing consumers.
+        select: (page: Awaited<ReturnType<typeof queryAlarmRecords>>) => page.items.map(item => ({
+          ...item,
+          stateText: alarmEnum(item.state).text || undefined,
+        })),
       }),
     ],
-    queryAlarmRecords,
+    async (args) => {
+      const page = await queryAlarmRecords(args);
+      const returnedCount = page.items.length;
+      const { from: start, to: end, column } = page.timeRange;
+      const scope = {
+        requestedRange: { start, end },
+        summary: { timeColumn: column, filters: page.filters, returned: returnedCount, total: page.total },
+      };
+      if (page.total == null) {
+        return clientToolResult.partial(page, { ...scope, exhaustive: false, supportsAbsenceClaim: false });
+      }
+      const cardinality = createDomainAgentRecordSetCardinality({ returnedCount, totalCount: page.total });
+      return returnedCount < page.total
+        ? clientToolResult.partial(page, { ...scope, cardinality, exhaustive: false, displayTruncated: true })
+        : clientToolResult.success(page, { ...scope, cardinality });
+    },
     {
       capabilities: ['alarm.dashboard.records.read'],
-      notFor: [t('DashBoard.homeAgent.tool.trend.description')],
+      notFor: [t('alarmDashboard.homeAgent.tool.trend.description')],
       timeScoped: true,
     },
   ),
   readDashboardTool(
     ALARM_DASHBOARD_TREND_TOOL,
-    metricFilterInputs(),
-    clientToolOutput.aggregateSeries({
-      name: 'alarm-dashboard-trend',
-      shape: 'time-series.summary',
-      select: (result: any) => result.series,
-      recordPath: '$',
-      fields: DASHBOARD_TREND_FIELDS,
-      ordering: { keys: [{ field: 'timestamp', direction: 'asc' }], producerGuaranteed: true },
-    }),
+    metricInputs(),
+    trendOutput('alarm-dashboard-trend'),
     queryAlarmTrend,
     {
       capabilities: ['alarm.dashboard.trend.aggregate'],
-      intents: [t('DashBoard.homeAgent.tool.trend.description')],
-      notFor: [t('DashBoard.homeAgent.tool.records.description')],
+      intents: [t('alarmDashboard.homeAgent.tool.trend.description')],
+      notFor: [t('alarmDashboard.homeAgent.tool.records.description')],
       timeScoped: true,
       analytical: DASHBOARD_TREND_CAPABILITY,
     },
@@ -604,19 +617,19 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
   readDashboardTool(
     ALARM_DASHBOARD_RANK_TOOL,
     [
-      ...metricFilterInputs().filter((item) => !['time', 'format', 'limit'].includes(item.id)),
+      ...targetInputs(),
       {
         id: 'group',
         name: 'group',
-        description: t('DashBoard.homeAgent.tool.rank.group'),
+        description: t('alarmDashboard.homeAgent.tool.rank.group'),
         required: false,
         valueType: 'string',
       },
-      { id: 'order', name: 'order', description: t('DashBoard.homeAgent.tool.rank.order'), required: false, valueType: 'string' },
+      { id: 'order', name: 'order', description: t('alarmDashboard.homeAgent.tool.rank.order'), required: false, valueType: 'string' },
       {
         id: 'limit',
         name: 'limit',
-        description: t('DashBoard.homeAgent.tool.limit'),
+        description: t('alarmDashboard.homeAgent.tool.limit'),
         required: false,
         valueType: domainAgentIntegerValueType(1, 100),
         defaultValue: 10,
@@ -631,10 +644,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
     }),
     async (args) => {
       const result = await queryAlarmRank(args);
-      const evidence = createBoundedQueryEvidence(
-        result.items.length,
-        Number(result.params.limit) || result.items.length,
-      );
+      const evidence = createBoundedQueryEvidence(result.items.length, result.params.limit);
       return clientToolResult.partial(result, {
         displayTruncated: evidence.truncated,
         exhaustive: evidence.exhaustive,
@@ -645,8 +655,8 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
     },
     {
       capabilities: ['alarm.dashboard.rank.aggregate'],
-      intents: [t('DashBoard.homeAgent.tool.rank.description')],
-      notFor: [t('DashBoard.homeAgent.tool.records.description')],
+      intents: [t('alarmDashboard.homeAgent.tool.rank.description')],
+      notFor: [t('alarmDashboard.homeAgent.tool.records.description')],
       timeScoped: true,
       analytical: DASHBOARD_RANK_CAPABILITY,
     },

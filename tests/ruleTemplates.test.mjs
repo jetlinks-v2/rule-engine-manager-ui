@@ -20,6 +20,10 @@ const bundled=await build({stdin:{contents:[
   "export * from './views/Instance/useRuleInstanceActions'",
   "export * from './views/Instance/Templates/illustrations'", "export * from './api/ruleTemplates'",
 ].join(';'),resolveDir:fileURLToPath(root)},bundle:true,write:false,platform:'node',format:'esm',external:['vue','vue-i18n','@vueuse/core'],plugins:[{name:'platform-boundaries',setup(b){
+  b.onResolve({filter:/^@jetlinks-web-core\/store\/auth$/},()=>({path:'auth',namespace:'mock'}))
+  b.onLoad({filter:/hook\/usePermission\.ts$/},async args=>({
+    contents:"import { inject, provide } from 'vue';\n"+await readFile(args.path,'utf8'),loader:'ts',
+  }))
   b.onResolve({filter:/^@jetlinks-web\/core$/},()=>({path:'request',namespace:'mock'}))
   b.onResolve({filter:/^@jetlinks-web-core\/utils$/},()=>({path:'utils',namespace:'mock'}))
   b.onResolve({filter:/^@jetlinks-web\/utils$/},()=>({path:'messages',namespace:'mock'}))
@@ -33,6 +37,7 @@ const bundled=await build({stdin:{contents:[
     ? "import {ref} from 'vue';export const useRouterParams=()=>({params:ref(globalThis.__ruleParams || {})});export const setParamsValue=(code,value)=>{globalThis.__ruleParams=value}"
     : args.path==='router' ? "export const useRoute=()=>globalThis.__ruleRoute;export const useRouter=()=>globalThis.__ruleRouter"
     : args.path==='messages' ? "export const onlyMessage=()=>{}"
+    : args.path==='auth' ? "export const useAuthStore=()=>({hasPermission:code=>globalThis.__ruleAddPermission?.(code) ?? code==='rule-engine/Instance:add'})"
     : args.path==='request'
     ? "export const request={get:(url,...args)=>globalThis.__templateRequest('GET',url,...args),post:(url,...args)=>globalThis.__templateRequest('POST',url,...args)}"
     : "export const getBaseApi=()=>'/api';export const isFromCloud=()=>false"}))
@@ -328,6 +333,22 @@ test('skip creates an unconfigured draft without carrying selected resources or 
   assert.equal(result.initialization.source,undefined)
   assert.equal(result.initialization.focusNodeId,result.initialization.pending[0].nodeId)
   assert.equal(writes,1);mounted.close()
+})
+
+test('template submission rechecks the current page add permission before writing', async t => {
+  const checked = []
+  let writes = 0
+  globalThis.__templateRequest = async () => { writes++; return { result: { id: 'created' } } }
+  const mounted = mount(() => api.useRuleTemplateCreation(key => key, () => 'en'))
+  t.after(() => { mounted.close(); delete globalThis.__ruleAddPermission })
+  globalThis.__ruleAddPermission = code => { checked.push(code); return false }
+  assert.equal(await mounted.state.create('blank', api.defaultTemplateParameters()), undefined)
+  assert.equal(mounted.state.error.value, 'ruleInstance.homeAgent.tool.create.noPermission')
+  assert.deepEqual(checked, ['rule-engine/Instance:add'])
+  assert.equal(writes, 0)
+  globalThis.__ruleAddPermission = () => true
+  assert.equal((await mounted.state.create('blank', api.defaultTemplateParameters())).rule.id, 'created')
+  assert.equal(writes, 1)
 })
 
 test('empty-state blank creation reuses template handoff and the ordinary entry resets it',async()=>{

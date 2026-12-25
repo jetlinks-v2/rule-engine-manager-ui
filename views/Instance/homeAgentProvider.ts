@@ -1,4 +1,5 @@
 import i18n from '@jetlinks-web-core/locales';
+import { useAuthStore } from '@jetlinks-web-core/store/auth';
 import {
   createHomeAgentContinuationReceipt,
   registerHomeAgentCapabilityProvider,
@@ -6,6 +7,7 @@ import {
   type HomeAgentCapabilityProvider,
   type HomeAgentWorkflowGuide,
   type HomeAgentMenuEntry,
+  type HomeAgentNavigationOptions,
 } from '@jetlinks-web-core/layout/components/AiChat/homeAgentCapabilities';
 import {
   clientToolOutput,
@@ -13,6 +15,7 @@ import {
   defineClientTool,
   defineClientTools,
 } from '@jetlinks-web-core/layout/components/AiChat/clientToolApi';
+import type { AiClientToolCall } from '@jetlinks-web-core/layout/components/AiChat/clientTools';
 import { saveAiAgentHandoff } from '@jetlinks-web-core/layout/components/AiChat/agentHandoff';
 import { saveRule } from '../../api/instance';
 import { hasTemplateDeviceService, loadRuleTemplateNodes } from '../../api/ruleTemplates';
@@ -103,10 +106,10 @@ const isRuleInstanceRoute = (context: HomeAgentCapabilityContext) => (
   || context.currentView === RULE_INSTANCE_MENU_CODE
 );
 
-const isRuleInstanceAvailable = (context: HomeAgentCapabilityContext) => (
-  !!context.findMenu(RULE_INSTANCE_MENU_CODE)
-  || !!context.findMenu(RULE_INSTANCE_PATH)
-);
+const ruleCreationMenu = (context: HomeAgentCapabilityContext) => {
+  const menu = context.findMenu(RULE_INSTANCE_MENU_CODE) || context.findMenu(RULE_INSTANCE_PATH);
+  return menu && useAuthStore().hasPermission(`${RULE_INSTANCE_MENU_CODE}:add`) ? menu : undefined;
+};
 
 const resolveProductSummary = (args: Record<string, any>) => {
   const product = toRecord(args.product);
@@ -149,14 +152,14 @@ const resolveRuleName = (args: Record<string, any>) => {
     return truncateText(explicit, MAX_RULE_NAME_LENGTH);
   }
 
-  return i18n.global.t('Instance.homeAgent.ruleDraft.fallbackShortName');
+  return i18n.global.t('ruleInstance.homeAgent.ruleDraft.fallbackShortName');
 };
 
 const resolveRuleDescription = (args: Record<string, any>, userGoal: string) => (
   truncateText(
     firstTextArg(args, 'description', 'summary', 'ruleSummary', 'abstract', 'describe')
     || userGoal
-    || i18n.global.t('Instance.homeAgent.ruleDraft.defaultDescription'),
+    || i18n.global.t('ruleInstance.homeAgent.ruleDraft.defaultDescription'),
     MAX_RULE_DESCRIPTION_LENGTH,
   )
 );
@@ -228,19 +231,16 @@ const resolveCreatedRule = (response: any, draft: Record<string, any>) => {
   ensureCreateSuccess(response);
 
   const payload = resolveResponsePayload(response);
-  const rule = compactDefined({
+  const id = [payload.id, payload.ruleId].find(value =>
+    (typeof value === 'string' && value.trim()) || Number.isSafeInteger(value));
+  if (id == null) throw new Error(i18n.global.t('ruleInstance.homeAgent.tool.create.missingRuleId'));
+  return compactDefined({
     ...draft,
     ...payload,
-    id: firstRecordText(payload, 'id', 'ruleId') || normalizeText(draft.id),
+    id: String(id).trim(),
     name: firstRecordText(payload, 'name') || normalizeText(draft.name),
     description: firstRecordText(payload, 'description', 'describe') || normalizeText(draft.description),
   });
-
-  if (!rule.id) {
-    throw new Error(i18n.global.t('Instance.homeAgent.tool.create.missingRuleId'));
-  }
-
-  return rule;
 };
 
 const buildRuleEditorLink = (ruleId: string, menu: HomeAgentMenuEntry) => {
@@ -252,27 +252,53 @@ const buildRuleEditorLink = (ruleId: string, menu: HomeAgentMenuEntry) => {
   return `#${params.toString()}`;
 };
 
+const noCreatePermission = () => toCreateDraftFailure(
+  'rule_engine.create_draft.no_permission',
+  i18n.global.t('ruleInstance.homeAgent.tool.create.noPermission'),
+);
+
+// The router only confirms that it accepted a request. The editor consumes the handoff separately.
+const requestNavigation = (
+  context: HomeAgentCapabilityContext,
+  menu: HomeAgentMenuEntry,
+  options: HomeAgentNavigationOptions,
+) => {
+  try {
+    return context.navigateToMenu(menu.code, options);
+  } catch {
+    return false;
+  }
+};
+
 const createDraftAndHandoff = async (
   args: Record<string, any> = {},
   context: HomeAgentCapabilityContext,
+  call?: AiClientToolCall,
 ) => {
-  const menu = context.findMenu(RULE_INSTANCE_MENU_CODE) || context.findMenu(RULE_INSTANCE_PATH);
-  if (!menu) {
-    return toCreateDraftFailure(
-      'rule_engine.create_draft.no_permission',
-      i18n.global.t('Instance.homeAgent.tool.create.noPermission'),
-    );
-  }
+  call?.signal?.throwIfAborted();
+  const menu = ruleCreationMenu(context);
+  if (!menu) return noCreatePermission();
 
   try {
     const userGoal = resolveUserGoal(args, context);
     const template = args.templateId ? getRuleTemplate(String(args.templateId)) : undefined;
     if (args.templateId && !template) return toCreateDraftFailure('rule_engine.template.unknown', i18n.global.t('RuleTemplates.agentUnknown'), 'repair');
     if (template?.setup) {
-      const navigated=context.navigateToMenu(menu.code,{params:{save:true,ruleTemplate:{templateId:template.id,parameters:toRecord(args.templateParameters),userGoal}}});
-      return {ok:navigated,ruleCreated:false,userInputRequired:true,templateId:template.id,
-        navigation:{menuCode:menu.code,routeName:menu.routeName || menu.code,path:menu.path},
-        summary:i18n.global.t('RuleTemplates.agentMissing')};
+      const accepted = requestNavigation(context, menu, {
+        params: { save: true, ruleTemplate: { templateId: template.id, parameters: toRecord(args.templateParameters), userGoal } },
+      });
+      if (!accepted) return toCreateDraftFailure(
+        'rule_engine.template.navigation_failed',
+        i18n.global.t('ruleInstance.homeAgent.tool.create.setupFailed'),
+      );
+      return {
+        ok: true,
+        ruleCreated: false,
+        userInputRequired: true,
+        templateId: template.id,
+        navigation: { menuCode: menu.code, routeName: menu.routeName || menu.code, path: menu.path, accepted },
+        summary: i18n.global.t('ruleInstance.homeAgent.tool.create.setupRequested'),
+      };
     }
     let templateDraft:ReturnType<typeof buildTemplateFlow>|undefined;
     if (template) {
@@ -287,6 +313,9 @@ const createDraftAndHandoff = async (
     const description = resolveRuleDescription(args, userGoal);
     const draft = templateDraft ? {...templateDraft.payload,name,...(args.description ? {description} : {})} : { name, description };
 
+    // Preparing a template may await the node and service catalogs after confirmation.
+    call?.signal?.throwIfAborted();
+    if (!ruleCreationMenu(context)) return noCreatePermission();
     const rule = resolveCreatedRule(await saveRule(draft), draft);
     const ruleId = String(rule.id);
     const ruleName = normalizeText(rule.name) || name;
@@ -301,14 +330,18 @@ const createDraftAndHandoff = async (
       subjectName: ruleName,
       routeName: menu.routeName || menu.code,
       menuCode: menu.code,
-      prompt: userGoal || i18n.global.t('Instance.homeAgent.ruleDraft.continuePrompt', [ruleName]),
-      label: i18n.global.t('Instance.homeAgent.ruleDraft.handoffLabel', [ruleName]),
+      prompt: userGoal || i18n.global.t('ruleInstance.homeAgent.ruleDraft.continuePrompt', [ruleName]),
+      label: i18n.global.t('ruleInstance.homeAgent.ruleDraft.handoffLabel', [ruleName]),
       source: 'rule-instance-home',
       context: {...createHandoffContext(args, context, rule, userGoal),...(templateDraft ? {template:templateDraft.initialization} : {})},
     });
-    context.navigateToMenu(menu.code, { query,...(templateDraft ? {params:{ruleTemplateInitialization:{ruleId,initialization:templateDraft.initialization}}} : {}) });
+    const accepted = requestNavigation(context, menu, {
+      query,
+      ...(templateDraft ? { params: { ruleTemplateInitialization: { ruleId, initialization: templateDraft.initialization } } } : {}),
+    });
 
     const navigation = {
+      accepted,
       menuCode: menu.code,
       routeName: menu.routeName || menu.code,
       path: menu.path,
@@ -319,6 +352,7 @@ const createDraftAndHandoff = async (
 
     return {
       ok: true,
+      ruleCreated: true,
       created: {
         type: RULE_EDITOR_SUBJECT_TYPE,
         id: ruleId,
@@ -339,7 +373,7 @@ const createDraftAndHandoff = async (
         subjectName: ruleName,
       },
       continuation: createHomeAgentContinuationReceipt({
-        targetName: i18n.global.t('Instance.homeAgent.continuation.targetName'),
+        targetName: i18n.global.t('ruleInstance.homeAgent.continuation.targetName'),
         targetClientId: RULE_EDITOR_CLIENT_ID,
         targetMenuCode: menu.code,
         routeName: menu.routeName || menu.code,
@@ -358,12 +392,15 @@ const createDraftAndHandoff = async (
       }),
       navigation,
       ruleName,
-      summary: i18n.global.t('Instance.homeAgent.tool.create.summary', [ruleName]),
+      summary: i18n.global.t(accepted
+        ? 'ruleInstance.homeAgent.tool.create.summary'
+        : 'ruleInstance.homeAgent.tool.create.navigationFailed', [ruleName]),
     };
   } catch (error) {
+    if (call?.signal?.aborted) throw error;
     const message = error instanceof Error && error.message
       ? error.message
-      : i18n.global.t('Instance.homeAgent.tool.create.missingRuleId');
+      : i18n.global.t('ruleInstance.homeAgent.tool.create.missingRuleId');
     return toCreateDraftFailure(
       error instanceof Error && (error as Error & { code?: string }).code
         ? String((error as Error & { code?: string }).code)
@@ -374,33 +411,33 @@ const createDraftAndHandoff = async (
 };
 
 const getPromptExamples = () => [
-  i18n.global.t('Instance.homeAgent.prompt.createKafkaRule'),
-  i18n.global.t('Instance.homeAgent.prompt.createEventRule'),
-  i18n.global.t('Instance.homeAgent.prompt.openRuleEditor'),
+  i18n.global.t('ruleInstance.homeAgent.prompt.createKafkaRule'),
+  i18n.global.t('ruleInstance.homeAgent.prompt.createEventRule'),
+  i18n.global.t('ruleInstance.homeAgent.prompt.openRuleEditor'),
 ];
 
 const getWorkflowGuides = (): HomeAgentWorkflowGuide[] => [
   {
     id: 'rule-engine-instance:create-draft-continue',
-    name: i18n.global.t('Instance.homeAgent.workflow.createDraft.name'),
-    description: i18n.global.t('Instance.homeAgent.workflow.createDraft.description'),
-    when: i18n.global.t('Instance.homeAgent.workflow.createDraft.when'),
+    name: i18n.global.t('ruleInstance.homeAgent.workflow.createDraft.name'),
+    description: i18n.global.t('ruleInstance.homeAgent.workflow.createDraft.description'),
+    when: i18n.global.t('ruleInstance.homeAgent.workflow.createDraft.when'),
     keywords: ['rule', 'rule engine', 'orchestration', 'kafka', '规则', '规则编排', '转发', '创建规则'],
     priority: 100,
     steps: [
       {
-        title: i18n.global.t('Instance.homeAgent.workflow.createDraft.step.resolve.title'),
-        description: i18n.global.t('Instance.homeAgent.workflow.createDraft.step.resolve.description'),
+        title: i18n.global.t('ruleInstance.homeAgent.workflow.createDraft.step.resolve.title'),
+        description: i18n.global.t('ruleInstance.homeAgent.workflow.createDraft.step.resolve.description'),
         required: true,
       },
       {
-        title: i18n.global.t('Instance.homeAgent.workflow.createDraft.step.create.title'),
-        description: i18n.global.t('Instance.homeAgent.workflow.createDraft.step.create.description'),
+        title: i18n.global.t('ruleInstance.homeAgent.workflow.createDraft.step.create.title'),
+        description: i18n.global.t('ruleInstance.homeAgent.workflow.createDraft.step.create.description'),
         tools: [CREATE_RULE_DRAFT_TOOL],
         required: true,
       },
     ],
-    output: i18n.global.t('Instance.homeAgent.workflow.createDraft.output'),
+    output: i18n.global.t('ruleInstance.homeAgent.workflow.createDraft.output'),
   },
 ];
 
@@ -408,19 +445,19 @@ export const createRuleInstanceTools = () => defineClientTools<HomeAgentCapabili
   defineClientTool<Record<string, any>, HomeAgentCapabilityContext, any>({
     id: CREATE_RULE_DRAFT_TOOL,
     description: {
-      text: i18n.global.t('Instance.homeAgent.tool.create.description'),
+      text: i18n.global.t('ruleInstance.homeAgent.tool.create.description'),
       capabilities: ['rule-engine.instance.draft.create'],
       intents: ['创建规则草稿并进入编排画布', 'create a rule draft and open the editor'],
-      help: `${i18n.global.t('Instance.homeAgent.tool.create.help')} ${i18n.global.t('RuleTemplates.templateHelp')}`,
+      help: `${i18n.global.t('ruleInstance.homeAgent.tool.create.help')} ${i18n.global.t('RuleTemplates.templateHelp')}`,
     },
     presentation: {
-      displayName: i18n.global.t('Instance.homeAgent.tool.create.displayName'),
-      progressText: i18n.global.t('Instance.homeAgent.tool.create.progressText'),
+      displayName: i18n.global.t('ruleInstance.homeAgent.tool.create.displayName'),
+      progressText: i18n.global.t('ruleInstance.homeAgent.tool.create.progressText'),
     },
     inputs: TOOL_INPUTS.map((id) => ({
       id,
       name: id,
-      description: id==='templateId' ? i18n.global.t('RuleTemplates.agentTemplate') : id==='templateParameters' ? i18n.global.t('RuleTemplates.agentParameters') : i18n.global.t(`Instance.homeAgent.tool.create.input.${id}`),
+      description: id==='templateId' ? i18n.global.t('RuleTemplates.agentTemplate') : id==='templateParameters' ? i18n.global.t('RuleTemplates.agentParameters') : i18n.global.t(`ruleInstance.homeAgent.tool.create.input.${id}`),
       required: id === 'name' ? false : undefined,
       valueType: ['product', 'event', 'action', 'kafka','templateParameters'].includes(id)
         ? { type: 'object' }
@@ -433,11 +470,19 @@ export const createRuleInstanceTools = () => defineClientTools<HomeAgentCapabili
       idempotency: 'NON_IDEMPOTENT',
       reversible: false,
       confirmation: {
-        title: i18n.global.t('Instance.homeAgent.tool.create.confirmTitle'),
-        content: (toolArgs) => i18n.global.t('Instance.homeAgent.tool.create.confirmContent', [
-          getRuleTemplate(String(toolArgs.templateId)) ? i18n.global.t(`RuleTemplates.templates.${toolArgs.templateId}.title`) : resolveRuleName(toolArgs),
-        ]),
-        okText: i18n.global.t('Instance.homeAgent.tool.create.confirmOk'),
+        title: (toolArgs) => i18n.global.t(getRuleTemplate(String(toolArgs.templateId))?.setup
+          ? 'ruleInstance.homeAgent.tool.create.setupTitle'
+          : 'ruleInstance.homeAgent.tool.create.confirmTitle'),
+        content: (toolArgs) => {
+          const template = getRuleTemplate(String(toolArgs.templateId));
+          const templateName = template && i18n.global.t(`RuleTemplates.templates.${template.id}.title`);
+          return template?.setup
+            ? i18n.global.t('ruleInstance.homeAgent.tool.create.confirmSetup', [templateName])
+            : i18n.global.t('ruleInstance.homeAgent.tool.create.confirmContent', [
+                toolArgs.name || !templateName ? resolveRuleName(toolArgs) : templateName,
+              ]);
+        },
+        okText: i18n.global.t('verify.confirm'),
         cancelText: i18n.global.t('verify.cancel'),
       },
     },
@@ -449,19 +494,15 @@ export const createRuleInstanceTools = () => defineClientTools<HomeAgentCapabili
     owner: { module: 'rule-engine-manager-ui', group: 'rule-instance' },
     execute: createDraftAndHandoff,
   }),
-]).map((tool) => (
-  tool.confirm && typeof tool.confirm === 'object'
-    ? { ...tool, confirm: { ...tool.confirm, localConfirmation: true } }
-    : tool
-));
+]);
 
 const createRuleInstanceCapabilities = (context: HomeAgentCapabilityContext) => {
-  const menu = context.findMenu(RULE_INSTANCE_MENU_CODE) || context.findMenu(RULE_INSTANCE_PATH);
+  const menu = ruleCreationMenu(context);
   if (!menu) return [];
   return [{
     id: 'rule-engine-instance:create-draft',
-    name: i18n.global.t('Instance.homeAgent.capability.createDraft.name'),
-    description: i18n.global.t('Instance.homeAgent.capability.createDraft.description'),
+    name: i18n.global.t('ruleInstance.homeAgent.capability.createDraft.name'),
+    description: i18n.global.t('ruleInstance.homeAgent.capability.createDraft.description'),
     kind: 'tool' as const,
     category: 'rule-engine-instance',
     menuCode: menu.code,
@@ -477,11 +518,11 @@ const createRuleInstanceCapabilities = (context: HomeAgentCapabilityContext) => 
       currentRoute: isRuleInstanceRoute(context),
       promptExamples: getPromptExamples(),
       continuation: {
-        targetName: i18n.global.t('Instance.homeAgent.continuation.targetName'),
+        targetName: i18n.global.t('ruleInstance.homeAgent.continuation.targetName'),
         targetClientId: RULE_EDITOR_CLIENT_ID,
         targetMenuCode: menu.code,
         toolId: CREATE_RULE_DRAFT_TOOL,
-        promptPolicy: i18n.global.t('Instance.homeAgent.continuation.promptPolicy'),
+        promptPolicy: i18n.global.t('ruleInstance.homeAgent.continuation.promptPolicy'),
         blockingFacts: [],
       },
     },
@@ -491,12 +532,12 @@ const createRuleInstanceCapabilities = (context: HomeAgentCapabilityContext) => 
 export const ruleInstanceHomeAgentProvider: HomeAgentCapabilityProvider = {
   id: 'rule-engine-instance',
   order: 100,
-  getCapabilities: (context) => (isRuleInstanceAvailable(context) ? createRuleInstanceCapabilities(context) : []),
-  getClientTools: (context) => (isRuleInstanceAvailable(context) ? createRuleInstanceTools() : []),
-  getPromptExamples: (context) => (isRuleInstanceRoute(context) ? getPromptExamples() : []),
-  getWorkflowGuides: (context) => (isRuleInstanceAvailable(context) ? getWorkflowGuides() : []),
-  getSystemPromptLines: (context) => (isRuleInstanceAvailable(context)
-    ? i18n.global.t('Instance.homeAgent.prompt.system')
+  getCapabilities: createRuleInstanceCapabilities,
+  getClientTools: (context) => (ruleCreationMenu(context) ? createRuleInstanceTools() : []),
+  getPromptExamples: (context) => (ruleCreationMenu(context) && isRuleInstanceRoute(context) ? getPromptExamples() : []),
+  getWorkflowGuides: (context) => (ruleCreationMenu(context) ? getWorkflowGuides() : []),
+  getSystemPromptLines: (context) => (ruleCreationMenu(context)
+    ? i18n.global.t('ruleInstance.homeAgent.prompt.system')
     : []),
 };
 
