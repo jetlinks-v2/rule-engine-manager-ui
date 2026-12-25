@@ -2,6 +2,12 @@
 
 ## 创建流程
 
+首页助手的 `views/Instance/homeAgentProvider.ts` 按规则编排菜单和页面新增权限提供草稿工具。查询可用能力时只装配声明。创建沿用工具本地确认与后端授权，确认后和异步模板准备结束时重新校验。含业务参数的模板只请求打开配置面板，回执为 `ruleCreated=false`，实际创建时 `Templates/useRuleTemplateCreation.ts` 按页面权限上下文复核新增权限。取消不会创建。
+
+直接创建以接口返回的规则标识为准，`ruleCreated=true` 与 `navigation.accepted` 分别表示创建成功和路由接受请求。`continuation.contextPrepared` 只说明交接数据已保存，编辑器消费交接数据需要单独核对。跳转被拒绝或抛错时仍返回成功创建的草稿标识与原有入口，用户可从规则列表继续，无需重建。
+
+隔离验证覆盖 `tests/agentToolCatalog.test.ts` 和 `tests/ruleTemplates.test.mjs`。取消确认、准备期间中止、撤回新增权限均未写入。接口未返回有效标识时不跳转，已创建后跳转失败仅写入一次。菜单、请求和导航均为模拟，未创建真实业务数据。
+
 规则列表的「新增」打开内置模板目录。模板提供自然语言名称、说明、静态流程图和独立节点 ID，不再要求先填写名称。创建复用 `POST /rule-editor/flows/_create`，默认禁用，成功后打开现有编排编辑器。
 
 首次空列表显示「创建你的第一条规则」，提供「从模板创建」与「从空白开始」，并说明创建后不会立即执行。两条入口沿用新增权限与既有模板流程，页面不会自动打开创建面板。筛选无结果时复用平台搜索空态，仅提供「清除筛选」；清除通过 ConditionFilter 的公开接口更新生效查询。加载、失败与重试仍由列表处理，不显示为首次引导。
@@ -59,6 +65,8 @@
 
 ## 编辑定位与智能体
 
+编排抽屉通过 `views/Instance/RuleEditor/useRuleEditorActions.ts` 在保存名称或说明前复核 `update` 权限。`api/instance.ts` 用 `PUT /rule-engine/instance/{id}` 定位规则，请求体只包含本次修改的 `name` 或 `description`。保存成功后，本地更新保留规则标识及其他字段。无权限或撤权后不发请求、不更新本地规则。服务端拒绝或请求异常时保留原值，可重新提交。
+
 创建后优先定位待配节点，完整配置则定位主要处理节点。桥接可以在空画布阶段就报告就绪，因此初始化同时等待 iframe 加载和流程节点出现，再定位一次；用户已有选中节点时不抢焦点。定位复用 `rule_editor_focus_node`，不会模拟双击或自动打开配置面板。
 
 创建结果通过现有路由参数交接保留首次定位信息，避免查询参数导航重建页面时丢失初始化或重开创建面板。智能体使用相同模板目录和流程工厂；需要业务参数时打开同一个面板，后续复杂配置仍交给现有编辑器工具。
@@ -76,6 +84,8 @@ ReactorQL 复用设备 owner 的 `JetLinksRuleEditorThingResources.search`。通
 - `modules/jetlinks-components/rule-engine-component/src/main/resources/rule-engine/editor/function/11-reactor-ql.html`：资源工具声明及中英日说明。
 
 ## 验证与限制
+
+[规则工具 #208](https://github.com/jetlinks-v2/rule-engine-manager-ui/pull/208) 与 2.21 基线均有三项重命名用例把 URL 中的标识误列为请求体必填字段。`tests/ruleEditorAgentBridge.test.ts` 和 `tests/ruleEditorDrawerPermissions.test.mjs` 分别核对请求地址、单字段请求体、本地更新、八组权限组合、撤权和失败重试。隔离回归通过规则工具两组（58/58、139/139）、抽屉组件（12/12）、模板（21/21）和联合生产构建。桥接测试文件的定向类型检查通过，模块 `vue-tsc --noEmit` 仍有 732 条诊断，与修复前逐项一致。抽屉使用无浏览器渲染器，未做浏览器端验收。
 
 卡片名称单行省略、右侧操作对齐及底部状态的启停确认沿用列表契约。
 

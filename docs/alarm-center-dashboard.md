@@ -1,5 +1,18 @@
 # 告警中心仪表盘组件方案
 
+## 首页助手的告警范围
+
+`views/DashBoard/homeAgentProvider.ts` 仅在菜单已授权的 `alarm-dashboard:records` 能力上声明 `metadata.objectType=alarmRecord`。首页可据此发现服务端对象能力。看板只提供选定窗口内的告警触发、排行和记录，当前未解除数与读取时间需由获授权的对象快照提供。
+
+`views/DashBoard/homeAgentTools.ts` 保留各工具的调用入口与输出绑定。工作流与工具共用 `timeRange`、`startTime`、`endTime`，实际请求沿用看板接口的时间参数。
+
+- 时段概览与趋势复用 `queryAlarmTrend`，每次只向 `/dashboard/_multi` 请求一次趋势。旧概览参数 `recordsLimit` 仍可传入，不影响趋势。分桶时间取 `timeString`，按时间升序交付。达到分桶上限时不能断言覆盖整个时段，排行也不能用有限条数推断全部对象数量。
+- 两个时段入口支持 `target_id → targetId` 和 `alarm_config_id → alarmConfigId` 等值筛选，摘要从实际请求提取。目标类型受服务端资产上下文影响，`targetType` 仅沿用原请求，不单独声明分析筛选。间隔参数 `time` 沿用接口定义。
+- 记录默认按最近告警时间和 `warning` 状态筛选。标题按生效状态和本轮语言生成，记录数组使用根路径 `$`，保留原始 `state`，另提供 `stateText`。显示列包括告警名称、最近告警时间、告警时间、处理状态、级别值、级别名称和目标名称。记录标识单独供后续调用。总数未知或返回条数不足时标记部分结果。
+- 配置统计不附加记录时段条件。全部、启用和禁用配置分别查询，不保证同一快照。根路径 `$` 仅声明 `total`、`enabled`、`disabled` 三项整数计数，原回执保留 `ok`。真实零值有效，缺失或异常计数报错。
+
+告警看板与规则实例的三语文案分别使用 `alarmDashboard.homeAgent` 和 `ruleInstance.homeAgent`，避免宿主语言表合并时覆盖其他模块。权限、筛选透传、分桶排序、记录列、空页与截断回归见 `tests/agentToolCatalog.test.ts`。告警分析脚本已通过，模拟请求未验证生产资产范围与模型实际选路。
+
 ## 告警中心文档帮助补点
 
 已按浏览器 9 条标注补齐 12 个可配置帮助点位，范围仅为运行时三个 owning modules：
