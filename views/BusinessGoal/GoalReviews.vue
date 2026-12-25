@@ -76,6 +76,7 @@
         <a-empty v-if="!view.events.items.length" :description="t('noDeviations')" />
         <article v-for="item in view.events.items" :key="item.id">
           <div class="line">
+            <a-tag v-if="view.originalEvent === item" color="blue">{{ t('originalEvent') }}</a-tag>
             <a-tag>{{ t('change_' + item.event.change) }}</a-tag>
             <a-button v-if="view.eventLinks.canOpen(item.event.subject)" type="link" size="small"
                       @click="view.openEvent(item)">{{ subjectName(item.event.subject) }} ↗</a-button>
@@ -108,6 +109,8 @@
                 <a-tag v-if="step.handling" color="warning">{{ t('focus_handling') }}</a-tag>
                 <template v-if="step.followUp">
                   <a-tag :color="step.followUp.late ? 'warning' : 'success'">{{ t(step.followUp.late ? 'trace_late' : 'traceTimely') }}</a-tag>
+                  <a-button v-if="canFollow && step.reviewId === view.selected?.id" type="link" size="small" :disabled="view.busy"
+                            @click="follow(step.event.subject, step.event.fact.startedAt)">{{ t('actionReview') }}</a-button>
                   <span v-if="step.followUp.window">{{ t('actionWindow_' + step.followUp.window) }}</span>
                 </template>
               </template>
@@ -125,7 +128,8 @@
         {{ t('changesSince') }} · {{ view.selected.difference.subject.id }} ·
         {{ factReason(view.selected.difference.before?.reason) }} → {{ factReason(view.selected.difference.after?.reason) }}
       </p>
-      <a-empty v-if="!view.calendar && !view.items.length && !view.busy && !view.error" :description="t('noReviews')" />
+      <a-empty v-if="!view.calendar && !view.events && !view.periods && !view.items.length && !view.busy && !view.error"
+               :description="t('noReviews')" />
       <div v-if="view.items.length" class="line">
         <a-select class="versions" :aria-label="t('reviews')" :value="view.selected?.id" :disabled="view.busy" @change="choose">
           <a-select-option v-for="item in view.items" :key="item.id" :value="item.id">
@@ -181,12 +185,15 @@
             <small v-if="item.handlingUnavailable">{{ t('handlingUnavailable') }}</small>
             <div v-for="{ role, object } in references(item)" :key="role + object.type + object.id">
               {{ t(role) }} ·
-              <a-button v-if="view.canOpen(object)" size="small" type="link" :disabled="view.busy" @click="view.openItem(object)">
+              <a-button v-if="view.canOpen(object)" size="small" type="link" :disabled="view.busy" @click="view.openItem(object, item.subject)">
                 {{ label(object) }} <AIcon type="ExportOutlined" />
               </a-button>
               <span v-else>{{ label(object) }}</span>
             </div>
             <div v-if="item.deadline != null">{{ t('deadline') }} · {{ reviewTime(view.selected, item.deadline, locale) }}</div>
+            <a-button v-if="canFollow && item.witness && item.fulfilledAt != null && (!assessed ||
+                         assessed.type === item.assessed?.type && assessed.id === item.assessed?.id)"
+                      type="link" size="small" :disabled="view.busy" @click="follow(item.subject)">{{ t('actionReview') }}</a-button>
             <div v-if="item.fulfilledAt != null">{{ t('fulfilled') }} · {{ reviewTime(view.selected, item.fulfilledAt, locale) }}</div>
           </article>
           <div v-if="view.pages.length > 1 || view.subjects.next" class="line">
@@ -245,14 +252,35 @@ import { downloadFileByUrl } from '@jetlinks-web/utils'
 import { messages } from './messages'
 import { colors, type Attention, type Goal, type ObjectId } from './model'
 import { reviewRows, reviewTime, reviewText, reviewReason, type Review, type OriginalPeriod, type Difference, type ChangeFact, type ReviewSubject } from './reviews'
+import { onGoalReturn } from './useGoalResults'
+import type { ActionReview, ReviewReturn } from './reviews'
 import { useGoalReviews } from './useGoalReviews'
 import GoalAttribution from './GoalAttribution.vue'
 
-const props = defineProps<{ goal: Goal; editable: boolean; busy: boolean; report?: string; traceEnabled?: boolean; assessed?: ObjectId; previousReviewId?: string; deviations?: boolean; original?: OriginalPeriod; missing?: Attention['missingPeriod'] }>()
-const emit = defineEmits<{ denied: []; refresh: [] }>()
+const props = defineProps<{ goal: Goal; editable: boolean; busy: boolean; report?: string; resume?: ReviewReturn; followEnabled?: boolean; traceEnabled?: boolean; assessed?: ObjectId; previousReviewId?: string; deviations?: boolean; original?: OriginalPeriod; missing?: Attention['missingPeriod'] }>()
+const emit = defineEmits<{ denied: []; refresh: [location?: ReviewReturn]; follow: [action: ActionReview] }>()
 const { t, locale } = useI18n({ useScope: 'local', messages })
-const view = reactive(useGoalReviews(toRef(props, 'goal'), toRef(props, 'editable'), () => emit('denied'), () => emit('refresh')))
-onMounted(() => props.deviations ? view.openDeviations() : props.original ? view.openOriginal(props.original) : props.report && view.openReport(props.report))
+const view = reactive(useGoalReviews(toRef(props, 'goal'), toRef(props, 'editable'), () => emit('denied'), location => emit('refresh', location)))
+const canFollow = computed(() => {
+  const row = view.selected
+  return props.followEnabled && row && (row.confirmed || row.definition.confirmation === 'automatic') &&
+    (row.basis || row.definition).requirement?.timing?.type === 'perOccurrence' &&
+    row.progress.periodStart != null && row.progress.periodEnd != null &&
+    (!view.selectedPart || view.selectedPart.effectiveReviewId === row.id)
+})
+function follow(subject: ObjectId, startedAt?: number) {
+  const row = view.selected
+  if (!row || !canFollow.value || view.busy) return
+  const { periodStart, periodEnd } = row.progress
+  if (periodStart == null || periodEnd == null) return
+  const input = { goalId: props.goal.id, start: periodStart, end: periodEnd,
+    selection: { reviewId: row.id, subject, startedAt } }
+  view.close()
+  emit('follow', input)
+}
+onGoalReturn(view.returned)
+defineExpose({ resume: view.resume })
+onMounted(() => props.resume ? view.resume(props.resume) : props.deviations ? view.openDeviations() : props.original ? view.openOriginal(props.original) : props.report && view.openReport(props.report))
 const dates = shallowRef<[Dayjs, Dayjs]>([dayjs().subtract(11, 'month').startOf('month'), dayjs().endOf('day')])
 // 列表可能从更早的受限页续查。定位只用于按原窗口重新取权，不携带处理凭据。
 const missingPeriod = computed(() => props.goal.attention?.missingPeriod || props.missing)
