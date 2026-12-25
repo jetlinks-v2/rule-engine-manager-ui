@@ -1,5 +1,6 @@
 <template>
-  <div v-if="showSnapshot" class="scene-rule-summary scene-rule-summary--snapshot"><span class="scene-rule-summary__snapshot">{{ snapshot }}</span></div>
+  <slot v-if="$slots.default" :triggers="triggerPhrases" :conditions="conditionSummaries" :comparisons="displayRows" />
+  <div v-else-if="showSnapshot" class="scene-rule-summary scene-rule-summary--snapshot"><span class="scene-rule-summary__snapshot">{{ snapshot }}</span></div>
   <div v-else class="scene-rule-summary">
     <div v-if="triggerForms.length" class="scene-rule-summary__clause scene-rule-summary__clause--trigger">
       <span class="scene-rule-summary__keyword scene-rule-summary__keyword--trigger">{{ $t('IotSceneLinkage.rule.when') }}</span>
@@ -24,27 +25,32 @@
 </template>
 
 <script setup lang="ts">
+import { useObjectPresentationRegistry } from '@jetlinks-web-core/object-capability/useObjectPresentationRegistry'
 import SceneSummaryParts from './SceneSummaryParts.vue'
 import { hasCalendarTimer, useTimerCalendarTags } from '../../../Scene/Save/components/Timer/useTimerCalendarTags'
 import { quickTriggerSummaryParts } from '../quickTriggerSummary'
 import { actionNodeSummaryParts } from '../actionNodeSummary'
 import { conditionNodeSummaryParts } from '../conditionNodeSummary'
+import { comparisonText, matchesTrigger, triggerField } from '../operations/conditions'
+import { operandTarget } from '../operations/service'
+import { useTargetLabels, type Reading, type TriggerObject } from '@jetlinks-web-core/components/ProcessEditor/model'
 import { summaryField, summaryPartsText } from '../summaryParts'
 import { computed, ref, watch, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getProduct, queryDeviceAlarmPreprocesses, type SceneNotifyUser } from '../../../../api/scene-linkage'
-import { formatSceneDuration, type SceneLinkageForm } from '../../utils'
+import { PROCESS_EXECUTOR, formatSceneDuration, type SceneLinkageForm } from '../../utils'
 import { deviceScopeSummaryParts } from '../deviceScopeLabel'
 import { deviceTriggerTargetParts } from '../triggerNodeSummary'
 import { formatDeviceScopeText, formatDeviceScopeTitle, formatProductScopeText, type SceneDeviceScopeValue } from '../deviceScopeLabel'
 import { getValueType, toThingModelOptions } from '../thingModel'
 
-const props = defineProps({ form: { type: Object as PropType<SceneLinkageForm>, required: true }, users: { type: Array as PropType<SceneNotifyUser[]>, default: () => [] } })
+const props = defineProps({ reading: Object as PropType<Reading>, subject: Object as PropType<TriggerObject>, processSummary: String, form: { type: Object as PropType<SceneLinkageForm>, required: true }, users: { type: Array as PropType<SceneNotifyUser[]>, default: () => [] } })
 const emit = defineEmits<{
   (event: 'change', value: string): void
   (event: 'title-change', value: string): void
 }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const presentations = useObjectPresentationRegistry()
 const products = ref<Record<string, any>>({})
 const alarmNames = ref<Record<string, string>>({})
 const snapshot = ref('')
@@ -52,7 +58,9 @@ const resolved = ref(false)
 const hasRuleConfiguration = computed(() => Boolean(
   props.form.triggerKind
   || props.form.multiTriggers?.length
+  || props.form.comparisons.length
   || props.form.additionalConditions.length
+  || props.form.process
   || props.form.actions.length,
 ))
 // 当前快速规则始终按片段预览；历史摘要只作为无法识别任何快速规则时的只读兜底。
@@ -92,12 +100,33 @@ const eventName = (productId: string | undefined, id: string | undefined) => pro
 const functionName = (productId: string | undefined, id: string | undefined) => products.value[productId || '']?.metadata?.functions?.find((item: any) => item.id === id)?.name || id || ''
 const alarmName = (alarm: any) => alarm.options?.alarmConfigName || alarmNames.value[alarm.alarmConfigId || ''] || alarm.alarmConfigId || ''
 const { tags: calendarTags } = useTimerCalendarTags(() => hasCalendarTimer(props.form.collector?.timer))
-const triggerSummaries = computed(() => triggerForms.value.map(form => {
-  const parts = quickTriggerSummaryParts(form, t, { calendarTags: calendarTags.value, targetParts: deviceTriggerTargetParts({ ...form, productName: productName(form.productId) }, t), property: propertyLabel(form.productId, form.propertyId), event: eventName(form.productId, form.eventId), alarm: alarmName(form.alarm), alarmTarget: productName(form.alarm.options?.productId) })
+const triggerPhrases = computed(() => triggerForms.value.map(form => {
+  const parts = quickTriggerSummaryParts(form, t, { calendarTags: calendarTags.value, targetParts: deviceTriggerTargetParts({ ...form, productName: productName(form.productId) }, t), property: propertyMetadata(form.productId, form.propertyId) ? propertyLabel(form.productId, form.propertyId) : form.propertyName,
+    event: form.eventName || eventName(form.productId, form.eventId), alarm: alarmName(form.alarm), alarmTarget: productName(form.alarm.options?.productId) })
   return { text: summaryPartsText(parts), title: summaryPartsText(parts), parts }
-}).filter(item => item.text))
-// 仅触发设置中的生效时段受开关影响，单独添加的时间条件仍参与规则。
-const conditionSummaries = computed(() => props.form.additionalConditions
+}))
+const triggerSummaries = computed(() => triggerPhrases.value.filter(item => item.text))
+// 路径名称随当前语言解析。只更新展示，不能改写已保存的选择。
+const selected = computed(() => props.form.comparisons.flatMap(({ left, right }) =>
+  [left, ...('value' in right ? [] : [right])].filter(field => field.object)))
+const subject = computed(() => props.subject)
+const labels = useTargetLabels(selected, locale, async (reader, field) => {
+  const target = operandTarget(field, props.subject)
+  if (!target) return field
+  const [names, fields] = await Promise.all([reader.path(target), reader.properties(target, true).catch(() => [])])
+  const current = fields.find(item => item.memberProvider === field.memberProvider && item.property === field.property)
+  return { ...field, ...(names && { relationNames: names }),
+    ...(current && { label: current.label, metadata: current.metadata }) }
+}, subject)
+const displayRows = computed(() => props.form.comparisons.map(({ left, right, operator }) => ({
+  left: props.reading && matchesTrigger(left, props.reading) ? triggerField(props.reading) : labels.value.get(left) || left,
+  right: 'value' in right ? right : labels.value.get(right) || right,
+  operator,
+})))
+const conditionSummaries = computed(() => displayRows.value.map(row => {
+  const value = comparisonText(row, t)
+  return { value, title: value, parts: [summaryField(value)] }
+}).concat(props.form.additionalConditions
   .filter(condition => condition.type !== 'timeRange' || condition.source !== 'effective-period' || props.form.debounceEnabled)
   .map(condition => {
     const parts = conditionNodeSummaryParts(condition, t, condition.type === 'deviceProperty'
@@ -105,18 +134,24 @@ const conditionSummaries = computed(() => props.form.additionalConditions
       : condition.type === 'alarmState' ? { target: productName(condition.alarm.options?.productId), alarm: alarmName(condition.alarm) } : {})
     const value = summaryPartsText(parts)
     return { value, title: value, parts }
-  }))
+  })))
 
-const actionSummaries = computed(() => props.form.actions.map(action => {
-  const config = action.config || {}
-  const message = config.message || {}
-  const id = message.messageType === 'INVOKE_FUNCTION' ? message.functionId : message.messageType === 'WRITE_PROPERTY' ? Object.keys(message.properties || {})[0] : message.properties?.[0]
-  const property = message.messageType === 'INVOKE_FUNCTION' ? functionName(config.productId, id) : propertyLabel(config.productId, id)
-  const native = { executor: action.type, delay: action, configuration: config, device: config, options: { ...config.options, ...action.options } }
-  if (action.type === 'device') native.options = { ...native.options, name: actionTargetName(action), productName: productName(config.productId), propertiesName: property }
-  const parts = actionNodeSummaryParts(native, t, { users: props.users })
-  return { value: summaryPartsText(parts), title: summaryPartsText(parts), parts }
-}))
+const actionSummaries = computed(() => {
+  if (props.form.process || props.processSummary && props.form.actions.some(action => action.type === PROCESS_EXECUTOR)) {
+    const value = props.processSummary || t('IotSceneLinkage.operations.title')
+    return [{ value, title: value, parts: [summaryField(value)] }]
+  }
+  return props.form.actions.map(action => {
+    const config = action.config || {}
+    const message = config.message || {}
+    const id = message.messageType === 'INVOKE_FUNCTION' ? message.functionId : message.messageType === 'WRITE_PROPERTY' ? Object.keys(message.properties || {})[0] : message.properties?.[0]
+    const property = message.messageType === 'INVOKE_FUNCTION' ? functionName(config.productId, id) : propertyLabel(config.productId, id)
+    const native = { executor: action.type, delay: action, configuration: config, device: config, options: { ...config.options, ...action.options } }
+    if (action.type === 'device') native.options = { ...native.options, name: actionTargetName(action), productName: productName(config.productId), propertiesName: property }
+    const parts = actionNodeSummaryParts(native, t, { users: props.users, presentations: presentations.value })
+    return { value: summaryPartsText(parts), title: summaryPartsText(parts), parts }
+  })
+})
 
 const debounceSummary = computed(() => {
   if (!props.form.debounceEnabled || !props.form.debounceLimitEnabled) return ''
@@ -124,23 +159,16 @@ const debounceSummary = computed(() => {
     ? t('IotSceneLinkage.debounce.summary.continuous', { time: formatSceneDuration(t, props.form.debounceTime) })
     : t('IotSceneLinkage.debounce.summary.interval', { time: formatSceneDuration(t, props.form.debounceTime) })
 })
-type ActionSummary = typeof actionSummaries.value[number]
-const actionSummaryText = (action: ActionSummary) => action.value
-const actionSummaryTitle = (action: ActionSummary) => action.title || action.value
-const conditionSummaryText = (condition: typeof conditionSummaries.value[number]) => condition.value
-const conditionSummaryTitle = (condition: typeof conditionSummaries.value[number]) => condition.title
-const summaryText = computed(() => [
-  `${t('IotSceneLinkage.rule.when')} ${triggerSummaries.value.length ? triggerSummaries.value.map(item => item.text).join(` ${t('IotSceneLinkage.rule.or')} `) : t('IotSceneLinkage.rule.noTrigger')}`,
-  conditionSummaries.value.length ? `${t('IotSceneLinkage.rule.and')} ${conditionSummaries.value.map(conditionSummaryText).join(`，${t('IotSceneLinkage.rule.and')} `)}` : '',
-  `${t('IotSceneLinkage.summary.then')} ${actionSummaries.value.length ? actionSummaries.value.map(actionSummaryText).join('，') : t('IotSceneLinkage.rule.noAction')}`,
-  debounceSummary.value ? `${t('IotSceneLinkage.debounce.settings')} ${debounceSummary.value}` : '',
-].filter(Boolean).join('，'))
-const summaryTitleText = computed(() => [
-  `${t('IotSceneLinkage.rule.when')} ${triggerSummaries.value.length ? triggerSummaries.value.map(item => item.title || item.text).join(` ${t('IotSceneLinkage.rule.or')} `) : t('IotSceneLinkage.rule.noTrigger')}`,
-  conditionSummaries.value.length ? `${t('IotSceneLinkage.rule.and')} ${conditionSummaries.value.map(conditionSummaryTitle).join(`，${t('IotSceneLinkage.rule.and')} `)}` : '',
-  `${t('IotSceneLinkage.summary.then')} ${actionSummaries.value.length ? actionSummaries.value.map(actionSummaryTitle).join('，') : t('IotSceneLinkage.rule.noAction')}`,
-  debounceSummary.value ? `${t('IotSceneLinkage.debounce.settings')} ${debounceSummary.value}` : '',
-].filter(Boolean).join('，'))
+const summaryText = computed(() => {
+  const separator = t('IotSceneLinkage.sentence.separator')
+  const and = t('IotSceneLinkage.rule.and')
+  return [
+    `${t('IotSceneLinkage.rule.when')} ${triggerSummaries.value.map(item => item.text).join(` ${t('IotSceneLinkage.rule.or')} `) || t('IotSceneLinkage.rule.noTrigger')}`,
+    conditionSummaries.value.length ? `${and} ${conditionSummaries.value.map(item => item.value).join(`${separator}${and} `)}` : '',
+    `${t('IotSceneLinkage.summary.then')} ${actionSummaries.value.map(item => item.value).join(separator) || t('IotSceneLinkage.rule.noAction')}`,
+    debounceSummary.value ? `${t('IotSceneLinkage.debounce.settings')} ${debounceSummary.value}` : '',
+  ].filter(Boolean).join(separator)
+})
 // 空规则由当前表单直接渲染；不把本组件刚写回的空摘要当作历史快照，否则会出现“当 当 … 就 就 …”。
 watch(() => props.form.summary, value => {
   // 不接收本组件生成的空规则文案，避免空页面又回退到历史摘要分支。
@@ -162,8 +190,12 @@ watch(productIds, async ids => {
   }
 }, { immediate: true })
 watch(deviceAlarmIds, async ids => { const missing = ids.filter(id => !alarmNames.value[id]); if (!missing.length) return; const result: any = await queryDeviceAlarmPreprocesses({ pageIndex: 0, pageSize: 100, terms: [{ column: 'id', termType: 'in', value: missing }] }); const rows = result?.result?.data || result?.data || []; alarmNames.value = { ...alarmNames.value, ...Object.fromEntries(rows.map((item: any) => [item.id, item.name || item.id])) } }, { immediate: true })
-watch([summaryText, resolved], ([value]) => { if (resolved.value || props.form.multiTriggers?.length) emit('change', value) }, { immediate: true })
-watch([summaryTitleText, resolved], ([value]) => { if (resolved.value || props.form.multiTriggers?.length) emit('title-change', value) }, { immediate: true })
+watch([summaryText, resolved], ([value]) => {
+  if (resolved.value || props.form.multiTriggers?.length) {
+    emit('change', value)
+    emit('title-change', value)
+  }
+}, { immediate: true })
 </script>
 
 <style scoped>

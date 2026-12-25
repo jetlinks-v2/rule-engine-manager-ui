@@ -1,9 +1,11 @@
 import { shallowRef } from 'vue'
+import { sourceEnumCode } from '@jetlinks-web-core/data-capability/sourceSchema'
 import type { ProtocolUnit } from '../../../api/scene-linkage'
 import { summaryText } from './summaryParts'
 
 export type ThingModelValueType = {
   type?: string
+  valueType?: { type?: string }
   elements?: Array<{ text?: string; label?: string; name?: string; value?: unknown; id?: unknown }>
   trueText?: string
   falseText?: string
@@ -33,7 +35,7 @@ export const setThingModelUnitNames = (units: ProtocolUnit[]) => {
   const names: Record<string, string> = {}
   units.forEach((unit) => {
     const key = String(unit.id || unit.value || '')
-    const label = String(unit.name || unit.text || unit.symbol || '').trim()
+    const label = String(unit.symbol || unit.name || unit.text || '').trim()
     if (key && label) names[key] = label
   })
   unitNames.value = names
@@ -77,6 +79,8 @@ const getUnitName = (item?: any): string | undefined => {
   return standardUnit || (text && /^[a-z][A-Za-z0-9]*$/.test(text) ? undefined : text)
 }
 
+export const sceneUnitLabel = (unit: string) => getUnitName({ unit })
+
 /** 条件默认过滤复杂类型；执行动作可显式保留对象、数组等原有物模型能力。 */
 export const toThingModelOptions = (items: any[] = [], kind: ThingModelKind = 'property', includeComplex = false): ThingModelOption[] => items
   // 事件的 valueType 通常是 object，但仍应作为事件输出参数的入口提供选择。
@@ -104,11 +108,11 @@ export const getValueOptions = (
   booleanLabels: { true: string; false: string },
 ) => {
   const type = getValueTypeName(valueType)
-  if (type === 'enum') {
-    return (valueType?.elements || []).map(item => ({
+  if (valueType && type === 'enum') {
+    return (valueType.elements || []).map(item => ({
       label: item.text || item.label || item.name || String(item.value ?? item.id ?? ''),
-      value: item.value ?? item.id,
-    }))
+      value: sourceEnumCode(valueType, item.value ?? item.id),
+    })).filter(item => item.value !== undefined)
   }
   if (type === 'boolean' || type === 'bool') {
     return [

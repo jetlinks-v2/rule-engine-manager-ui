@@ -38,7 +38,7 @@ import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onlyMessage } from '@jetlinks-web-core/utils/comm'
 import { createSceneLinkage } from '../../../api/scene-linkage'
-import { parseSceneTemplate } from '../sceneCompatibility'
+import { canCreateFromTemplate, parseSceneTemplate } from '../sceneCompatibility'
 
 const MAX_TEMPLATE_SIZE = 10 * 1024 * 1024
 
@@ -55,6 +55,11 @@ function setTemplate(file: File, content: string) {
     const result = parseSceneTemplate(JSON.parse(content))
     if (!result.supported || !result.data) {
       errorMessage.value = result.reason || 'IotSceneLinkage.message.invalidTemplate'
+      template.value = undefined
+      return
+    }
+    if (!canCreateFromTemplate(result.data)) {
+      errorMessage.value = 'IotSceneLinkage.message.unsupportedAction'
       template.value = undefined
       return
     }
@@ -90,10 +95,14 @@ function readTemplate(file: File) {
 }
 
 async function submit() {
-  if (!template.value) return
+  if (!template.value || loading.value) return
   loading.value = true
   try {
-    await createSceneLinkage(template.value)
+    const response = await createSceneLinkage(template.value)
+    if (!response?.success || !response.result?.id) {
+      onlyMessage(t('IotSceneLinkage.operations.failed'), 'error')
+      return
+    }
     onlyMessage(t('IotSceneLinkage.message.templateImported', { name: template.value.name }), 'success')
     emit('success')
   } finally {

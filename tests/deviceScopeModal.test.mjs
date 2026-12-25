@@ -26,9 +26,13 @@ function fixture(t, options = {}) {
   const fields = load(new URL('../../device-manager-ui/deviceListFilter.ts', import.meta.url), {
     '@jetlinks-web-core/locales': { default: { global: { t: key => key } } },
     '@jetlinks-web-core/store/menu': { useMenuStore: () => ({ hasMenu: () => false }) },
+    '@jetlinks-web-core/store/user': { useUserStore: () => ({ userInfo: { id: 'operator' } }) },
+    '@jetlinks-web-core/components/AssetOwnershipCondition': { createAssetOwnershipField: () => ({ dataIndex: 'ownership' }) },
     '@jetlinks-web-core/utils/deployment': { isPrivateDeployment: () => privateDeployment },
     '@jetlinks-web-core/utils/utils': { isNoCommunity: false },
-    '@jetlinks-web-core/components/ConditionFilter': {},
+    '@jetlinks-web-core/components/ConditionFilter': { createQueryNoPagingOptionSource: () => ({}) },
+    './views/device/list/hooks/latestCatalogField': { createLatestCatalogField: () => ({ dataIndex: 'latest' }) },
+    './views/device/list/hooks/latestQueryTerms': {},
     './api/device': { queryDeviceProductById_api: async id => products.find(product => product.id === id) },
     './api/category': {},
     './api/product': { queryNoPagingPost: async ({ terms }) => ({ result: products.filter(product =>
@@ -62,7 +66,12 @@ function fixture(t, options = {}) {
       if (options.libraryError) throw new Error('unavailable')
       return [{ templateId: 't1', productId: 'p1', productName: '温控产品', accessProvider: 'mqtt', accessName: 'MQTT' }]
     } },
-    '@device-manager-ui/api/deviceGroup': { batchDeviceNodeSummary_api: async (requests, terms) => { counts.push(copy(terms)); return [] } },
+    '@jetlinks-web-core/utils/module-registry': { moduleRegistry: {
+      getResourceItem(...path) {
+        assert.deepEqual(path, ['device-manager-ui', 'apis', 'deviceScopeCounts'])
+        return async (_requests, terms) => { counts.push(copy(terms)); return [] }
+      },
+    } },
     '../deviceScopeTree': load(new URL('deviceScopeTree.ts', editor)),
   })
   const scope = effectScope()
@@ -185,7 +194,10 @@ test('SaaS reuses device-list option sources and option failures leave device se
     await settle()
     assert.equal(f.libraryCalls(), 1)
     assert.equal(f.calls.length, 1)
-    assert.deepEqual(f.state.filterFields.value.map(field => field.dataIndex), ['name', 'id', 'deviceType', 'accessProvider', 'productId'])
-    if (!libraryError) assert.deepEqual(f.state.filterFields.value.at(-1).search.options, [{ label: '温控产品', value: 'p1' }])
+    const byName = new Map(f.state.filterFields.value.map(field => [field.dataIndex, field]))
+    for (const name of ['name', 'id', 'deviceType', 'accessProvider', 'productId', 'state']) {
+      assert.ok(byName.has(name), name)
+    }
+    assert.deepEqual(byName.get('productId').search.options, libraryError ? [] : [{ label: '温控产品', value: 'p1' }])
   }
 })

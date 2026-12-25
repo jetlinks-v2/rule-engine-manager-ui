@@ -41,8 +41,8 @@
             <header class="scene-record-timeline__card-header">
               <div class="scene-record-timeline__card-meta">
                 <j-badge-status
-                  :status="record.hasError ? 'error' : 'success'"
-                  :text="record.hasError ? $t('IotSceneLinkage.record.failed') : $t('IotSceneLinkage.record.success')"
+                  :status="recordState(record).status"
+                  :text="$t(recordState(record).text)"
                 />
                 <time>{{ formatSceneExecutionTime(record.createTime) }}</time>
                 <span class="scene-record-timeline__card-summary">{{ formatAction(record.action) }}</span>
@@ -76,19 +76,26 @@
                 />
                 <div v-else class="scene-record-timeline__nodes">
                   <section v-for="detail in state.detailRecords" :key="detail.id" class="scene-record-timeline__node">
-                    <i :class="detail.hasError ? 'scene-record-timeline__dot--error' : 'scene-record-timeline__dot--success'" />
+                    <i :class="'scene-record-timeline__dot--' + recordState(detail).status" />
                     <div>
                       <header>
-                        <b>{{ detail.nodeName || formatAction(detail.action) }}</b>
+                        <b>{{ isProcessRecord(detail) ? $t('IotSceneLinkage.operations.title') : detail.nodeName || formatAction(detail.action) }}</b>
                         <small>{{ formatSceneExecutionTime(detail.createTime || detail.timestamp) }}</small>
                         <j-badge-status
-                          :status="detail.hasError ? 'error' : 'success'"
-                          :text="detail.hasError ? $t('IotSceneLinkage.record.failed') : $t('IotSceneLinkage.record.success')"
+                          :status="recordState(detail).status"
+                          :text="$t(recordState(detail).text)"
                         />
                       </header>
-                      <p class="scene-record-timeline__node-result">{{ detail.errorDetail || $t('IotSceneLinkage.record.success') }}</p>
+                      <p v-if="detail.errorDetail" class="scene-record-timeline__node-result">{{ detail.errorDetail }}</p>
                     </div>
                   </section>
+                  <a-button
+                    v-if="state.detailRecords.some(canRefreshResult)"
+                    type="link"
+                    size="small"
+                    :disabled="state.detailLoading"
+                    @click="emit('retry-detail')"
+                  >{{ $t('IotSceneLinkage.operations.refreshResult') }}</a-button>
                 </div>
               </a-spin>
             </section>
@@ -108,7 +115,7 @@
 import type { PropType } from 'vue'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useI18n } from 'vue-i18n'
-import { formatSceneExecutionDuration, formatSceneExecutionTime, type SceneExecutionRecord, type SceneExecutionRecordRange, type SceneExecutionRecordState } from '../hooks/useSceneExecutionRecords'
+import { canRefreshResult, formatSceneExecutionDuration, formatSceneExecutionTime, isProcessRecord, recordState, type SceneExecutionRecord, type SceneExecutionRecordRange, type SceneExecutionRecordState } from '../hooks/useSceneExecutionRecords'
 import { enumText } from '../utils'
 
 interface SceneInfo {
@@ -130,7 +137,7 @@ defineProps({
     required: true,
   },
   range: {
-    type: Array as PropType<SceneExecutionRecordRange>,
+    type: Array as unknown as PropType<SceneExecutionRecordRange>,
     required: true,
   },
 })
@@ -147,6 +154,7 @@ const emit = defineEmits<{
 const { t: $t } = useI18n()
 
 function formatAction(value: SceneExecutionRecord['action']) {
+  if ((typeof value === 'string' ? value : value?.value) === 'execute') return $t('IotSceneLinkage.action.execute')
   return enumText(value, $t('IotSceneLinkage.action.execute'))
 }
 
@@ -259,6 +267,12 @@ function onRangeChange(value: [Dayjs, Dayjs] | [string, string] | null) {
   box-shadow: 0 0 0 4px #e8ffea;
 }
 
+.scene-record-timeline__node > i.scene-record-timeline__dot--default {
+  background: var(--ant-color-text-tertiary);
+  box-shadow: 0 0 0 4px var(--ant-color-fill-quaternary);
+}
+.scene-record-timeline__node > i.scene-record-timeline__dot--warning { background: var(--ant-color-warning); }
+.scene-record-timeline__node > i.scene-record-timeline__dot--processing { background: var(--ant-color-primary); }
 .scene-record-timeline__node > i.scene-record-timeline__dot--error {
   background: #f53f3f;
   box-shadow: 0 0 0 4px #ffece8;

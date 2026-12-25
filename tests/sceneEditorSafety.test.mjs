@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import ts from 'typescript'
 import * as vue from 'vue'
+import utils from './sceneFormUtils.mjs'
 import { parse } from 'vue/compiler-sfc'
 
 const require = createRequire(import.meta.url)
@@ -100,9 +101,13 @@ test('route guard handles clean, saving, repeated attempts, cancel, discard and 
     assert.strictEqual(h.routes.leave(), second)
     h.dialogs[1].config.onOk()
     assert.equal(await second, true)
-    h.guard.markSaved()
+    h.setDirty(false)
     assert.equal(h.routes.leave(), true)
-    assert.equal(h.dialogs.length, 2)
+    h.setDirty(true)
+    const later = h.routes.leave()
+    assert.equal(h.dialogs.length, 3)
+    h.dialogs[2].config.onCancel({ triggerCancel: true })
+    assert.equal(await later, false)
   } finally { h.cleanup() }
 })
 
@@ -207,13 +212,14 @@ function sfcBindings(file, names, context) {
   return new Function(...Object.keys(context), `${code}; return { ${names.join(',')} }`)(...Object.values(context))
 }
 
-function quickPickerOptions(triggers, actions) {
+function quickPickerOptions(triggers, actions, legacy = true) {
   const context = {
     ...load('triggerPickerOptions.ts'),
     computed: vue.computed, t: key => key, lockedTriggerProviders: vue.ref([]),
     triggerProviders: vue.ref(triggers.map(provider => ({ provider }))), supportedActions: vue.ref(actions),
     addDelay() {}, addNotifyAction() {},
-    props: { supportedTriggers: triggers, supportedActions: actions, showTimeRange: true },
+    PROCESS_EXECUTOR: 'thing-process',
+    props: { legacy, supportedTriggers: triggers, supportedActions: actions, showTimeRange: true },
   }
   const { triggerOptions, quickActions } = sfcBindings('index.vue', ['triggerOptions', 'actionEditors', 'quickActions'], context)
   const { conditionTypes } = sfcBindings('components/ConditionPickerModal.vue', ['conditionTypes'], context)
@@ -223,6 +229,18 @@ function quickPickerOptions(triggers, actions) {
     actions: quickActions.value.map(item => item.value),
   }
 }
+
+test('新建场景只展示入口比较和时间条件，旧查询动作仍受宿主能力约束', () => {
+  const triggers = ['device', 'alarm', 'metric', 'collector']
+  const actions = ['device-data', 'alarm-record-query', 'thing-process']
+  const picker = quickPickerOptions(triggers, actions, false)
+  assert.deepEqual(picker.conditions, ['timeRange', 'compare'])
+  assert.deepEqual(picker.actions, [])
+  assert.ok(picker.triggers.includes('metric'))
+  assert.ok(picker.triggers.includes('collector'))
+  assert.deepEqual(quickPickerOptions(triggers, ['device-data'], false).conditions, ['timeRange'])
+  assert.deepEqual(quickPickerOptions(triggers, actions, true).conditions, ['timeRange', 'deviceProperty', 'iotAlarmState'])
+})
 
 test('快速配置在没有设备和视觉来源时不显示通用告警或告警查询入口', () => {
   assert.deepEqual(quickPickerOptions([], []), {
@@ -386,7 +404,8 @@ test('failed detailed saves preserve the loaded baseline; only successful saves 
     hasUnsupportedLegacyAction: () => false, t: key => key, onlyMessage() {},
     mergeDetailedDraft: (_base, scene) => ({ ...scene }),
     persistCanonicalDraft: async () => { if (fail) throw new Error('save failed') },
-    leaveGuard: { markSaved: () => saved++ }, menuStore: { jumpPage: () => navigations++ },
+    detailedEditor: vue.ref({ revision: 'current', markClean: () => saved++ }),
+    savedCurrentRevision: unchanged => unchanged, menuStore: { jumpPage: () => navigations++ },
   })
   await saveDetailed({ name: '修改后的名称' })
   assert.equal(canonicalDraft.value.name, '原始名称')
@@ -420,4 +439,156 @@ test('cancelling a newly selected detailed trigger restores the exact draft and 
   assert.deepEqual(JSON.parse(JSON.stringify(data.value)), original)
   assert.equal(changes.dirty.value, false)
   assert.equal(triggerPending.value, false)
+})
+
+test('an unconfirmed operation protects a clean quick draft until it is discarded', () => {
+  const operations = { dirty: vue.ref(false) }
+  const { hasUnsavedChanges } = sfcBindings('index.vue', ['pendingQuickEdits', 'hasUnsavedChanges'], {
+    computed: vue.computed, loadingScene: vue.ref(false), modeResetDirty: vue.ref(false),
+    editorMode: vue.ref('quick'), nameEdit: vue.ref(), descriptionEdit: vue.ref(),
+    quickChanges: { dirty: vue.ref(false) }, comparisonIndex: vue.ref(), operations,
+  })
+  assert.equal(hasUnsavedChanges.value, false)
+  operations.dirty.value = true
+  assert.equal(hasUnsavedChanges.value, true)
+  operations.dirty.value = false
+  assert.equal(hasUnsavedChanges.value, false)
+})
+
+test('concurrent saves share the guard from the first await and release it on validation failure', async () => {
+  const saving = vue.ref(false)
+  let finish, attempts = 0
+  const { save } = sfcBindings('index.vue', ['save'], {
+    saving,
+    commitHeading: () => { attempts++; return new Promise(resolve => { finish = resolve }) },
+  })
+  const first = save()
+  const second = save()
+  assert.equal(attempts, 1)
+  finish(false)
+  await Promise.all([first, second])
+  assert.equal(saving.value, false)
+})
+
+test('saving an older revision keeps later edits and retries using the created scene ID', async () => {
+  const form = vue.reactive({ ...utils.defaultForm(), triggerKind: 'manual', name: 'A',
+    actions: [{ type: 'delay', time: 23, unit: 'seconds' }] })
+  utils.buildRequest(form)
+  assert.equal(form.branchId, undefined)
+  assert.equal(form.actions[0].actionId, undefined)
+  const delay = scene => {
+    const branch = scene.branches[0]
+    const action = branch.then[0].actions[0]
+    assert.ok(branch.branchId && action.actionId)
+    assert.equal(branch.branchId, form.branchId)
+    assert.equal(action.actionId, form.actions[0].actionId)
+    return action.delay.time
+  }
+  const quickChanges = draftHooks().useSceneDraftChanges(() => form)
+  quickChanges.markClean()
+  let release, submitted, edits = 0, creates = 0, navigations = 0
+  const gate = new Promise(resolve => { release = resolve })
+  const request = new Promise(resolve => { submitted = resolve })
+  const comparisonIndex = vue.ref(0), pendingQuickEdits = vue.ref(false)
+  const { save } = sfcBindings('index.vue', ['persistCanonicalDraft', 'savedCurrentRevision', 'save'], {
+    form, quickChanges, savedModifyTime: vue.ref(), saving: vue.ref(false), modeResetDirty: vue.ref(false), commitHeading: async () => true,
+    quickResetFromDetailed: vue.ref(false), ensureSceneCompatible: async () => true,
+    comparisonIndex, pendingQuickEdits, newComparison: vue.ref({ finish() {
+      form.name = 'Confirmed'
+      comparisonIndex.value = undefined
+      return true
+    } }),
+    operations: { prepareSave: async () => true, reading: vue.ref() }, loadSceneProviders() {},
+    validate: async () => true, resolveSceneConditionColumns: async () => ({}), withTriggerFields: async value => value,
+    mergeQuickDraft: (_, input) => input, buildRequest: utils.buildRequest, ensureSceneIds: utils.ensureSceneIds,
+    quickProjectionBase: vue.ref(), canonicalDraft: vue.ref(), t: key => key, onlyMessage() {},
+    menuStore: { jumpPage: () => navigations++ }, sceneRouteKey: vue.ref('list'),
+    createSceneLinkage: async scene => { creates++; submitted(delay(scene)); await gate; return { success: true, result: { id: 'created', modifyTime: 10 } } },
+    updateSceneLinkage: async (id, scene) => { assert.equal(id, 'created'); assert.equal(scene.modifyTime, 10); assert.equal(delay(scene), 26); edits++; return { success: edits > 1 } },
+  })
+  const pending = save()
+  assert.equal(await request, 23)
+  assert.equal(form.name, 'Confirmed')
+  form.actions[0].time = 26
+  release()
+  assert.equal(await pending, false)
+  assert.equal(navigations, 0)
+  assert.equal(quickChanges.dirty.value, true)
+  assert.equal(await save(), false)
+  assert.equal(quickChanges.dirty.value, true)
+  assert.equal(await save(), true)
+  assert.deepEqual([creates, edits, navigations], [1, 2, 1])
+  assert.equal(quickChanges.dirty.value, false)
+})
+
+test('both editors keep the last confirmed modification time and reject stale drafts', async () => {
+  const savedModifyTime = vue.ref(7), messages = [], sent = []
+  const { ensureSceneCompatible, persistCanonicalDraft } = sfcBindings('index.vue', ['ensureSceneCompatible', 'persistCanonicalDraft'], {
+    form: { id: 'scene' }, savedModifyTime, t: key => key, onlyMessage: key => messages.push(key),
+    getSceneDetail: async () => ({ result: { modifyTime: 10 } }),
+    updateSceneLinkage: async (_, body) => {
+      sent.push(body.modifyTime)
+      if (sent.length === 2) throw Error('Conflict')
+      return { success: true, result: { modifyTime: 8 } }
+    },
+  })
+  assert.equal(await persistCanonicalDraft({ modifyTime: 3 }), 'scene')
+  await assert.rejects(persistCanonicalDraft({}), /Conflict/)
+  assert.deepEqual(sent, [7, 8])
+  assert.equal(savedModifyTime.value, 8)
+  assert.equal(await ensureSceneCompatible('scene'), false)
+  assert.deepEqual(messages, ['IotSceneLinkage.message.modifiedElsewhere'])
+})
+
+test('known list states use the page locale even when the server supplies translated text', () => {
+  const { sceneStateLabel } = sfcBindings('../index.vue', ['stateValue', 'sceneStateLabel'], { t: key => key })
+  assert.equal(sceneStateLabel({ state: { value: 'started', text: '正常' } }), 'IotSceneLinkage.state.started')
+  assert.equal(sceneStateLabel({ state: 'disable' }), 'IotSceneLinkage.state.disable')
+  assert.equal(sceneStateLabel({ state: { value: 'other', text: 'Other' } }), 'Other')
+})
+
+test('toggle retains the confirmed direction, serializes per scene and requires server confirmation', async () => {
+  const pendingIds = vue.ref(new Set()), messages = []
+  let finish, calls = 0, reloads = 0, reads = 0
+  const { toggle } = sfcBindings('../index.vue', ['toggle'], {
+    pendingIds, stateValue: scene => scene.state, t: key => key,
+    getSceneDetail: async id => {
+      assert.equal(id, 'one')
+      reads++
+      if (reads === 1) throw new Error('unavailable')
+      return { success: true, result: { state: 'disable' } }
+    },
+    enableScene: () => { calls++; return new Promise(resolve => { finish = resolve }) },
+    disableScene: async () => { throw new Error('response lost after commit') },
+    onlyMessage: (_, level) => messages.push(level), reload: () => reloads++,
+  })
+  const scene = { id: 'one', state: 'disable', options: { editorMode: 'detail' }, branches: [{ process: {} }, { process: {} }] }
+  const first = toggle(scene, true)
+  await toggle(scene, true)
+  await new Promise(setImmediate)
+  assert.equal(calls, 1)
+  finish({ success: false })
+  await first
+  assert.equal(reloads, 1)
+  assert.equal(scene.state, 'disable')
+  assert.deepEqual(messages, ['error'])
+  const second = toggle(scene, true)
+  await new Promise(setImmediate)
+  finish({ success: true })
+  await second
+  assert.equal(scene.state, 'started')
+  await toggle(scene, true)
+  assert.equal(calls, 2)
+  assert.equal(reads, 1)
+  await toggle(scene, false)
+  assert.equal(reads, 2)
+  assert.equal(scene.state, 'disable')
+  assert.equal(reloads, 3)
+  assert.deepEqual(messages, ['error', 'success', 'warning'])
+  assert.equal(pendingIds.value.size, 0)
+})
+
+test('scene actions do not grant independent process management permissions', () => {
+  const menus = JSON.parse(readFileSync(new URL('../baseMenu.json', import.meta.url), 'utf8'))
+  assert.doesNotMatch(JSON.stringify(menus), /"permission":"process-execution"/)
 })

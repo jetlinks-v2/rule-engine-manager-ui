@@ -4,6 +4,7 @@ import type { TriggerPickerOption } from './components/TriggerPickerModal.vue'
 /** 快速、详细模式共享触发入口的顺序和文案，详细模式独有 Provider 接在这些入口之后。 */
 const SCENE_TRIGGER_CATEGORIES = {
   device: { icon: 'ApiOutlined', label: 'IotSceneLinkage.triggerCategory.device', description: 'IotSceneLinkage.triggerCategoryDesc.device' },
+  metric: { icon: 'LineChartOutlined', label: 'IotSceneLinkage.trigger.metric', description: 'IotSceneLinkage.triggerDesc.metric' },
   timer: { icon: 'ClockCircleOutlined', label: 'IotSceneLinkage.triggerCategory.timer', description: 'IotSceneLinkage.triggerCategoryDesc.timer' },
   'iot-alarm': { icon: 'AlertOutlined', label: 'IotSceneLinkage.triggerCategory.iotAlarm', description: 'IotSceneLinkage.triggerCategoryDesc.iotAlarm' },
   'visual-alarm': { icon: 'EyeOutlined', label: 'IotSceneLinkage.triggerCategory.visualAlarm', description: 'IotSceneLinkage.triggerCategoryDesc.visualAlarm' },

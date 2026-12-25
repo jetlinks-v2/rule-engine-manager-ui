@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import zh from '../locales/lang/zh.json'
 import en from '../locales/lang/en.json'
+import ja from '../locales/lang/ja.json'
 import { actionNodeSummaryParts, collectorNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
 import { quickTriggerSummaryParts } from '../views/SceneLinkage/editor/quickTriggerSummary'
 import { conditionNodeSummaryParts } from '../views/SceneLinkage/editor/conditionNodeSummary'
@@ -165,13 +166,14 @@ test('native collector periodic read/write and multi-trigger leaves retain sched
 })
 
 
-test('unary property/event conditions show only their operator in quick and native summaries', () => {
+test('report triggers and explicit unary conditions never display a stale comparison value', () => {
   for (const termType of ['isnull', 'notnull']) {
     const base = defaultForm()
     for (const kind of ['property', 'event'] as const) {
       const parts = quickTriggerSummaryParts({ ...base, triggerKind: kind, propertyName: '温度', termType, termValue: undefined, eventName: '事件', eventOutputName: '输出', eventTermType: termType, eventTermValue: 123 }, t)
       const text = summaryPartsText(parts)
-      assert.ok(text.includes(t(`IotSceneLinkage.term.${termType}`)))
+      if (kind === 'property' && termType === 'notnull') assert.ok(text.includes('上报温度'))
+      else assert.ok(text.includes(t(`IotSceneLinkage.term.${termType}`)))
       assert.ok(!text.includes('123'))
     }
     const parts = conditionNodeSummaryParts({ type: 'deviceProperty', productId: 'p', selector: 'fixed', selectorValues: [], propertyId: 'p', termType, value: 123 }, t)
@@ -303,4 +305,18 @@ test('device actions enrich metadata without removing supported complex properti
   const functions = toThingModelOptions([{ id: 'start', name: '启动', valueType: { type: 'object' }, inputs: [{ id: 'config' }], outputs: [{ id: 'state' }] }], 'function', true)
   assert.equal(functions[0].inputCount, 1)
   assert.equal(functions[0].outputCount, 1)
+})
+
+test('localized trigger sentences preserve word order, units and unary conditions', () => {
+  const form = { ...defaultForm(), triggerKind: 'property' as const, propertyName: 'T', termType: 'gt', termValue: 0 }
+  const summary = (messages: Record<string, string>) => summaryPartsText(quickTriggerSummaryParts(form, translate(messages), { target: 'A' }))
+  assert.equal(summary(zh), 'A的T大于0')
+  assert.equal(summary(en), "A's T is greater than 0")
+  assert.equal(summary(ja), 'AのTが0より大きい')
+  form.termType = 'notnull'
+  assert.equal(summary(zh), 'A上报T')
+  assert.equal(summary(ja), 'A が T を報告')
+  assert.equal(summary(en), 'A reports T')
+  form.termType = 'isnull'
+  assert.equal(summary(zh), 'A的T为空')
 })

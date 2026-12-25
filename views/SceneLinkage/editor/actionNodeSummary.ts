@@ -1,10 +1,13 @@
+import { sceneUnitLabel } from './thingModel'
 import { deviceScopeSummaryParts } from './deviceScopeLabel'
+import { PROCESS_EXECUTOR } from '../utils'
+import { processText, readProcess } from '@jetlinks-web-core/components/ProcessEditor/model'
 import type { SceneRuleRecord } from './editorMode'
 import { getNotificationSummary } from './notificationSummary'
 import type { SceneNotifyMethod, SceneNotifyUser } from '../../../api/scene-linkage'
 import { localizedSummaryParts, summaryField, summaryPlainText, summaryText, validSummaryParts, summaryPartsText, type SummaryPart, type SummaryTranslate } from './summaryParts'
 
-type SummaryContext = { users?: SceneNotifyUser[]; methods?: SceneNotifyMethod[]; providerName?: string }
+type SummaryContext = { presentations?: Parameters<typeof processText>[2]; users?: SceneNotifyUser[]; methods?: SceneNotifyMethod[]; providerName?: string }
 const record = (value: unknown): SceneRuleRecord => value && typeof value === 'object' && !Array.isArray(value) ? value as SceneRuleRecord : {}
 const firstText = (...values: unknown[]) => values.map(summaryText).find(Boolean) || ''
 
@@ -48,6 +51,11 @@ export function notificationSummaryParts(notification: { method: string; recipie
 /** 按原生动作模型生成只读摘要；名称来自 options，执行参数和未知扩展字段从不回写。 */
 export function actionNodeSummaryParts(action: SceneRuleRecord, t: SummaryTranslate, context: SummaryContext = {}): SummaryPart[] {
   const executor = String(action.executor || '')
+  if (executor === PROCESS_EXECUTOR) {
+    const steps = readProcess(action.configuration, action.options)
+    return steps ? [summaryField(processText(steps, t, context.presentations, sceneUnitLabel))]
+      : [summaryPlainText(t('IotSceneLinkage.operations.unavailable'))]
+  }
   const options = record(action.options)
   const fallback = t('IotSceneLinkage.detail.previewUnconfigured')
   if (executor === 'sceneNotify') return notificationSummaryParts(getNotificationSummary(action.configuration, options, t, context.users, context.methods), t)

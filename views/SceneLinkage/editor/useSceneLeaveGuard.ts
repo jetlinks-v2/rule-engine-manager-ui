@@ -8,6 +8,7 @@ export function useSceneDraftChanges(draft: () => unknown) {
   const baseline = ref<string>()
   const snapshot = computed(() => sceneDraftSnapshot(draft()))
   return {
+    snapshot,
     dirty: computed(() => baseline.value !== undefined && snapshot.value !== baseline.value),
     markClean: () => { baseline.value = snapshot.value },
   }
@@ -15,12 +16,10 @@ export function useSceneDraftChanges(draft: () => unknown) {
 
 /** 由路由统一拦截页内返回、取消、菜单和浏览器后退，避免同一次离开重复确认。 */
 export function useSceneLeaveGuard(dirty: () => boolean, saving: () => boolean, t: (key: string) => string, saveChanges: () => Promise<boolean>) {
-  let saved = false
   let active = true
   let pending: { promise: Promise<boolean>; finish: (accepted: boolean) => void; dialog?: ReturnType<typeof Modal.confirm> } | undefined
 
   function confirmLeave(): boolean | Promise<boolean> {
-    if (saved) return true
     if (saving()) return false
     if (!dirty()) return true
     if (pending) return pending.promise
@@ -62,7 +61,7 @@ export function useSceneLeaveGuard(dirty: () => boolean, saving: () => boolean, 
   onActivated(() => { active = true })
   onDeactivated(() => { active = false })
   function beforeUnload(event: BeforeUnloadEvent) {
-    if (active && !saved && (dirty() || saving())) { event.preventDefault(); event.returnValue = '' }
+    if (active && (dirty() || saving())) { event.preventDefault(); event.returnValue = '' }
   }
   window.addEventListener('beforeunload', beforeUnload)
   onScopeDispose(() => {
@@ -71,5 +70,5 @@ export function useSceneLeaveGuard(dirty: () => boolean, saving: () => boolean, 
     decision?.finish(false)
     decision?.dialog?.destroy()
   })
-  return { confirmLeave, markSaved: () => { saved = true } }
+  return { confirmLeave }
 }

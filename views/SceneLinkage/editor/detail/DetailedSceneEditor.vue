@@ -1,5 +1,5 @@
 <template>
-  <main class="detailed-scene-editor">
+  <main class="detailed-scene-editor" :inert="saving || undefined">
     <!-- 原版动作会主动通知 change，显式使用 submit，让保存时的 validate() 统一执行校验。 -->
     <a-form ref="sceneForm" :model="data" validate-trigger="submit" :validate-on-rule-change="false" :colon="false" layout="vertical" class="detailed-scene-editor__form">
       <SceneEditorWorkspace mode="detail" :show-mode-switch="showModeSwitch" :saving="saving" v-model:description="data.description" @back="$emit('cancel')" @switch-mode="switchToQuick">
@@ -422,7 +422,7 @@ async function save() {
   if (draft) emit('save', draft)
 }
 
-defineExpose({ validateDraft })
+defineExpose({ validateDraft, revision: draftChanges.snapshot, markClean: draftChanges.markClean })
 
 function switchToQuick() {
   emit('switch-mode', 'quick', getDraft())

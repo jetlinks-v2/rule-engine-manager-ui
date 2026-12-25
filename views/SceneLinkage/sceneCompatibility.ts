@@ -1,5 +1,8 @@
-import { AI_EVENT_RESULT_COLUMNS } from './utils'
+import { decodeBranch } from './editor/operations/conditions'
+import { PROCESS_EXECUTOR, AI_EVENT_RESULT_COLUMNS, isManualTimeRangeGate } from './utils'
+import { cloneDeep } from 'lodash-es'
 import { resolveInitialEditorMode } from './editor/editorMode'
+import { readProcess } from '@jetlinks-web-core/components/ProcessEditor/model'
 export { hasUnsupportedLegacyAlarmAction } from './sceneRule'
 
 export interface SceneCompatibilityResult {
@@ -9,20 +12,13 @@ export interface SceneCompatibilityResult {
 
 type SceneRecord = Record<string, any>
 
-const SUPPORTED_TRIGGERS = new Set(['manual', 'timer', 'device', 'alarm', 'ai-event', 'collector', 'multi'])
+const SUPPORTED_TRIGGERS = new Set(['manual', 'timer', 'device', 'alarm', 'ai-event', 'collector', 'metric', 'multi'])
 const SUPPORTED_DEVICE_OPERATORS = new Set(['reportProperty', 'reportEvent', 'online', 'offline', 'state'])
-const SUPPORTED_ACTIONS = new Set(['delay', 'device', 'sceneNotify', 'collector', 'device-data', 'alarm-record-query'])
-const TEMPLATE_OMIT_KEYS = new Set([
-  'id',
-  'branchId',
-  'actionId',
-  'createTime',
-  'creatorId',
-  'creatorName',
-  'modifierId',
-  'modifyTime',
-  'modifierName',
-])
+const SUPPORTED_ACTIONS = new Set(['delay', 'device', 'sceneNotify', 'collector', 'device-data', 'alarm-record-query', PROCESS_EXECUTOR])
+const SCENE_INSTANCE_KEYS = [
+  'id', 'createTime', 'creatorId', 'creatorName', 'modifierId', 'modifyTime', 'modifierName',
+  'state', 'startTime', 'executionCount', 'lastExecutionTime', 'runtimeInfo',
+]
 
 const isRecord = (value: unknown): value is SceneRecord => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 
@@ -76,6 +72,12 @@ export function isValidCollectorAction(config: unknown): boolean {
     || (config.handlerType === 'write' && config.value !== undefined && config.value !== null && config.value !== '')
 }
 
+function validLeafCondition(item: SceneRecord) {
+  const decoded = decodeBranch(item)
+  return !!decoded?.reading && !decoded.rows.length && !asArray(item.terms).length
+    && ['reportProperty', 'reportEvent'].includes(item.trigger.device?.operation?.operator)
+}
+
 function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
   const type = String(trigger.type || '')
   if (!SUPPORTED_TRIGGERS.has(type)) return unsupported('IotSceneLinkage.message.unsupportedTrigger')
@@ -93,8 +95,9 @@ function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
   if (type === 'multi') {
     const triggers = asArray(trigger.multi?.triggers)
     if (!triggers.length || triggers.some(item => !isRecord(item.trigger)
-      || item.trigger.type === 'collector'
+      || item.trigger.type === 'collector' || item.trigger.type === 'metric'
       || !validateTrigger(item.trigger).supported
+      || (item.condition != null && !validLeafCondition(item))
       || asArray(item.terms).some(term => !isSupportedTerm(term)))) {
       return unsupported('IotSceneLinkage.message.unsupportedTrigger')
     }
@@ -104,9 +107,21 @@ function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
 
 function validateActions(branch: SceneRecord): SceneCompatibilityResult {
   const groups = asArray(branch.then)
+  if (branch.process != null) {
+    if (groups.length) return unsupported('IotSceneLinkage.message.unsupportedBranch')
+    return readProcess(branch.process, branch.options?.processOptions)
+      ? { supported: true } : unsupported('IotSceneLinkage.operations.unavailable')
+  }
   if (groups.length !== 1 || groups[0].parallel === true) return unsupported('IotSceneLinkage.message.unsupportedBranch')
 
   const actions = asArray(groups[0].actions)
+  const process = actions.find(action => action.executor === PROCESS_EXECUTOR)
+  if (branch.condition && (!process || actions.length !== 1)) return unsupported('IotSceneLinkage.message.unsupportedCondition')
+  if (process && (actions.at(-1) !== process || !readProcess(process.configuration, process.options)
+    || asArray(process.terms).length || actions.slice(0, -1).some(item =>
+      !isManualTimeRangeGate(item) && !['device-data', 'alarm-record-query'].includes(item.executor)))) {
+    return unsupported('IotSceneLinkage.operations.unavailable')
+  }
   if (actions.some(action => !SUPPORTED_ACTIONS.has(String(action.executor || ''))
     || (action.executor === 'collector' && !isValidCollectorAction(action.collector)))) {
     return unsupported('IotSceneLinkage.message.unsupportedAction')
@@ -137,8 +152,12 @@ export function getSceneCompatibility(scene: unknown): SceneCompatibilityResult 
   if (!triggerResult.supported) return triggerResult
 
   const branches = asArray(scene.branches)
+  if (asArray(scene.actions).length) return unsupported('IotSceneLinkage.message.unsupportedBranch')
   if (branches.length !== 1) return unsupported('IotSceneLinkage.message.unsupportedBranch')
-  if (asArray(branches[0].when).some(term => !isSupportedTerm(term))) {
+  const decoded = decodeBranch(branches[0])
+  if (!decoded || (decoded.reading && (!['reportProperty', 'reportEvent'].includes(scene.trigger.device?.operation?.operator)
+    || asArray(branches[0].when).some(term => !isTimeTerm(term))))
+    || asArray(branches[0].when).some(term => !isSupportedTerm(term))) {
     return unsupported('IotSceneLinkage.message.unsupportedCondition')
   }
   return validateActions(branches[0])
@@ -149,26 +168,30 @@ export function getSceneCompatibility(scene: unknown): SceneCompatibilityResult 
  */
 export function toSceneTemplate(scene: unknown): unknown {
   if (Array.isArray(scene)) return scene.map(toSceneTemplate)
-  const template = stripTemplateInstanceFields(scene)
-  if (isRecord(template)) {
-    // 只裁剪场景顶层统计，保留嵌套物模型参数或扩展配置中的同名业务字段。
-    delete template.executionCount
-    delete template.lastExecutionTime
-    delete template.runtimeInfo
+  if (!isRecord(scene)) return scene
+  const template = cloneDeep(scene)
+  // 仅清理所属节点的实例字段。表达式、动作绑定和编辑标签里的 id 均属于业务配置。
+  for (const key of SCENE_INSTANCE_KEYS) delete template[key]
+  for (const action of asArray(template.actions)) delete action.actionId
+  for (const branch of asArray(template.branches)) {
+    delete branch.branchId
+    for (const group of asArray(branch.then)) {
+      for (const action of asArray(group.actions)) delete action.actionId
+    }
   }
   return template
 }
 
-/** 递归复制模板中的规则配置，保留既有实例和审计字段的裁剪规则。 */
-function stripTemplateInstanceFields(scene: unknown): unknown {
-  if (Array.isArray(scene)) return scene.map(stripTemplateInstanceFields)
-  if (!isRecord(scene)) return scene
-  return Object.entries(scene).reduce<SceneRecord>((result, [key, value]) => {
-    if (!TEMPLATE_OMIT_KEYS.has(key)) result[key] = Array.isArray(value)
-      ? value.map(item => isRecord(item) || Array.isArray(item) ? stripTemplateInstanceFields(item) : item)
-      : isRecord(value) ? stripTemplateInstanceFields(value) : value
-    return result
-  }, {})
+/** 旧格式可回读和维护，导入会创建新场景，必须符合新建入口的动作契约。 */
+export function canCreateFromTemplate(scene: SceneRecord) {
+  const branches = asArray(scene.branches)
+  if (branches.some(branch => branch.process != null)) {
+    return !asArray(scene.actions).length && branches.every(branch =>
+      branch.process != null && !asArray(branch.then).length && validateActions(branch).supported)
+  }
+  const actions = [...asArray(scene.actions), ...branches
+    .flatMap(branch => asArray(branch.then).flatMap(group => asArray(group.actions)))]
+  return actions.length > 0 && actions.every(action => action.executor === PROCESS_EXECUTOR)
 }
 
 /**

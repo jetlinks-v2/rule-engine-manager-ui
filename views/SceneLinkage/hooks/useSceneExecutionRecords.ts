@@ -1,7 +1,7 @@
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef } from 'vue'
 import dayjs, { type Dayjs } from 'dayjs'
 import { querySceneContextRecords, querySceneRecordsByScene } from '../../../api/scene-linkage'
-import { normalizeResult } from '../utils'
+import { PROCESS_EXECUTOR, normalizeResult } from '../utils'
 
 export interface SceneExecutionRecord {
   id: string
@@ -9,10 +9,41 @@ export interface SceneExecutionRecord {
   createTime?: number | string
   timestamp?: number | string
   nodeName?: string
+  executor?: string
+  attrs?: { processResult?: string; processExecutionId?: string; ruleActionSummary?: { processResult?: string; processExecutionId?: string } }
+  cancel?: boolean
   action?: string | { value?: string, text?: string }
   useNanos?: number | string
   hasError?: boolean
   errorDetail?: string
+}
+
+export function isProcessRecord(record: SceneExecutionRecord) {
+  const action = typeof record.action === 'string' ? record.action : record.action?.value
+  return record.executor === PROCESS_EXECUTOR || (record.executor === 'scene' && action === PROCESS_EXECUTOR)
+}
+
+export function canRefreshResult(record: SceneExecutionRecord) {
+  const attrs = record.attrs
+  const id = attrs?.processExecutionId ?? attrs?.ruleActionSummary?.processExecutionId
+  return !!id && isProcessRecord(record) && recordState(record).status === 'warning'
+}
+
+/** 触发记录只能证明已触发。过程没有结果证据时保留待确认状态。 */
+export function recordState(record: SceneExecutionRecord) {
+  if (record.hasError || record.cancel) return { status: 'error', text: 'IotSceneLinkage.record.failed' }
+  if (isProcessRecord(record)) {
+    const result = record.attrs?.processResult ?? record.attrs?.ruleActionSummary?.processResult
+    if (result === 'unavailable') return { status: 'warning', text: 'IotSceneLinkage.operations.unavailableResult' }
+    if (result === 'attention') return { status: 'warning', text: 'IotSceneLinkage.operations.attention' }
+    if (result === 'completed') return { status: 'success', text: 'IotSceneLinkage.operations.completed' }
+    if (result === 'failed') return { status: 'error', text: 'IotSceneLinkage.operations.failed' }
+    // 以受理为完成条件时不能推断业务成功，也没有后续结果可等待。
+    if (result === 'accepted') return { status: 'default', text: 'IotSceneLinkage.operations.accepted' }
+    return { status: 'warning', text: 'IotSceneLinkage.operations.pending' }
+  }
+  if (record.executor === 'scene') return { status: 'processing', text: 'IotSceneLinkage.operations.triggered' }
+  return { status: 'success', text: 'IotSceneLinkage.record.success' }
 }
 
 export interface SceneExecutionRecordState {
@@ -50,7 +81,7 @@ export function useSceneExecutionRecords() {
   const detailLoading = ref(false)
   const detailError = ref(false)
   const detailRecords = ref<SceneExecutionRecord[]>([])
-  const range = ref<SceneExecutionRecordRange>(createDefaultRange())
+  const range = shallowRef<SceneExecutionRecordRange>(createDefaultRange())
   let listRequestVersion = 0
   let detailRequestVersion = 0
   const pageSize = 10
@@ -142,6 +173,7 @@ export function useSceneExecutionRecords() {
 
     expandedContextId.value = record.contextId
     expandedRecord.value = record
+    detailRecords.value = []
     await loadDetail(record)
   }
 
@@ -156,7 +188,6 @@ export function useSceneExecutionRecords() {
     const currentSceneId = sceneId.value
     detailLoading.value = true
     detailError.value = false
-    detailRecords.value = []
     try {
       const result = normalizeResult<SceneExecutionRecord>(await querySceneContextRecords(currentSceneId, record.contextId, {
         paging: false,

@@ -1,5 +1,5 @@
 import { computed, ref, watch, type Ref } from 'vue'
-import { applyMultiTriggerForm, defaultMultiTriggerForm, MULTI_TRIGGER_PROVIDERS, toMultiTriggerForm, type SceneLinkageForm, type SceneTriggerKind } from '../utils'
+import { triggerProvider, applyMultiTriggerForm, defaultMultiTriggerForm, MULTI_TRIGGER_PROVIDERS, toMultiTriggerForm, type SceneLinkageForm, type SceneTriggerKind } from '../utils'
 
 export const useMultiSceneTrigger = (
   form: SceneLinkageForm,
@@ -8,9 +8,6 @@ export const useMultiSceneTrigger = (
   isEditing: () => boolean,
   clearTrigger: () => void,
 ) => {
-  const triggerProvider = (kind: SceneTriggerKind) => ['repeat', 'date', 'interval'].includes(kind)
-    ? 'timer'
-    : ['property', 'event', 'online', 'offline', 'state'].includes(kind) ? 'device' : kind
   const activeMultiTriggerIndex = ref(0)
   const addingMultiTrigger = ref(false)
   let applyingMultiTrigger = false
