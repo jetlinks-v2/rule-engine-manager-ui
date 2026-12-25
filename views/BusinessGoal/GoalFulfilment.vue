@@ -49,6 +49,13 @@
             <span v-if="assessed">{{ t('unitPicker') }} · {{ assessed.id }}</span>
             <small>{{ t('proofCutoff', { date: new Date(comparison.comparison.asOf).toLocaleString(locale) }) }}</small>
           </a-space>
+          <template v-if="action">
+            <span v-if="action.fulfilledAt != null">
+              {{ t('fulfilled') }} {{ new Date(action.fulfilledAt).toLocaleString(locale) }} · {{ t(action.late ? 'trace_late' : 'traceTimely') }}
+              <span v-if="!action.windows.some(w => w.window === 'after')"> · {{ t('actionWaiting') }}</span>
+            </span>
+            <span v-else>{{ t('actionUnavailable') }}</span>
+          </template>
           <a-alert v-if="comparison.comparison.limited || !pairs.size" type="info" show-icon
                    :message="t(comparison.comparison.limited ? 'comparisonLimit' : 'comparisonShort')" />
         </a-space>
@@ -75,7 +82,7 @@
         <a-empty v-if="page.complete && !page.items.length && !page.next && !continued" :description="t(attention ? 'noReason' : 'noPeriods')" />
         <small v-if="continued && !page.items.length && !page.next">{{ t('endOfHistory') }}</small>
         </template>
-        <article v-for="{ row, pair } in rows" :key="JSON.stringify([row.goalId, row.start, row.end])">
+        <article v-for="{ row, pair, observation } in rows" :key="JSON.stringify([row.goalId, row.start, row.end])">
           <a-space wrap>
             <a-tag v-if="row.settled != null" :color="row.settled ? 'success' : 'warning'">{{ t(row.settled ? 'settled' : 'unsettled') }}</a-tag>
             <strong>{{ row.name }}</strong>
@@ -84,6 +91,10 @@
             <span>{{ date(row.start, row.zone) }} – {{ date(row.end - 1, row.zone) }} · {{ row.zone }}</span>
             <a-tag v-if="!row.parts.some(p => p.unitScope && p.unitScope !== 'expected')" :color="row.state === 'missing' ? 'warning' : 'default'">{{ t('period_' + row.state) }}</a-tag>
           </a-space>
+          <div v-if="observation">
+            {{ t('actionPeriod_' + observation.window) }}
+            <strong v-if="observation.achievedRun && observation.achievedRun >= 2">{{ t('actionRun', { n: observation.achievedRun }) }}</strong>
+          </div>
           <div v-if="pair" class="comparison">
             <a-space wrap>
               <a-tag :color="pair.state === 'comparable' ? 'blue' : 'default'">{{ t('comparison_' + pair.state) }}</a-tag>
@@ -137,7 +148,8 @@
         <a-button v-if="!comparison && page.next" :loading="busy" @click="load(page.next)">{{ t('more') }}</a-button>
       </template>
     </a-space>
-    <GoalReviews v-if="report" :goal="report.goal" :report="report.id" :original="report.original"
+    <GoalReviews v-if="report" :resume="report.resume" :goal="report.goal" :report="report.id" :original="report.original"
+                 :follow-enabled="capabilities?.includes('actionFollowUp') && capabilities?.includes('periodComparison')" @follow="follow"
                  :trace-enabled="capabilities?.includes('deviationTrace')" :assessed="assessed"
                  :previous-review-id="report.previousReviewId" :busy="false" :editable="!!report.original && editable" @denied="deny" @refresh="returned" />
   </a-drawer>
@@ -153,8 +165,9 @@ const props = defineProps<{ items: Summary[]; selected?: string; disabled: boole
 const emit = defineEmits<{ (event: 'denied' | 'refresh'): void }>()
 const { t, locale, open, mode, ids, type, id, dates, owners, continued,
     filterUnit, unitType, unit, units, summaryRequested, verifyUnit, attention, original, returned, focus, types, objects, busy,
-    error, page, report, query, show, close, deny, rows, pairs, compare, comparison, assessed,
+    error, page, report, query, show, close, deny, rows, pairs, compare, comparison, assessed, action, follow,
     load, showReport, date, proofs } = useGoalFulfilment(props, emit)
+defineExpose({ follow })
 function signed(value: number, row: FulfilmentPage['items'][number]) {
   const reading = row.parts.find(part => part.latest?.reading)?.latest?.reading
   const unit = !reading || ['%', 'percent'].includes(reading.unit?.trim()) ? t('percentagePoints') : reading.unit
