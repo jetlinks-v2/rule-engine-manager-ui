@@ -540,23 +540,24 @@ test('both editors keep the last confirmed modification time and reject stale dr
   assert.deepEqual(messages, ['IotSceneLinkage.message.modifiedElsewhere'])
 })
 
+test('known list states use the page locale even when the server supplies translated text', () => {
+  const { sceneStateLabel } = sfcBindings('../index.vue', ['stateValue', 'sceneStateLabel'], { t: key => key })
+  assert.equal(sceneStateLabel({ state: { value: 'started', text: '正常' } }), 'IotSceneLinkage.state.started')
+  assert.equal(sceneStateLabel({ state: 'disable' }), 'IotSceneLinkage.state.disable')
+  assert.equal(sceneStateLabel({ state: { value: 'other', text: 'Other' } }), 'Other')
+})
+
 test('toggle retains the confirmed direction, serializes per scene and requires server confirmation', async () => {
   const pendingIds = vue.ref(new Set()), messages = []
   let finish, calls = 0, reloads = 0
   const { toggle } = sfcBindings('../index.vue', ['toggle'], {
     pendingIds, stateValue: scene => scene.state, t: key => key,
-    getSceneDetail: async () => ({ result: { trigger: { type: 'manual' }, branches: [{ process: {} }] } }),
-    checkSceneOperations: detail => detail.branches[0].process && allowed,
+    getSceneDetail: () => { throw new Error('Activation must not load the quick editor') },
     enableScene: () => { calls++; return new Promise(resolve => { finish = resolve }) },
     disableScene: () => { throw new Error('stale enable must never disable') },
     onlyMessage: (_, level) => messages.push(level), reload: () => reloads++,
   })
-  const scene = { id: 'one', state: 'disable' }
-  let allowed = false
-  await toggle(scene, true)
-  assert.equal(calls, 0)
-  assert.deepEqual(messages.splice(0), ['warning'])
-  allowed = true
+  const scene = { id: 'one', state: 'disable', options: { editorMode: 'detail' }, branches: [{ process: {} }, { process: {} }] }
   const first = toggle(scene, true)
   await toggle(scene, true)
   await new Promise(setImmediate)

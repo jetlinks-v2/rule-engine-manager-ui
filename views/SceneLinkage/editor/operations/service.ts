@@ -1,22 +1,14 @@
 import { sourceScalarType } from '@jetlinks-web-core/data-capability/sourceSchema'
 import { comparable, matchesTrigger, triggerComparison, triggerField, type Operand } from './conditions'
-import { querySceneTriggerFields, querySceneSupportedActions, querySceneSupportedTriggers, type SceneProviderInfo, type SceneTriggerField } from '../../../../api/scene-linkage'
+import { querySceneTriggerFields, type SceneProviderInfo, type SceneTriggerField } from '../../../../api/scene-linkage'
 import { toThingModelOptions } from '../thingModel'
-import { getSceneCompatibility } from '../../sceneCompatibility'
-import { sceneProcess, processHost, buildTrigger, fixedTriggerDevice, hasTriggerTerm, normalizeResult, toForm, triggerProvider, type SceneLinkageForm } from '../../utils'
+import { buildTrigger, fixedTriggerDevice, hasTriggerTerm, normalizeResult, triggerProvider, type SceneLinkageForm } from '../../utils'
 import type { ObjectPropertyMetadata } from '@jetlinks-web-core/components'
 import type { MetricConfig } from '../../../../components/Metric/types'
 import {
-  sameReading, integerSource, flatten, inputField, readProcess, validateProcess, SUBJECT, targetReader,
+  sameReading, integerSource, inputField, SUBJECT, targetReader,
   type Step, type OperationTarget, type Reading, type TriggerObject,
 } from '@jetlinks-web-core/components/ProcessEditor/model'
-
-interface SavedAction { executor?: string; configuration?: Record<string, unknown>; options?: unknown }
-interface SavedRule {
-  options?: { editorMode?: string }
-  actions?: SavedAction[]
-  branches?: { condition?: unknown; process?: Record<string, unknown>; options?: { processOptions?: unknown }; then?: { actions?: SavedAction[] }[] }[]
-}
 
 export interface TriggerEventMetadata {
   id: string
@@ -113,43 +105,6 @@ export async function withTriggerFields(form: SceneLinkageForm) {
     return { ...item, triggerReading: reading }
   }))
   return { ...form, multiTriggers }
-}
-
-export async function checkSceneOperations(scene: SavedRule) {
-  const embedded = scene.branches?.some(branch => branch.process != null || branch.condition != null)
-  if (!embedded && scene.options?.editorMode !== 'quick') return true
-  try {
-    if (embedded && !getSceneCompatibility(scene).supported) return false
-    const form = await withTriggerFields(toForm(scene))
-    if (form.triggerKind === 'metric') {
-      if (!form.metric?.configId || !form.metric.outputId) return false
-      form.metric = await currentMetric(form.metric)
-      if (!form.metric) return false
-    }
-    const process = sceneProcess(form)
-    if (!process) return true
-    if (form.process ? form.actions.length : form.actions.length !== 1) return false
-    const provider = processHost(normalizeResult<SceneProviderInfo>(await querySceneSupportedActions()).data)
-    if (!provider) return false
-    const blocks = readProcess(process.config, process.options)
-    if (!blocks) return false
-    const steps = flatten(blocks)
-    if (!provider.inputs && steps.some(step => 'kind' in step)) return false
-    const reliable = process.config?.reliable === true
-    if (reliable && !provider.reliable) return false
-    let reading: Reading | undefined
-    if (hasReadingBinding(form, steps)) {
-      reading = await loadReading(readingSource(form))
-      if (!reading) return false
-    }
-    const dynamic = steps.some(step => step.target.id === SUBJECT)
-      || form.comparisons.some(({ left, right }) => left.object?.objectId === SUBJECT
-        || ('object' in right && right.object?.objectId === SUBJECT))
-    const subject = dynamic ? triggerObject(form, normalizeResult<SceneProviderInfo>(await querySceneSupportedTriggers()).data) : undefined
-    const read = targetReader(subject)
-    if (!await checkConditions(form, reading, read)) return false
-    return !(await validateProcess(blocks, read, reading, reliable)).issue
-  } catch { return false }
 }
 
 /** 当前对象由服务端触发声明绑定。单实例配置只补充预览起点。 */

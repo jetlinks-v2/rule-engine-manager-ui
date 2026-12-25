@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { computed, effectScope, nextTick, reactive, ref } from 'vue'
-import { buildRequest, toMultiTriggerForm, defaultForm, fixedTriggerDevice, processHost, toForm } from '../views/SceneLinkage/utils'
+import { buildRequest, toMultiTriggerForm, defaultForm, fixedTriggerDevice, processHost, normalizeResult, toForm } from '../views/SceneLinkage/utils'
 import { getValueOptions } from '../views/SceneLinkage/editor/thingModel'
 import { mergeQuickDraft } from '../views/SceneLinkage/editor/editorMode'
 import { actionNodeSummaryParts } from '../views/SceneLinkage/editor/actionNodeSummary'
@@ -18,8 +18,9 @@ import { parseProductMetadata, useProductMetadata } from '../views/SceneLinkage/
 import coreMessages from '../../../jetlinks-web-core/src/locales/lang/zh.json'
 import sceneMessages from '../locales/lang/zh.json'
 import { comparable, comparisonText, encodeConditions, decodeConditions, triggerField, type Operand } from '../views/SceneLinkage/editor/operations/conditions'
-import { usesTriggerReading, withTriggerFields, checkConditions, checkSceneOperations, triggerObject, triggerFieldOptions } from '../views/SceneLinkage/editor/operations/service'
+import { usesTriggerReading, withTriggerFields, checkConditions, triggerObject, triggerFieldOptions } from '../views/SceneLinkage/editor/operations/service'
 import { useSceneOperations } from '../views/SceneLinkage/editor/operations/useSceneOperations'
+import { querySceneSupportedActions, type SceneProviderInfo } from '../api/scene-linkage'
 import { setSceneTestRequestHandler } from './sceneTestHttp'
 
 const reading = { path: ['properties', 'temperature'], id: 'temperature', name: '实测温度', type: 'number' as const, unit: 'celsius' }
@@ -113,7 +114,22 @@ test('old automation requirements reopen without mutating input or dropping othe
   assert.equal(readSequence(config, options), undefined)
 })
 
-test('enabling checks both target declarations and the current reading again, leaving old actions alone', async t => {
+// Exercise the same editor that opens and validates saved drafts before saving.
+async function validateDraft(scene: ReturnType<typeof request>) {
+  const providers = normalizeResult<SceneProviderInfo>(await querySceneSupportedActions()).data
+  if (!processHost(providers)) return false
+  const scope = effectScope()
+  try {
+    const form = reactive(toForm(scene))
+    const editor = scope.run(() => useSceneOperations(form, computed(() => providers)))!
+    await new Promise(resolve => setImmediate(resolve))
+    return await editor.validate()
+  } finally {
+    scope.stop()
+  }
+}
+
+test('editing rechecks target declarations and current readings', async t => {
   const scene = request()
   const calls: string[] = []
   let enabled = true, installed = true, unit = 'celsius', inputType = 'double', sourceType = 'double'
@@ -137,22 +153,21 @@ test('enabling checks both target declarations and the current reading again, le
     }
   })
   t.after(() => setSceneTestRequestHandler())
-  assert.equal(await checkSceneOperations({ options: { editorMode: 'quick' }, actions: [{ executor: 'device' }] }), true)
   assert.deepEqual(calls, [])
-  assert.equal(await checkSceneOperations(scene), true)
+  assert.equal(await validateDraft(scene), true)
   assert.equal(calls.length, 4)
   inputType = 'int'
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   sourceType = 'long'
-  assert.equal(await checkSceneOperations(scene), true)
+  assert.equal(await validateDraft(scene), true)
   enabled = false
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   enabled = true
   unit = 'watt'
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   installed = false
   calls.length = 0
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   assert.deepEqual(calls, ['/scene/action/supports'])
 })
 
@@ -363,13 +378,13 @@ test('only a saved legacy step can use an old source without an explicit automat
     throw Error(String(url))
   })
   t.after(() => setSceneTestRequestHandler())
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   migrateBack(steps.step2)
-  assert.equal(await checkSceneOperations(scene), true)
+  assert.equal(await validateDraft(scene), true)
   Object.assign(expands, { automatable: false })
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   Object.assign(expands, { automatable: true })
-  assert.equal(await checkSceneOperations(scene), true)
+  assert.equal(await validateDraft(scene), true)
 })
 
 test('reliable submission needs host support and a current protocol on every target', async t => {
@@ -390,21 +405,21 @@ test('reliable submission needs host support and a current protocol on every tar
     throw Error(String(url))
   })
   t.after(() => setSceneTestRequestHandler())
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   host = true
-  assert.equal(await checkSceneOperations(scene), true)
+  assert.equal(await validateDraft(scene), true)
   for (const flag of ['objectTypeQuery', 'batchOnly', 'dataPreparation']) {
     model = pumpModel({ lookup: 'status' })
     Object.assign(model.metadata.functions[1].expands, { [flag]: true })
-    assert.equal(await checkSceneOperations(scene), false)
+    assert.equal(await validateDraft(scene), false)
   }
   model = pumpModel({ lookup: 'status' }, 'action')
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   model = pumpModel({})
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   assert.equal(entry.configuration.reliable, true)
   entry.configuration.reliable = false
-  assert.equal(await checkSceneOperations(scene), true)
+  assert.equal(await validateDraft(scene), true)
 })
 
 test('only explicit capabilities of the process provider enable recovery and conditions', () => {
@@ -588,7 +603,7 @@ test('metric selection and summary distinguish equal names by the actual target 
   assert.match(quickTriggerSummaryParts(toForm(saved), t).map(part => part.text).join(''), /pump-1/)
 })
 
-test('enabling a metric scene rechecks the source even with constant parameters or legacy actions', async t => {
+test('editing a metric scene rechecks the source even with constant parameters or legacy actions', async t => {
   let state = 'enabled'
   const calls: string[] = []
   setSceneTestRequestHandler(async (_, url) => {
@@ -604,12 +619,12 @@ test('enabling a metric scene rechecks the source even with constant parameters 
   form.actions = [sequenceAction([second])]
   const scene = JSON.parse(JSON.stringify(mergeQuickDraft({}, buildRequest(form))))
   state = 'disabled'
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.ok(!await currentMetric(toForm(scene).metric!))
   assert.deepEqual(calls.sort(), ['/metric/configs/c', '/metric/configs/c/template'])
   const legacy = { ...scene, branches: [], actions: [{ executor: 'device' }] }
-  assert.equal(await checkSceneOperations(legacy), false)
+  assert.ok(!await currentMetric(toForm(legacy).metric!))
   state = 'enabled'
-  assert.equal(await checkSceneOperations(legacy), true)
+  assert.ok(await currentMetric(toForm(legacy).metric!))
 })
 
 test('metric selection reloads the authorized configuration and rejects a withdrawn output', async t => {
@@ -716,7 +731,6 @@ test('comparisons survive edit, export and removal without adding lookup or gate
   assert.equal(mergeQuickDraft(scene, buildRequest(edited)).branches[0].condition, null)
   branch.condition.expression.root.operator = 'or'
   assert.equal(getSceneCompatibility(scene).supported, false)
-  return checkSceneOperations(scene).then(available => assert.equal(available, false))
 })
 
 test('manual scenes keep overnight periods and typed false on the branch before the process', () => {
@@ -1020,7 +1034,7 @@ test('enum comparisons and saved thresholds are checked against the current doma
   assert.equal(comparable(left, triggerField({ ...reading, unit: undefined }), 'eq'), false)
 })
 
-test('enabling a branch and wait checks the host, nested actions and readable fields', async t => {
+test('editing a branch and wait checks the host, nested actions and readable fields', async t => {
   const form = defaultForm()
   const condition = { target: second.target, provider: 'pump', property: 'level', name: '水位',
     type: 'number' as const, maxAgeMillis: 60000, operator: 'gt', value: 3 }
@@ -1039,14 +1053,14 @@ test('enabling a branch and wait checks the host, nested actions and readable fi
     } }] }
   })
   t.after(() => setSceneTestRequestHandler())
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   enabled = true
-  assert.equal(await checkSceneOperations(scene), true)
+  assert.equal(await validateDraft(scene), true)
   allowed = false
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
   allowed = true
   readable = false
-  assert.equal(await checkSceneOperations(scene), false)
+  assert.equal(await validateDraft(scene), false)
 })
 
 test('a comparison keeps its source across serialization and cannot follow a different metric or event by path', async () => {

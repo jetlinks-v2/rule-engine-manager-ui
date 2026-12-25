@@ -222,7 +222,6 @@ import { formatDeviceScopeText, formatDeviceScopeTitle, formatProductScopeText, 
 import { toSceneTemplate } from './sceneCompatibility'
 import { formatSceneSummaryClauses, splitSceneSummaryParts } from './sceneSummary'
 import { resolveInitialEditorMode } from './editor/editorMode'
-import { checkSceneOperations } from './editor/operations/service'
 
 interface SceneRecordTarget {
   id: string
@@ -287,7 +286,11 @@ const columns = computed(() => [
   { title: t('IotSceneLinkage.column.action'), dataIndex: 'actions', width: 96, scopedSlots: true },
 ])
 const stateValue = (scene: any) => scene.state?.value || scene.state
-const sceneStateLabel = (scene: any) => scene.state?.text || t(stateValue(scene) === 'started' ? 'IotSceneLinkage.state.started' : 'IotSceneLinkage.state.disable')
+const sceneStateLabel = (scene: any) => {
+  const state = stateValue(scene)
+  if (state === 'started' || state === 'disable') return t(`IotSceneLinkage.state.${state}`)
+  return scene.state?.text || state
+}
 const sceneTriggerType = (scene: any) => scene.triggerType || scene.trigger?.type
 function triggerLabel(scene: any) {
   const type = sceneTriggerType(scene)
@@ -378,14 +381,7 @@ async function toggle(scene: any, enabled: boolean) {
   if (pendingIds.value.has(scene.id) || enabled === (stateValue(scene) === 'started')) return
   pendingIds.value.add(scene.id)
   try {
-    if (enabled) {
-      const response = await getSceneDetail(scene.id)
-      const detail = response?.result ?? response
-      if (!detail?.trigger || !await checkSceneOperations(detail)) {
-        onlyMessage(t('IotSceneLinkage.operations.check'), 'warning')
-        return
-      }
-    }
+    // 按服务端保存的完整配置启停。快捷编辑器无法表达所有合法分支。
     const response = enabled ? await enableScene(scene.id) : await disableScene(scene.id)
     if (!response?.success) {
       onlyMessage(t('IotSceneLinkage.operations.failed'), 'error')
