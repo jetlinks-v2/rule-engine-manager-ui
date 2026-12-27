@@ -3257,6 +3257,38 @@ test('指标数值编辑去除补齐零但保留输入文本和元数据精度�
   } finally { view.close() }
 })
 
+test('缺值时详情和历史优先解释输入，部分结果保留不足覆盖和零读数', async () => {
+  const reading=reactive({metricId:'value',value:null,status:'invalid',reason:'noValue',quality:{valid:false,coverage:1,
+    attributes:{inputIssues:[{inputId:'sensor',reason:'optionalInputMissing'}]}}})
+  const source={...template,inputDefinitions:[{id:'sensor',name:'参考测点'}]}
+  const detail=mount(load('components/Metric/MetricValue.vue').default,{value:reading,template:source})
+  const record=mount(load('components/Metric/history/MetricHistoryRecord.vue').default,{
+    entry:{kind:'record',key:'a',value:reading,time:1000},template:source,label:'结果',missing:false,count:1,position:0,
+  })
+  try {
+    await flush()
+    for (const view of [detail,record]) {
+      assert.match(textContent(view.root),/参考测点：issueMissing/)
+      assert.doesNotMatch(textContent(view.root),/100%/)
+    }
+    Object.assign(reading,{value:0,status:'partial',reason:'optionalInputMissing'})
+    reading.quality.valid=true
+    await flush()
+    for (const view of [detail,record]) assert.doesNotMatch(textContent(view.root),/100%/)
+    for (const [coverage, expected] of [[2879/2880, '>99.9%'], [1/2880, '<0.1%'], [0, '0%']]) {
+      reading.quality.coverage=coverage
+      await flush()
+      for (const view of [detail,record]) assert.ok(textContent(view.root).includes('coverage ' + expected))
+    }
+    reading.quality.coverage=.4
+    await flush()
+    for (const view of [detail,record]) assert.match(textContent(view.root),/40%/)
+    Object.assign(reading,{status:'success',reason:null,quality:{valid:true,coverage:1}})
+    await flush()
+    for (const view of [detail,record]) assert.match(textContent(view.root),/100%/)
+  } finally { record.close(); detail.close() }
+})
+
 test('真实值组件格式覆盖与共享质量/实际区间不被专用内容遮蔽', async () => {
   const Value = load('components/Metric/MetricValue.vue').default
   const props = reactive({ value: { ...value, inputTimeStart: 100, inputTimeEnd: 200, evaluationTime: 300, quality: { valid: true, coverage: 0 } }, unit: 'kW', settings: { decimals: 2 }, compact: true, disabled: false })
