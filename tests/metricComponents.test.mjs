@@ -3275,6 +3275,11 @@ test('缺值时详情和历史优先解释输入，部分结果保留不足覆�
     reading.quality.valid=true
     await flush()
     for (const view of [detail,record]) assert.doesNotMatch(textContent(view.root),/100%/)
+    for (const [coverage, expected] of [[2879/2880, '>99.9%'], [1/2880, '<0.1%'], [0, '0%']]) {
+      reading.quality.coverage=coverage
+      await flush()
+      for (const view of [detail,record]) assert.ok(textContent(view.root).includes('coverage ' + expected))
+    }
     reading.quality.coverage=.4
     await flush()
     for (const view of [detail,record]) assert.match(textContent(view.root),/40%/)

@@ -19,11 +19,17 @@ export function metricState(value?: MetricValue): { key: string; tone: MetricTon
   return { key: 'valid', tone: 'success' }
 }
 /** 覆盖率说明参与计算的样本。缺值或部分结果不能用满覆盖暗示数据齐全。 */
-export function metricReadingCoverage(value?: MetricValue): number | undefined {
+export function metricReadingCoverageText(value: MetricValue | undefined, locale: string): string | undefined {
   const coverage = value?.quality?.coverage
   if (value?.value == null || value.status === 'invalid' || value.quality?.valid === false
     || typeof coverage !== 'number' || !Number.isFinite(coverage) || coverage < 0 || coverage > 1) return
-  return value.status === 'partial' && coverage === 1 ? undefined : coverage
+  if (value.status === 'partial' && coverage === 1) return
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
+  // 按 0.1% 展示时，只有实际为空或全满才显示 0% 或 100%。
+  const step = 0.001
+  if (coverage > 0 && coverage < step) return '<' + percent.format(step)
+  if (coverage < 1 && coverage > 1 - step) return '>' + percent.format(1 - step)
+  return percent.format(coverage)
 }
 export function metricValueText(value: unknown): string {
   if (value === null || value === undefined) return '—'

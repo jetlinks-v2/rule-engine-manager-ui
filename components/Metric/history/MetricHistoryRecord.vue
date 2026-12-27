@@ -9,7 +9,7 @@
         <span v-if="validTime(entry.value.eventTime)">{{ t('sourceTime') }} <time>{{ time(entry.value.eventTime) }}</time></span>
         <span v-if="validTime(entry.value.inputTimeStart) && validTime(entry.value.inputTimeEnd)">{{ t('inputRange') }} <time>{{ time(entry.value.inputTimeStart) }} — {{ time(entry.value.inputTimeEnd) }}</time></span>
         <span>{{ t('historyQuality') }} <b>{{ metricIssueCaption(entry.value,template,t) || t(metricState(entry.value).key) }}</b></span>
-        <span v-if="coverage != null">{{ t('coverage') }} <b>{{ percentage(coverage) }}</b></span>
+        <span v-if="coverage != null">{{ t('coverage') }} <b>{{ coverage }}</b></span>
       </div>
       <div v-else class="history-record__facts"><span>{{ t(entry.interval.startKnown ? 'intervalStarted' : 'intervalObserved') }} <time>{{ time(entry.time) }}</time></span><span>{{ t('historyEnd') }} <b>{{ endText }}</b></span><span>{{ t('historyDuration') }} <b>{{ uncertain ? t('intervalAtLeast') : '' }}{{ formatIntervalDuration(intervalDuration(entry.interval, entry.cutoff), t) }}</b></span></div>
       <details class="history-record__raw"><summary>{{ t('semanticRawValue') }}</summary><pre>{{ JSON.stringify(entry.kind === 'record' ? entry.value : entry.interval, null, 2) }}</pre></details>
@@ -21,7 +21,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { HistoryEntry } from './projection'
-import { metricReadingCoverage, metricState } from '../presentation'
+import { metricReadingCoverageText, metricState } from '../presentation'
 import { metricIssueCaption } from '../sourceDiagnostics'
 import type { MetricTemplate } from '../types'
 import { formatIntervalDuration, intervalDuration } from '../stateIntervals'
@@ -32,8 +32,7 @@ const emit = defineEmits<{ (event:'move', delta:number):void; (event:'clear'):vo
 const { t, locale } = useI18n({ useScope:'local', messages:metricMessages })
 const time = (value:number) => new Date(value).toLocaleString(String(locale.value), { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' })
 const validTime = (value?:number):value is number => value !== undefined && Number.isFinite(value) && value > 0
-const coverage = computed(() => props.entry?.kind === 'record' ? metricReadingCoverage(props.entry.value) : undefined)
-const percentage = (value:number) => new Intl.NumberFormat(String(locale.value), { style:'percent', maximumFractionDigits:1 }).format(value)
+const coverage = computed(() => props.entry?.kind === 'record' ? metricReadingCoverageText(props.entry.value, String(locale.value)) : undefined)
 const uncertain = computed(() => props.entry?.kind === 'interval' && (!props.entry.interval.startKnown
   || !props.entry.interval.endKnown && (props.entry.interval.endTime != null || props.entry.cutoff >= props.entry.interval.validUntil)))
 const endText = computed(() => {

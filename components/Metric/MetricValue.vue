@@ -43,7 +43,7 @@
       <span v-if="hasTime(value.inputTimeStart) && hasTime(value.inputTimeEnd)">
         {{ t('inputRange') }} {{ time(value.inputTimeStart) }} — {{ time(value.inputTimeEnd) }}
       </span>
-      <span v-if="coverage != null">{{ t('coverage') }} {{ percentage(coverage) }}</span>
+      <span v-if="coverage != null">{{ t('coverage') }} {{ coverage }}</span>
     </div>
   </div>
 </template>
@@ -54,7 +54,7 @@ import { useValueUnit } from '@jetlinks-web-core/hooks/useValueUnit'
 import { metricInputDisplayUnit, metricStatisticUnit, metricStatisticSigned, statisticMessages } from './statisticPresentation'
 import { useCurrentMetricValue } from './useMetricClock'
 import { useMetricSourceTemplate } from './useMetricSourceTemplate'
-import { metricDurationText, metricReadingCoverage, metricState, resultTime } from './presentation'
+import { metricDurationText, metricReadingCoverageText, metricState, resultTime } from './presentation'
 import { formatMetricValue } from './extensions/presentationSettings'
 import type { MetricConfig, MetricContext, MetricStateLabel, MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
 import { metricIssueCaption } from './sourceDiagnostics'
@@ -103,11 +103,10 @@ const displayText = computed(() => annotation.value?.text ?? text.value)
 const evaluated = computed(() => props.value && resultTime(props.value))
 // 后端原始时间字段为 long；0 表示尚无来源事实，不能反显为 epoch 日期。
 const hasTime = (value?: number): value is number => value !== undefined && Number.isFinite(value) && value > 0
-const percentage = (value: number) => new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(value)
 // 只展示服务端已有覆盖率，不把未知时段补为正常，也不覆盖具体来源诊断。
-const coverage = computed(() => metricReadingCoverage(current.value))
+const coverage = computed(() => metricReadingCoverageText(current.value, String(locale.value)))
 const partialCoverage = computed(() => state.value.key === 'optionalInputMissing' ? coverage.value : undefined)
-const feedback = computed(()=>partialCoverage.value !== undefined ? `${t('coverage')} ${percentage(partialCoverage.value)}` : t(state.value.key))
+const feedback = computed(()=>partialCoverage.value !== undefined ? `${t('coverage')} ${partialCoverage.value}` : t(state.value.key))
 const feedbackHint = computed(() => issueCaption.value || (props.explainErrors && state.value.tone==='error' ? feedback.value+' · '+t('issueHistoricalCauseMissing') : partialCoverage.value !== undefined ? `${feedback.value} · ${t('coveragePartialHint')}` : feedback.value))
 </script>
 <style scoped>
