@@ -1,0 +1,13 @@
+{
+  "alarmDashboard.homeAgent.tool.records.displayName": "按觸發時間查詢告警記錄",
+  "alarmDashboard.homeAgent.tool.records.description": "按首次或最近觸發時間查詢告警，符合筆數僅涵蓋該時段。記錄只反映告警是否解除，處理狀態需查告警發生週期。",
+  "alarmDashboard.homeAgent.tool.records.state": "告警活動狀態。warning（預設）表示告警中，normal 表示已解除，均不表示是否已處理。",
+  "alarmDashboard.homeAgent.fields.time": "時間",
+  "alarmDashboard.homeAgent.fields.targetId": "對象 ID",
+  "alarmDashboard.homeAgent.fields.targetName": "對象名稱",
+  "alarmDashboard.homeAgent.fields.alarmCount": "告警次數",
+  "alarmDashboard.homeAgent.fields.configStats.total": "告警設定總數",
+  "alarmDashboard.homeAgent.fields.configStats.enabled": "已啟用告警設定數",
+  "alarmDashboard.homeAgent.fields.configStats.disabled": "已停用告警設定數",
+  "alarmDashboard.unit": "筆"
+}

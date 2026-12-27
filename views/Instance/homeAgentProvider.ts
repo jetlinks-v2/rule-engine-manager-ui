@@ -27,6 +27,7 @@ const RULE_INSTANCE_MENU_CODE = 'rule-engine/Instance';
 const RULE_INSTANCE_PATH = '/iot/rule-engine/Instance';
 const RULE_EDITOR_CLIENT_ID = 'ruleEditorChat';
 const RULE_EDITOR_SUBJECT_TYPE = 'ruleInstance';
+const CREATE_RULE_DRAFT_CAPABILITY = 'rule-engine.instance.draft.create';
 const CREATE_RULE_DRAFT_TOOL = 'rule_engine_create_rule_draft';
 const MAX_RULE_NAME_LENGTH = 32;
 const MAX_RULE_DESCRIPTION_LENGTH = 200;
@@ -433,7 +434,7 @@ const getWorkflowGuides = (): HomeAgentWorkflowGuide[] => [
       {
         title: i18n.global.t('ruleInstance.homeAgent.workflow.createDraft.step.create.title'),
         description: i18n.global.t('ruleInstance.homeAgent.workflow.createDraft.step.create.description'),
-        tools: [CREATE_RULE_DRAFT_TOOL],
+        capability: CREATE_RULE_DRAFT_CAPABILITY,
         required: true,
       },
     ],
@@ -446,7 +447,7 @@ export const createRuleInstanceTools = () => defineClientTools<HomeAgentCapabili
     id: CREATE_RULE_DRAFT_TOOL,
     description: {
       text: i18n.global.t('ruleInstance.homeAgent.tool.create.description'),
-      capabilities: ['rule-engine.instance.draft.create'],
+      capabilities: [CREATE_RULE_DRAFT_CAPABILITY],
       intents: ['创建规则草稿并进入编排画布', 'create a rule draft and open the editor'],
       help: `${i18n.global.t('ruleInstance.homeAgent.tool.create.help')} ${i18n.global.t('RuleTemplates.templateHelp')}`,
     },

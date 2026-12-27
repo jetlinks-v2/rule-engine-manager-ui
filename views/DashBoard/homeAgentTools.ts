@@ -1,5 +1,4 @@
 import i18n from '@jetlinks-web-core/locales';
-import { builtInLanguage } from '@jetlinks-web-core/locales/translation/languages';
 import dayjs from 'dayjs';
 import type { HomeAgentCapabilityContext } from '@jetlinks-web-core/layout/components/AiChat/homeAgentCapabilities';
 import {
@@ -9,6 +8,7 @@ import {
   defineClientToolAnalyticalProducer,
   defineClientToolBoundedAnalyticalProducer,
   defineClientTools,
+  type AiClientToolOutputField,
   type ClientToolAnalyticalAuthoring,
   type ClientToolAnalyticalSemanticIntentBindingDefinition,
   type ClientToolDefinition,
@@ -33,13 +33,13 @@ import { getTargetTypes } from '@rule-engine-manager-ui/api/configuration';
 import {
   createBoundedQueryEvidence,
   formatLocalDateTime,
-  toBackendState,
 } from '../../agentCapabilities/alarmAnalysis/alarmAnalysis.shared';
-import { ALARM_RECORD_STATES } from '../../agentCapabilities/alarmAnalysis/constants';
+import { ALARM_RECORD_STATE_FILTER } from '../../agentCapabilities/alarmAnalysis/alarmData.service';
 import { alarmEnum } from '../Alarm/Log/utils/alarmPresentation';
 import { metricInputs, recordInputs, targetInputs } from './homeAgentToolInputs';
 
 export const ALARM_DASHBOARD_OVERVIEW_TOOL = 'alarm_dashboard_get_overview';
+export const ALARM_TARGET_TYPE_CAPABILITY = 'alarm.dashboard.target-type.lookup';
 export const ALARM_DASHBOARD_TARGET_TYPES_TOOL = 'alarm_dashboard_get_target_types';
 export const ALARM_DASHBOARD_CONFIG_STATS_TOOL = 'alarm_dashboard_get_config_stats';
 export const ALARM_DASHBOARD_RECORDS_TOOL = 'alarm_dashboard_query_records';
@@ -127,8 +127,8 @@ const pickMetricParams = (args: ToolArgs, defaults: Record<string, any>) => {
   const range = resolveDomainAgentTimeRange(args);
   const params: Record<string, any> = {
     ...defaults,
-    from: formatLocalDateTime(range.start),
-    to: formatLocalDateTime(range.end),
+    from: formatLocalDateTime(range.start, true),
+    to: formatLocalDateTime(range.end, true),
     time: args.time || args.interval || defaults.time,
     format: args.format || defaults.format,
     targetType: normalizeText(args.targetType) || undefined,
@@ -228,8 +228,6 @@ const getConfigStats = async () => {
 };
 
 const CONFIG_STATS_FIELDS = ['total', 'enabled', 'disabled'] as const;
-const configStatsFieldLabel = (name: string, locale?: string) =>
-  i18n.global.t(`alarmDashboard.homeAgent.fields.configStats.${name}`, {}, { locale: builtInLanguage(locale) });
 
 const getTargetTypeOptions = async () => {
   const response = await getTargetTypes() as ApiResponse<Array<Record<string, any>>>;
@@ -322,47 +320,43 @@ const DASHBOARD_RECORD_FIELDS = [
   { name: 'alarmName', type: 'string', role: 'label', key: 'AlarmDataCapability.output.alarmName' },
   { name: 'lastAlarmTime', type: 'timestamp', role: 'temporal_dimension', encoding: 'epoch-millis', key: 'TabComponent.index.165152-1' },
   { name: 'alarmTime', type: 'timestamp', role: 'temporal_dimension', encoding: 'epoch-millis', key: 'AlarmDataCapability.output.alarmTime' },
-  { name: 'stateText', type: 'string', role: 'state', key: 'Record.index.165150-8' },
+  { name: 'stateText', type: 'string', role: 'state', key: 'AlarmDataCapability.output.stateText' },
   { name: 'level', type: 'integer', role: 'dimension', key: 'AlarmDataCapability.output.level' },
   { name: 'levelName', type: 'string', role: 'label', key: 'AlarmDataCapability.output.levelText' },
   { name: 'targetName', type: 'string', role: 'label', key: 'alarmDashboard.homeAgent.fields.targetName' },
 ] as const;
 
-const DASHBOARD_TREND_FIELDS = [
-  {
-    name: 'timestamp',
-    type: 'timestamp' as const,
-    role: 'temporal_dimension' as const,
-    axis: 'time',
-    encoding: 'epoch-millis' as const,
-    label: t('alarmDashboard.homeAgent.fields.time'),
-  },
-  { name: 'time', type: 'string' as const, role: 'label' as const, label: t('alarmDashboard.homeAgent.fields.time') },
-  {
-    name: 'value',
-    type: 'integer' as const,
-    role: 'measure' as const,
-    label: t('alarmDashboard.homeAgent.fields.alarmCount'),
-    format: 'integer' as const,
-    measure: 'alarm_count',
-    unit: 'count',
-    aggregation: 'count' as const,
-  },
+// Keep machine fields and translations separate. Resolve display text again for the executing conversation.
+type DashboardColumn = AiClientToolOutputField & { key: string; unitKey?: string };
+const dashboardColumns = (columns: readonly DashboardColumn[]) => {
+  const display = ({ key, unitKey }: Pick<DashboardColumn, 'key' | 'unitKey'>, locale?: string) => {
+    const translate = (id: string) => locale ? i18n.global.t(id, {}, { locale }) : t(id);
+    return { label: translate(key), ...(unitKey ? { unitLabel: translate(unitKey) } : {}) };
+  };
+  return {
+    fields: columns.map(({ key, unitKey, ...field }) => ({ ...field, ...display({ key, unitKey }) })),
+    fieldLabels: (field: AiClientToolOutputField, locale: string) => {
+      const column = columns.find(item => item.name === field.name);
+      return column && display(column, locale);
+    },
+  };
+};
+
+const alarmCount = (name: string): DashboardColumn => ({
+  name, type: 'integer', role: 'measure', format: 'integer', measure: 'alarm_count', unit: 'count',
+  aggregation: 'count', key: 'alarmDashboard.homeAgent.fields.alarmCount', unitKey: 'alarmDashboard.unit',
+});
+
+const DASHBOARD_TREND_FIELDS: DashboardColumn[] = [
+  { name: 'timestamp', type: 'timestamp', role: 'temporal_dimension', axis: 'time', encoding: 'epoch-millis', key: 'alarmDashboard.homeAgent.fields.time' },
+  { name: 'time', type: 'string', role: 'label', key: 'alarmDashboard.homeAgent.fields.time' },
+  alarmCount('value'),
 ];
 
-const DASHBOARD_RANK_FIELDS = [
-  { name: 'targetId', type: 'string' as const, role: 'dimension' as const, label: t('alarmDashboard.homeAgent.fields.targetId') },
-  { name: 'targetName', type: 'string' as const, role: 'label' as const, label: t('alarmDashboard.homeAgent.fields.targetName') },
-  {
-    name: 'count',
-    type: 'integer' as const,
-    role: 'measure' as const,
-    label: t('alarmDashboard.homeAgent.fields.alarmCount'),
-    format: 'integer' as const,
-    measure: 'alarm_count',
-    unit: 'count',
-    aggregation: 'count' as const,
-  },
+const DASHBOARD_RANK_FIELDS: DashboardColumn[] = [
+  { name: 'targetId', type: 'string', role: 'dimension', key: 'alarmDashboard.homeAgent.fields.targetId' },
+  { name: 'targetName', type: 'string', role: 'label', key: 'alarmDashboard.homeAgent.fields.targetName' },
+  alarmCount('count'),
 ];
 
 const DASHBOARD_TREND_CAPABILITY = defineClientToolAnalyticalProducer<Record<string, any>>({
@@ -493,7 +487,7 @@ const trendOutput = (name: string) => clientToolOutput.aggregateSeries({
   shape: 'time-series.summary',
   select: (result: { series: ReturnType<typeof toTrendSeries> }) => result.series,
   recordPath: '$',
-  fields: DASHBOARD_TREND_FIELDS,
+  ...dashboardColumns(DASHBOARD_TREND_FIELDS),
   ordering: { keys: [{ field: 'timestamp', direction: 'asc' }], producerGuaranteed: true },
 });
 
@@ -532,7 +526,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
       }),
     ],
     getTargetTypeOptions,
-    { capabilities: ['alarm.dashboard.target-type.lookup'] },
+    { capabilities: [ALARM_TARGET_TYPE_CAPABILITY] },
   ),
   readDashboardTool(
     ALARM_DASHBOARD_CONFIG_STATS_TOOL,
@@ -541,10 +535,9 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
       name: 'alarm-dashboard-config-stats',
       shape: 'alarm.config-stats',
       recordPath: '$',
-      fields: CONFIG_STATS_FIELDS.map(name => ({
-        name, type: 'integer', role: 'measure', unit: 'count', label: configStatsFieldLabel(name),
-      })),
-      fieldLabels: (field, locale) => ({ label: configStatsFieldLabel(field.name, locale) }),
+      ...dashboardColumns(CONFIG_STATS_FIELDS.map(name => ({
+        name, type: 'integer', role: 'measure', unit: 'count', key: `alarmDashboard.homeAgent.fields.configStats.${name}`,
+      }))),
     }),
     getConfigStats,
     { capabilities: ['alarm.dashboard.config.aggregate'] },
@@ -562,15 +555,13 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
         name: 'alarm-dashboard-records',
         shape: 'alarm.records',
         recordPath: '$',
-        fields: DASHBOARD_RECORD_FIELDS.map(({ key, ...field }) => ({ ...field, label: t(key) })),
-        fieldLabels: (field, locale) => {
-          const column = DASHBOARD_RECORD_FIELDS.find(item => item.name === field.name);
-          return column ? { label: i18n.global.t(column.key, {}, { locale }) } : undefined;
-        },
+        ...dashboardColumns(DASHBOARD_RECORD_FIELDS),
         resolveLabel: (page: Awaited<ReturnType<typeof queryAlarmRecords>>, _value, _fields, locale) => {
           const label = i18n.global.t('ObjectPresentation.alarmRecords', {}, { locale });
-          const state = ALARM_RECORD_STATES.find(value => toBackendState(value) === page.filters.state);
-          return state ? [label, i18n.global.t(`AlarmGeneralAgent.values.state.${state}`, {}, { locale })].join(' · ') : label;
+          const state = page.filters.state;
+          const key = state === ALARM_RECORD_STATE_FILTER.warning ? 'TabComponent.index.165152-15'
+            : state === ALARM_RECORD_STATE_FILTER.normal ? 'TabComponent.index.165152-16' : undefined;
+          return key ? [label, i18n.global.t(key, {}, { locale })].join(' · ') : label;
         },
         // Preserve the original state dictionary and the legacy string value for existing consumers.
         select: (page: Awaited<ReturnType<typeof queryAlarmRecords>>) => page.items.map(item => ({
@@ -640,7 +631,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
       shape: 'tabular.summary',
       select: (result: any) => result.items,
       recordPath: '$',
-      fields: DASHBOARD_RANK_FIELDS,
+      ...dashboardColumns(DASHBOARD_RANK_FIELDS),
     }),
     async (args) => {
       const result = await queryAlarmRank(args);

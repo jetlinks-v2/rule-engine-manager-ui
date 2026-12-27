@@ -207,7 +207,7 @@ const agentCatalogRuntime = (mountLifecycle = false) => ({
       path: 'jetlinks-web-core-request',
       namespace: 'rule-editor-agent-catalog',
     }))
-    buildApi.onResolve({ filter: /^vue$/ }, () => mountLifecycle
+    buildApi.onResolve({ filter: /^vue$/ }, ({ importer }) => mountLifecycle || importer.split(path.sep).includes('node_modules')
       ? { path: realpathSync(path.resolve(packageRoot, '../../node_modules/vue/dist/vue.runtime.esm-bundler.js')) }
       : { path: 'vue', namespace: 'rule-editor-agent-catalog' })
     buildApi.onResolve({ filter: /^vue-demi$/ }, () => ({

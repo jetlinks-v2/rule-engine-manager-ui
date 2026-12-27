@@ -6,10 +6,7 @@ import {
   type HomeAgentWorkflowGuide,
 } from '@jetlinks-web-core/layout/components/AiChat/homeAgentCapabilities';
 import {
-  ALARM_DASHBOARD_RANK_TOOL,
-  ALARM_DASHBOARD_RECORDS_TOOL,
-  ALARM_DASHBOARD_TARGET_TYPES_TOOL,
-  ALARM_DASHBOARD_TREND_TOOL,
+  ALARM_TARGET_TYPE_CAPABILITY,
   createAlarmDashboardTools,
 } from './homeAgentTools';
 
@@ -55,18 +52,12 @@ const getWorkflowGuides = (): HomeAgentWorkflowGuide[] => [
       {
         title: i18n.global.t('alarmDashboard.homeAgent.workflow.statistics.step.scope.title'),
         description: i18n.global.t('alarmDashboard.homeAgent.workflow.statistics.step.scope.description'),
-        tools: [ALARM_DASHBOARD_TARGET_TYPES_TOOL],
+        capability: ALARM_TARGET_TYPE_CAPABILITY,
         required: false,
       },
       {
         title: i18n.global.t('alarmDashboard.homeAgent.workflow.statistics.step.query.title'),
         description: i18n.global.t('alarmDashboard.homeAgent.workflow.statistics.step.query.description'),
-        tools: [ALARM_DASHBOARD_TREND_TOOL, ALARM_DASHBOARD_RANK_TOOL, ALARM_DASHBOARD_RECORDS_TOOL],
-        inputs: {
-          timeRange: i18n.global.t('alarmDashboard.homeAgent.tool.timeRange.preset'),
-          startTime: i18n.global.t('alarmDashboard.homeAgent.tool.timeRange.startTime'),
-          endTime: i18n.global.t('alarmDashboard.homeAgent.tool.timeRange.endTime'),
-        },
         required: true,
       },
       {

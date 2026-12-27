@@ -13,7 +13,9 @@ import { createAlarmAnalysisTools } from '../agentCapabilities/alarmAnalysis/too
 import { createAlarmDashboardTools } from '../views/DashBoard/homeAgentTools';
 import { createAiClientToolRuntime } from '@jetlinks-web-core/layout/components/AiChat/clientTools';
 import { createRuleInstanceTools, ruleInstanceHomeAgentProvider } from '../views/Instance/homeAgentProvider';
+import { createI18n } from 'vue-i18n';
 import zh from '../locales/lang/zh.json';
+import tw from '../locales/lang/zh-TW.json';
 import en from '../locales/lang/en.json';
 import ja from '../locales/lang/ja.json';
 
@@ -377,6 +379,78 @@ test('hitting a series limit fulfils the bounded read without claiming the whole
   }
 });
 
+test('dashboard measurements keep both millisecond bounds of the requested local interval', async t => {
+  const tools = createAlarmDashboardTools();
+  const globals = globalThis as any;
+  const requests: unknown[] = [];
+  globals.__ruleEditorActionsTest = { request: async (_method: string, url: string, body: any) => {
+    assert.equal(url, '/dashboard/_multi');
+    for (const { measurement, params } of body) requests.push([measurement, params.from, params.to]);
+    return { success: true, result: [] };
+  } };
+  t.after(() => { delete globals.__ruleEditorActionsTest; });
+
+  const range = {
+    timeRange: 'custom',
+    startTime: new Date(2026, 8, 24, 0, 0, 0, 123).toISOString(),
+    endTime: new Date(2026, 8, 24, 23, 59, 59, 999).toISOString(),
+  };
+  for (const id of ['alarm_dashboard_get_overview', 'alarm_dashboard_query_trend', 'alarm_dashboard_query_rank']) {
+    const result = await toolById(tools, id).execute(range, {}, {});
+    assert.equal(result.success, true, id);
+  }
+  assert.deepEqual(requests, ['trend', 'trend', 'rank'].map(measurement =>
+    [measurement, '2026-09-24 00:00:00.123', '2026-09-24 23:59:59.999']));
+});
+
+test('dashboard aggregates keep measure identity and resolve display labels at execution', async t => {
+  const tools = createAlarmDashboardTools();
+  const globals = globalThis as any;
+  globals.__ruleEditorActionsTest = { request: async (_method: string, url: string, body: any) => {
+    assert.equal(url, '/dashboard/_multi');
+    const { group, measurement } = body[0];
+    const data = measurement === 'trend'
+      ? { timeString: '2026-04-12 09:00:00', value: 3 }
+      : { value: { targetId: 'D', targetName: 'Meter', count: 3 } };
+    return { success: true, result: [{ group, data }] };
+  } };
+  t.after(() => { delete globals.__ruleEditorActionsTest; });
+  const catalogs: Record<string, Record<string, string>> = { zh, en, ja, 'zh-TW': tw };
+  const real = createI18n({ legacy: false, locale: 'zh', messages: catalogs, fallbackWarn: false });
+  t.mock.method(i18n.global, 't', real.global.t);
+  for (const id of ['alarm_dashboard_get_overview', 'alarm_dashboard_query_trend']) {
+    for (const [locale, language] of [['zh-CN', 'zh'], ['zh-TW', 'zh-TW'], ['en-US', 'en'], ['ja-JP', 'ja']]) {
+      const result = await toolById(tools, id).execute({ timeRange: '24h' }, {}, { executionContext: { locale } });
+      assert.equal(result.success, true);
+      const { fields } = result.outputBindings[0];
+      const measure = fields.find((field: any) => field.role === 'measure');
+      assert.equal(measure.measure, 'alarm_count');
+      assert.equal(measure.unit, 'count');
+      assert.equal(measure.label, catalogs[language]['alarmDashboard.homeAgent.fields.alarmCount']);
+      assert.equal(measure.unitLabel, catalogs[language]['alarmDashboard.unit']);
+      assert.ok(measure.unitLabel?.trim());
+      assert.ok(fields.every((field: any) => !('key' in field) && !('unitKey' in field)
+        && (field.role === 'measure' || !field.unitLabel)));
+    }
+  }
+  // A partial rank has a declared measure but no proof of the requested ordering or population.
+  const rank = toolById(tools, 'alarm_dashboard_query_rank');
+  const [declared] = rank._meta.resultBindings;
+  const count = declared.fields.find((field: any) => field.role === 'measure');
+  assert.equal(count.measure, 'alarm_count');
+  assert.equal(count.unit, 'count');
+  assert.equal(count.unitLabel, 'alarmDashboard.unit');
+  for (const limit of [undefined, 5]) {
+    const result = await rank.execute({ timeRange: '24h', limit }, {}, { executionContext: { locale: 'en-US' } });
+    assert.equal(result.success, true);
+    assert.equal(result.requestSatisfied, false);
+    assert.equal(result.outputBindings[0].fields, undefined);
+    assert.equal(result.outputBindings[0].ordering, undefined);
+    assert.equal(result.outputBindings[0].totalCount, undefined);
+    assert.equal(result.evidence.supportsAbsenceClaim, false);
+  }
+});
+
 test('dashboard series bind only the supported equality filters and report sent values', async t => {
   const tools = createAlarmDashboardTools();
   const globals = globalThis as any;
@@ -424,15 +498,15 @@ test('alarm configuration counts expose three localized root measures and keep i
     return { success: true, result: counts[body.terms?.[0]?.value ?? 'total'] };
   } };
   t.after(() => { delete globals.__ruleEditorActionsTest; });
-  const catalogs: Record<string, Record<string, string>> = { zh, en, ja };
+  const catalogs: Record<string, Record<string, string>> = { zh, en, ja, 'zh-TW': tw };
   const config = toolById(createAlarmDashboardTools(), 'alarm_dashboard_get_config_stats');
   const [declaration] = config._meta.resultBindings;
   assert.equal(declaration.recordPath, '$');
   const labels = Object.keys(counts).map(name => `alarmDashboard.homeAgent.fields.configStats.${name}`);
   assert.deepEqual(declaration.fields.map((field: any) => field.label), labels);
-  t.mock.method(i18n.global, 't', (key: string, _args: unknown, options?: { locale?: string }) =>
-    catalogs[options?.locale ?? '']?.[key] ?? key);
-  for (const [locale, language] of [['zh-Hant', 'zh'], ['zh-TW', 'zh'], ['en-US', 'en'], ['ja-JP', 'ja']]) {
+  const real = createI18n({ legacy: false, locale: 'zh', messages: catalogs, fallbackWarn: false });
+  t.mock.method(i18n.global, 't', real.global.t);
+  for (const [locale, language] of [['zh-Hant', 'zh'], ['zh-TW', 'zh-TW'], ['en-US', 'en'], ['ja-JP', 'ja']]) {
     const result = await config.execute({}, {}, { executionContext: { locale } });
     assert.equal(result.success, true);
     assert.deepEqual(result.__clientToolOutputs.output0, { ok: true, ...counts });
@@ -552,7 +626,10 @@ test('a bounded alarm record page retains target, time field, and independent re
     assert.equal(result.success, true);
     assert.equal(result.summary.filters.targetId, 'D');
     assert.equal(result.summary.timeColumn, 'lastAlarmTime');
-    assert.equal(recordSet(result).label, 'ObjectPresentation.alarmRecords · AlarmGeneralAgent.values.state.open');
+    assert.equal(recordSet(result).label, 'ObjectPresentation.alarmRecords · TabComponent.index.165152-15');
+    assert.equal(recordSet(result).fields.find((field: any) => field.name === 'stateText').label,
+      'AlarmDataCapability.output.stateText');
+    assert.equal(result.summary.filters.state, 'warning');
     assert.equal(result.evidence.requestedRange.end - result.evidence.requestedRange.start, 86400000);
     assert.equal(result.evidence.cardinality.totalCount, 12);
     assert.equal(result.evidence.cardinality.returnedCount, 1);
@@ -566,7 +643,9 @@ test('a bounded alarm record page retains target, time field, and independent re
     assert.equal(empty.evidence.cardinality.totalCount, 0);
     const rows = recordSet(empty);
     assert.equal(rows.label, recordSet(result).label);
-    assert.equal(recordSet(await read('normal')).label, 'ObjectPresentation.alarmRecords · AlarmGeneralAgent.values.state.handled');
+    const normal = await read('normal');
+    assert.equal(normal.summary.filters.state, 'normal');
+    assert.equal(recordSet(normal).label, 'ObjectPresentation.alarmRecords · TabComponent.index.165152-16');
     assert.equal(recordSet(await read('other')).label, 'ObjectPresentation.alarmRecords');
     assert.equal(rows.recordPath, '$');
     assert.equal(rows.recordCount, 0);
