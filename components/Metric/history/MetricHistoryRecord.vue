@@ -8,8 +8,8 @@
       <div v-if="entry.kind === 'record'" class="history-record__facts">
         <span v-if="validTime(entry.value.eventTime)">{{ t('sourceTime') }} <time>{{ time(entry.value.eventTime) }}</time></span>
         <span v-if="validTime(entry.value.inputTimeStart) && validTime(entry.value.inputTimeEnd)">{{ t('inputRange') }} <time>{{ time(entry.value.inputTimeStart) }} — {{ time(entry.value.inputTimeEnd) }}</time></span>
-        <span>{{ t('historyQuality') }} <b>{{ t(metricState(entry.value).key) }}</b></span>
-        <span v-if="entry.value.quality?.coverage != null">{{ t('coverage') }} <b>{{ percentage(entry.value.quality.coverage) }}</b></span>
+        <span>{{ t('historyQuality') }} <b>{{ metricIssueCaption(entry.value,template,t) || t(metricState(entry.value).key) }}</b></span>
+        <span v-if="coverage != null">{{ t('coverage') }} <b>{{ percentage(coverage) }}</b></span>
       </div>
       <div v-else class="history-record__facts"><span>{{ t(entry.interval.startKnown ? 'intervalStarted' : 'intervalObserved') }} <time>{{ time(entry.time) }}</time></span><span>{{ t('historyEnd') }} <b>{{ endText }}</b></span><span>{{ t('historyDuration') }} <b>{{ uncertain ? t('intervalAtLeast') : '' }}{{ formatIntervalDuration(intervalDuration(entry.interval, entry.cutoff), t) }}</b></span></div>
       <details class="history-record__raw"><summary>{{ t('semanticRawValue') }}</summary><pre>{{ JSON.stringify(entry.kind === 'record' ? entry.value : entry.interval, null, 2) }}</pre></details>
@@ -21,15 +21,18 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { HistoryEntry } from './projection'
-import { metricState } from '../presentation'
+import { metricReadingCoverage, metricState } from '../presentation'
+import { metricIssueCaption } from '../sourceDiagnostics'
+import type { MetricTemplate } from '../types'
 import { formatIntervalDuration, intervalDuration } from '../stateIntervals'
 import { metricMessages } from '../messages'
 import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
-const props = defineProps<{ entry?:HistoryEntry; label:string; icon?:string; outsideView?:boolean; missing:boolean; count:number; position:number }>()
+const props = defineProps<{ entry?:HistoryEntry; template?:MetricTemplate; label:string; icon?:string; outsideView?:boolean; missing:boolean; count:number; position:number }>()
 const emit = defineEmits<{ (event:'move', delta:number):void; (event:'clear'):void }>()
 const { t, locale } = useI18n({ useScope:'local', messages:metricMessages })
 const time = (value:number) => new Date(value).toLocaleString(String(locale.value), { month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit' })
 const validTime = (value?:number):value is number => value !== undefined && Number.isFinite(value) && value > 0
+const coverage = computed(() => props.entry?.kind === 'record' ? metricReadingCoverage(props.entry.value) : undefined)
 const percentage = (value:number) => new Intl.NumberFormat(String(locale.value), { style:'percent', maximumFractionDigits:1 }).format(value)
 const uncertain = computed(() => props.entry?.kind === 'interval' && (!props.entry.interval.startKnown
   || !props.entry.interval.endKnown && (props.entry.interval.endTime != null || props.entry.cutoff >= props.entry.interval.validUntil)))

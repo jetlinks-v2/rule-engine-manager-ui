@@ -18,7 +18,7 @@
       <div class="metric-trend-mini__times" :class="{ 'is-limited': limited && values.length }" @click="limited && values.length && $event.stopPropagation()"><time>{{ time(timeBounds[0], true) }}</time><time>{{ time(timeBounds[1], true) }}</time></div>
     </a-tooltip>
   </div>
-  <MetricHistoryTimeline v-else-if="kind === 'boolean' || kind === 'state'" :entries="records" :bounds="bounds" :limited="limited" :labels="labels" :can-inspect-source="canInspectSource" :unavailable="unavailable" :integrated="integrated" :reset-selection="resetSelection" @select="(entry:HistoryEntry|undefined,pinned:boolean)=>emit('select',entry,pinned)" @source="emit('source')"><template #tools><slot name="tools" /></template></MetricHistoryTimeline>
+  <MetricHistoryTimeline v-else-if="kind === 'boolean' || kind === 'state'" :entries="records" :template="template" :bounds="bounds" :limited="limited" :labels="labels" :can-inspect-source="canInspectSource" :unavailable="unavailable" :integrated="integrated" :reset-selection="resetSelection" @select="(entry:HistoryEntry|undefined,pinned:boolean)=>emit('select',entry,pinned)" @source="emit('source')"><template #tools><slot name="tools" /></template></MetricHistoryTimeline>
   <template v-else>
   <MetricStatisticSummary v-if="!integrated" :output="output" />
   <MetricChartTools :controls="kind === 'number' ? zoom.controls : undefined" :hint="t('trendSampleRangeHint')" :limited="limited"><slot name="tools" /></MetricChartTools>

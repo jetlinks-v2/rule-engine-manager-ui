@@ -13,7 +13,7 @@
     </MetricHistoryChart>
     </template>
     <template v-else><div class="history-timeline__empty-tools"><slot name="tools" /></div><p v-if="!unavailable" class="history-timeline__empty">{{ t(intervals ? 'intervalNoHistory' : 'noHistory') }}</p></template>
-    <MetricHistoryRecord v-if="!integrated && (pinned || missing)" :entry="detail" :label="detail ? label(detail) : ''" :icon="detail && appearance(detail).icon" :outside-view="outsideView" :missing="missing" :count="visible.length" :position="position" @move="move" @clear="clear" />
+    <MetricHistoryRecord v-if="!integrated && (pinned || missing)" :entry="detail" :template="template" :label="detail ? label(detail) : ''" :icon="detail && appearance(detail).icon" :outside-view="outsideView" :missing="missing" :count="visible.length" :position="position" @move="move" @clear="clear" />
   </section>
 </template>
 <script setup lang="ts">
@@ -22,13 +22,13 @@ import { useI18n } from 'vue-i18n'
 import { metricMessages } from '../messages'
 import { recordedStateLabel, stateAppearance, stateLabel } from '../stateIntervals'
 import IconValueView from '@jetlinks-web-core/components/IconValue/IconValueView.vue'
-import type { MetricStateLabel } from '../types'
+import type { MetricStateLabel, MetricTemplate } from '../types'
 import type { HistoryEntry } from './projection'
 import { historyGaps } from './projection'
 import { useHistoryTimeline } from './useHistoryTimeline'
 import MetricHistoryRecord from './MetricHistoryRecord.vue'
 import MetricHistoryChart from './MetricHistoryChart.vue'
-const props = defineProps<{ entries:HistoryEntry[]; bounds?:[number,number]; labels?:MetricStateLabel[]; intervals?:boolean; limited?:boolean; canInspectSource?:boolean; unavailable?:boolean; integrated?:boolean; resetSelection?:number }>()
+const props = defineProps<{ entries:HistoryEntry[]; template?:MetricTemplate; bounds?:[number,number]; labels?:MetricStateLabel[]; intervals?:boolean; limited?:boolean; canInspectSource?:boolean; unavailable?:boolean; integrated?:boolean; resetSelection?:number }>()
 const emit = defineEmits<{ (event:'source'):void; (event:'select',entry:HistoryEntry|undefined,pinned:boolean):void }>()
 const { t, locale } = useI18n({ useScope:'local', messages:metricMessages })
 const { axis, fullAxis, groups, visible, filter, pinned, selected, detail, missing, position, chooseFilter, choose, move, clear, keydown, hover, setZoom, focus } = useHistoryTimeline(toRef(props, 'entries'), toRef(props, 'bounds'))
