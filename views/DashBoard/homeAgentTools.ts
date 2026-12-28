@@ -557,7 +557,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
         recordPath: '$',
         ...dashboardColumns(DASHBOARD_RECORD_FIELDS),
         resolveLabel: (page: Awaited<ReturnType<typeof queryAlarmRecords>>, _value, _fields, locale) => {
-          const label = i18n.global.t('ObjectPresentation.alarmRecords', {}, { locale });
+          const label = i18n.global.t('alarmDashboard.homeAgent.tool.records.label', {}, { locale });
           const state = page.filters.state;
           const key = state === ALARM_RECORD_STATE_FILTER.warning ? 'TabComponent.index.165152-15'
             : state === ALARM_RECORD_STATE_FILTER.normal ? 'TabComponent.index.165152-16' : undefined;
@@ -588,7 +588,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
     },
     {
       capabilities: ['alarm.dashboard.records.read'],
-      notFor: [t('alarmDashboard.homeAgent.tool.trend.description')],
+      notFor: [t('alarmDashboard.homeAgent.tool.records.exclusions')],
       timeScoped: true,
     },
   ),

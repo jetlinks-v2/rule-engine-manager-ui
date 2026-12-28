@@ -465,6 +465,8 @@
   "alarmDashboard.homeAgent.tool.records.description": "按首次或最近触发时间查询告警，匹配总数仅覆盖该时段。记录只反映告警是否解除，处理状态需查告警发生周期。",
   "alarmDashboard.homeAgent.tool.records.help": "默认按最近触发时间筛选 warning 记录。匹配总数仅覆盖该时段，不能代表当前全部未解除告警。",
   "alarmDashboard.homeAgent.tool.records.state": "告警活动状态。warning（默认）表示告警中，normal 表示已解除，均不表示是否已处理。",
+  "alarmDashboard.homeAgent.tool.records.label": "告警记录（不含处理状态）",
+  "alarmDashboard.homeAgent.tool.records.exclusions": "告警触发趋势、按处理状态筛选或统计告警。处理状态只用已授权的告警发生周期查询。若 object_execute 的 typeQueries 中有该查询，按其处置状态条件直接查询。没有该来源时说明无法确认",
   "alarmDashboard.homeAgent.tool.records.limit": "返回记录条数，默认 10，最大 50。",
   "alarmDashboard.homeAgent.tool.records.timeColumn": "记录时间字段，默认 lastAlarmTime；也可使用 alarmTime。",
   "alarmDashboard.homeAgent.tool.records.summary": "共匹配 {0} 条告警记录，本次返回 {1} 条。",

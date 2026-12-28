@@ -465,6 +465,8 @@
   "alarmDashboard.homeAgent.tool.records.description": "初回または直近の発報時刻で検索します。合計は指定期間内の件数です。記録は解除の有無を示します。対応状況はアラームの発生サイクルで確認します。",
   "alarmDashboard.homeAgent.tool.records.help": "既定では最終発生時刻で warning の記録を絞り込みます。件数は指定期間のみが対象で、現在の未復旧アラームの総数は分かりません。",
   "alarmDashboard.homeAgent.tool.records.state": "アラームの状態。warning（既定）は発報中、normal は解除済みです。対応の有無は示しません。",
+  "alarmDashboard.homeAgent.tool.records.label": "アラーム記録（対応状況は対象外）",
+  "alarmDashboard.homeAgent.tool.records.exclusions": "アラームの発生傾向、対応状況による絞り込みや集計。対応状況は、参照権限のあるアラーム発生サイクルのクエリでのみ確認します。object_execute の typeQueries にそのクエリがあれば、対応状況の条件を指定して直接実行します。参照できない場合は確認できない旨を伝えてください",
   "alarmDashboard.homeAgent.tool.records.limit": "返却する記録件数。デフォルトは10、最大50。",
   "alarmDashboard.homeAgent.tool.records.timeColumn": "記録の時間フィールド。デフォルトはlastAlarmTime。alarmTimeも使用できます。",
   "alarmDashboard.homeAgent.tool.records.summary": "アラーム記録が合計 {0} 件一致し、今回 {1} 件を返しました。",

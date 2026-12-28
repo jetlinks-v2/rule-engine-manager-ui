@@ -313,6 +313,11 @@ test('alarm dashboard keeps independent IDs and compiles typed analytical produc
     assert.ok(!fields.includes('from') && !fields.includes('to'), tool.id);
   }
   const rank = toolById(tools, 'alarm_dashboard_query_rank');
+  const exclusions = 'alarmDashboard.homeAgent.tool.records.exclusions';
+  assert.deepEqual(toolById(tools, 'alarm_dashboard_query_records').routing?.notFor, [exclusions]);
+  for (const messages of [zh, en, ja]) {
+    assert.ok(messages[exclusions]?.trim());
+  }
   assert.equal(rank.routing?.analyticalCapability?.completeness?.boundedBy?.limitArgument, 'limit');
   assert.ok(rank._meta?.resultBindings?.[0]?.fields?.some((field: any) => (
     field.name === 'targetId' && (field.role === 'dimension' || field.semanticRole === 'dimension')
@@ -626,7 +631,7 @@ test('a bounded alarm record page retains target, time field, and independent re
     assert.equal(result.success, true);
     assert.equal(result.summary.filters.targetId, 'D');
     assert.equal(result.summary.timeColumn, 'lastAlarmTime');
-    assert.equal(recordSet(result).label, 'ObjectPresentation.alarmRecords · TabComponent.index.165152-15');
+    assert.equal(recordSet(result).label, 'alarmDashboard.homeAgent.tool.records.label · TabComponent.index.165152-15');
     assert.equal(recordSet(result).fields.find((field: any) => field.name === 'stateText').label,
       'AlarmDataCapability.output.stateText');
     assert.equal(result.summary.filters.state, 'warning');
@@ -645,8 +650,8 @@ test('a bounded alarm record page retains target, time field, and independent re
     assert.equal(rows.label, recordSet(result).label);
     const normal = await read('normal');
     assert.equal(normal.summary.filters.state, 'normal');
-    assert.equal(recordSet(normal).label, 'ObjectPresentation.alarmRecords · TabComponent.index.165152-16');
-    assert.equal(recordSet(await read('other')).label, 'ObjectPresentation.alarmRecords');
+    assert.equal(recordSet(normal).label, 'alarmDashboard.homeAgent.tool.records.label · TabComponent.index.165152-16');
+    assert.equal(recordSet(await read('other')).label, 'alarmDashboard.homeAgent.tool.records.label');
     assert.equal(rows.recordPath, '$');
     assert.equal(rows.recordCount, 0);
     assert.equal(empty.outputBindings.find((binding: any) => binding.name === 'alarm-dashboard-record-id')?.recordPath,

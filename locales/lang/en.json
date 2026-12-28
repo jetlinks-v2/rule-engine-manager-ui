@@ -465,6 +465,8 @@
   "alarmDashboard.homeAgent.tool.records.description": "Filter by first or latest trigger. Totals cover only the selected window. Records show alarm activity. Handling status requires alarm occurrence data.",
   "alarmDashboard.homeAgent.tool.records.help": "Defaults to warning records by last trigger time. The total covers only the selected window and does not establish the current unresolved count.",
   "alarmDashboard.homeAgent.tool.records.state": "Alarm activity only. warning (default) means active and normal means cleared. Neither indicates handling status.",
+  "alarmDashboard.homeAgent.tool.records.label": "Alarm records (handling status unavailable)",
+  "alarmDashboard.homeAgent.tool.records.exclusions": "Alarm trigger trends or filtering and counting by handling status. Only authorized alarm occurrence cycles establish handling status. If object_execute lists that query in typeQueries, use its handling status filter directly. Without that source, state that handling status cannot be verified",
   "alarmDashboard.homeAgent.tool.records.limit": "Number of records to return. Defaults to 10, maximum 50.",
   "alarmDashboard.homeAgent.tool.records.timeColumn": "Record time column. Defaults to lastAlarmTime; alarmTime can also be used.",
   "alarmDashboard.homeAgent.tool.records.summary": "Matched {0} alarm records; returned {1}.",
