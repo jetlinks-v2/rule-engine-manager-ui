@@ -75,6 +75,10 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const hasOwnerBuiltins = computed(()=>!!objectId.value && !currentMember.value)
   const ownerBuiltin = computed(()=>category.value === 'builtin' && hasOwnerBuiltins.value)
   const suggestedSources = computed(()=>request.value?.hint?.sources || [])
+  const restoredBusinessKind = computed(()=>mappingSourceKind(request.value?.mapping))
+  const needsFullBusinessCatalog = computed(()=>restoredBusinessKind.value === 'businessEvent'
+    || restoredBusinessKind.value === 'businessQuery'
+      && (request.value?.mapping?.providerSource?.sourceType !== 'property' || !suggestedSources.value.includes('property')))
   const businessObject = computed(()=>{
     if (relation.value) {
       const {endpoint} = editRelation(relation.value.objectType, relation.value)
@@ -82,7 +86,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     }
     return currentMember.value && request.value ? {type:request.value.context.ownerType,id:request.value.context.scope === 'type' ? '' : request.value.context.ownerId,name:object.value.name} : object.value
   })
-  const queriesVisible = computed(()=>request.value?.purpose !== 'reference' && (!!relation.value || recipeActive.value || showAllSources.value || !suggestedSources.value.length || suggestedSources.value.some(kind=>['businessQuery','businessEvent'].includes(kind))))
+  const queriesVisible = computed(()=>request.value?.purpose !== 'reference' && (!!relation.value || recipeActive.value || showAllSources.value || needsFullBusinessCatalog.value || !suggestedSources.value.length || suggestedSources.value.some(kind=>['businessQuery','businessEvent'].includes(kind))))
   const needsTarget = computed(()=>recipeActive.value && (relation.value ? businessObject.value.type !== defaultRecipe.value?.objectType
     : currentMember.value && request.value?.context.scope==='children' && defaultRecipe.value?.objectType!==request.value.context.ownerType))
   const declaredPropertiesOnly = computed(()=>!queriesVisible.value && suggestedSources.value.includes('property'))

@@ -377,6 +377,34 @@ test('本体绑定按能力与字段恢复，保留零值参数和未编辑扩�
   }finally{scope.stop()}
 })
 
+test('重开受限来源提示下的业务查询、事件和声明属性映射均恢复并可确认',async()=>{
+  const {scope,state}=fixture()
+  const originalDescribe=api.describeMetricProvider
+  api.describeMetricProvider=async()=>({schema:{type:'boolean'},capabilities:['subscribe']})
+  const queryCapability={id:'summary',name:'统计',kind:'query',configurableParameters:['limit'],bindings:{id:{source:'subjectId'}},
+    reference:{provider:'ontology',sourceType:'summary',configuration:{}},
+    metadata:{id:'read',name:'读取',inputs:[],output:{type:'double'}}}
+  const eventCapability={id:'changed',name:'变更事件',kind:'event',
+    reference:{provider:'events',sourceType:'event',configuration:{}},metadata:{valueType:{type:'double'}}}
+  const declarationCapability={id:'declared',name:'声明属性',kind:'property',
+    reference:{provider:'ontology',sourceType:'property',configuration:{}},metadata:{id:'declared',valueType:{type:'double'}}}
+  try{
+    for(const {capability,hint,mapping,kind,valueType} of [
+      {capability:queryCapability,hint:{sources:['property']},mapping:{kind:'provider',thingType:'device',thingId:'D1',id:'summary',providerSource:{provider:'ontology',sourceType:'summary',configuration:{}}},kind:'businessQuery',valueType:{type:'double'}},
+      {capability:eventCapability,hint:{sources:['property']},mapping:{kind:'provider',thingType:'device',thingId:'D1',id:'changed',providerSource:{provider:'events',sourceType:'event',configuration:{}}},kind:'businessEvent',valueType:{type:'boolean'}},
+      {capability:declarationCapability,hint:{sources:['event']},mapping:{kind:'provider',thingType:'device',thingId:'D1',id:'declared',providerSource:{provider:'ontology',sourceType:'property',configuration:{}}},kind:'businessQuery',valueType:{type:'double'}},
+    ]){
+      catalogReply=async()=>[capability]
+      const input={id:'value',valueType}
+      const pending=state.pickSource({context,input,hint,mapping,purpose:kind==='businessQuery'&&capability.kind==='property'?'declaration':undefined})
+      await flush();await flush()
+      assert.equal(state.method.value?.kind,kind,`${capability.id} mapping is restored`)
+      assert.equal(state.canConfirm.value,true,`${capability.id} mapping can be confirmed (${state.method.value?.kind}, category=${state.category.value}, selectedField=${JSON.stringify(state.selectedField.value)}, business selected=${state.business.selected.value?.kind}, loading=${state.business.loading.value}, target=${state.business.canConfirm.value})`)
+      state.cancel();await pending
+    }
+  }finally{catalogReply=undefined;api.describeMetricProvider=originalDescribe;scope.stop()}
+})
+
 test('实时和历史读取需求按声明准入，不把当前摘要当历史或订阅',async()=>{
   const {scope,state}=fixture()
   try{
