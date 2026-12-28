@@ -27,15 +27,13 @@
       </template>
       </a-spin>
       </MetricHistoryView>
-      <section v-if="configuration && output && sourceTemplate" class="metric-result__process">
-        <MetricExecutionProcess :template="sourceTemplate" :output="output" :value="processValue" :observation="execution">
+      <section v-if="configuration && output && (sourceTemplate || template)" class="metric-result__process">
+        <MetricExecutionProcess :template="sourceTemplate || template!" :output="output" :value="processValue" :observation="execution">
           <template #selection><strong>{{ t('executionProcess') }}</strong><time v-if="processValue">{{ t('evidenceComputedAt') }} {{ time(resultTime(processValue)) }}</time><small v-else>{{ t('executionSelectRecord') }}</small><a-button v-if="pinned" type="text" size="small" @click="followLatest"><AIcon type="UndoOutlined" />{{ t('executionFollowLatest') }}</a-button></template>
         </MetricExecutionProcess>
-        <template v-if="matchingSourceConfiguration">
-          <MetricSourceIssues :value="processValue" :template="sourceTemplate" :configuration="matchingSourceConfiguration" :disabled="configuration.state === 'disabled'" :editable="canEdit" @edit-source="emit('editSource',$event)" />
-          <MetricLineage definitions-only :configuration="matchingSourceConfiguration" :template="sourceTemplate" :output="output" :context="context" :value="processValue" />
-        </template>
-        <a-skeleton v-else-if="showSourceStatus && sourceLoading" active :title="false" :paragraph="{ rows:1 }" />
+        <MetricSourceIssues v-if="processValue" :value="processValue" :template="sourceTemplate || template" :configuration="matchingSourceConfiguration || configuration" :disabled="configuration.state === 'disabled'" :editable="canEdit" @edit-source="emit('editSource',$event)" />
+        <MetricLineage v-if="configuration && output && (sourceTemplate || template)" definitions-only :configuration="configuration" :template="sourceTemplate || template!" :output="output" :context="context" :value="processValue" />
+        <a-skeleton v-if="showSourceStatus && sourceLoading && !matchingSourceConfiguration" active :title="false" :paragraph="{ rows:1 }" />
         <div v-else-if="showSourceStatus && sourceUnavailable" class="metric-result__source-unavailable">
           <small>{{ t('sourceDetailUnavailable') }}</small><a-button type="link" size="small" @click="retrySource">{{ t('retry') }}</a-button>
         </div>
@@ -122,7 +120,8 @@ const showSourceStatus = computed(() => {
   const version = processValue.value?.dataVersion
   return version ? version === configuration.value?.dataVersion : !pinned.value
 })
-const matchingSourceConfiguration = computed(() => showSourceStatus.value && sourceConfiguration.value?.dataVersion === configuration.value?.dataVersion ? sourceConfiguration.value : undefined)
+const sameDataVersion = (left?: string, right?: string) => (left || '') === (right || '')
+const matchingSourceConfiguration = computed(() => showSourceStatus.value && sameDataVersion(sourceConfiguration.value?.dataVersion, configuration.value?.dataVersion) ? sourceConfiguration.value : undefined)
 const sourceTemplate = useMetricSourceTemplate(toRef(props,'template'),matchingSourceConfiguration,toRef(props,'context'),sourceActive)
 const readingUnit = computed(() => props.output?.unit || (!pinned.value && (!processValue.value?.dataVersion || processValue.value.dataVersion === configuration.value?.dataVersion)
   ? metricInputDisplayUnit(props.output,sourceTemplate.value,t) : undefined))

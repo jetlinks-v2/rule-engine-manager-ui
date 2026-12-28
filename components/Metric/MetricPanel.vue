@@ -328,7 +328,7 @@ defineExpose({create:()=>openEditor(),refresh:refreshAll,async canLeave(){if(edi
 .metric-panel__updates :deep(.ant-btn-sm) { height:32px }
 .metric-panel__time :deep(.metric-time-range__choices) { height:32px }
 .metric-panel__time :deep(.metric-time-range__choices button) { height:28px }
-.metric-panel__tools.has-tools-start{gap:8px 16px}.metric-panel__tools.has-tools-start .metric-panel__time{margin-left:auto}.metric-panel__filters{flex:1;min-width:0;justify-content:flex-start}.metric-panel__tools.is-inline-toolbar{flex-wrap:nowrap;gap:8px 16px}.metric-panel__tools.is-inline-toolbar .metric-panel__filters{flex:0 1 auto;gap:8px 16px;overflow:visible}.metric-panel__tools.is-inline-toolbar .metric-panel__filters :deep(.metric-time-range){flex:none}.metric-panel__tools.is-inline-toolbar .metric-panel__updates{flex:none}.metric-panel__tools.is-inline-toolbar .metric-panel__toolbar-end{margin-left:auto;flex:none;gap:8px}
+.metric-panel__tools.has-tools-start{gap:8px 16px}.metric-panel__tools.has-tools-start .metric-panel__time{margin-left:auto}.metric-panel__filters{flex:1;min-width:0;justify-content:flex-start}.metric-panel__tools.is-inline-toolbar{flex-wrap:wrap;gap:8px 16px}.metric-panel__tools.is-inline-toolbar .metric-panel__filters{flex:0 1 auto;gap:8px 16px;overflow:visible}.metric-panel__tools.is-inline-toolbar .metric-panel__filters :deep(.metric-time-range){flex:none}.metric-panel__tools.is-inline-toolbar .metric-panel__updates{flex:none}.metric-panel__tools.is-inline-toolbar .metric-panel__toolbar-end{margin-left:auto;flex:none;gap:8px}
 .metric-panel__tools :deep(.metric-panel__search){flex:1 1 200px;max-width:280px;min-width:160px}
 .metric-panel__section-title { font-weight:600; font-size:var(--fs-14,14px) }
 .metric-panel__section-title small { color:var(--ink-2); font-size:var(--fs-12,12px); font-weight:400; margin-left:8px }
@@ -376,6 +376,7 @@ defineExpose({create:()=>openEditor(),refresh:refreshAll,async canLeave(){if(edi
 @container metric-panel (min-width:1080px) { .metric-panel--device-detail .metric-panel__data { --metric-card-columns:repeat(3,minmax(0,1fr)) } }
 @container metric-panel (min-width:1300px) { .metric-panel__data { --metric-card-columns:repeat(3,minmax(0,1fr)) } }
 @container metric-panel (max-width:640px) {
+  .metric-panel__tools.is-inline-toolbar { --metric-time-range-full-display:none; --metric-time-range-short-display:inline }
   .metric-panel__data { --metric-card-columns:minmax(0,1fr) }
   .metric-panel__tools.has-tools-end :deep(.metric-panel__search) { flex-basis:100px;min-width:100px }
   .metric-panel__tools.has-tools-end .metric-panel__time { max-width:100% }

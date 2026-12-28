@@ -3,6 +3,10 @@ import { metricApi } from './api'
 import { errorText } from './service'
 import type { MetricApi, MetricConfig, MetricDataTarget, MetricReference, MetricTemplate } from './types'
 
+function sameDataVersion(left?: string, right?: string) {
+  return (left || '') === (right || '')
+}
+
 function targetOf(reference?: MetricReference): MetricDataTarget | undefined {
   return reference?.targetType && reference.targetId
     ? { targetType: reference.targetType, targetId: reference.targetId }
@@ -50,7 +54,7 @@ export function useMetricSourceConfiguration(
     try {
       const next = await api.getConfig(current.configId, target)
       if (!currentRequest()) return
-      if (next?.id !== current.configId || (result.dataVersion && next.dataVersion !== result.dataVersion)
+      if (next?.id !== current.configId || (!sameDataVersion(next.dataVersion, result.dataVersion))
         || !next.inputMappings || definition.inputDefinitions.some(input => (input.presence ?? 'required') === 'required' && !next.inputMappings[input.id])) {
         error.value = 'source configuration does not match the result'
         return

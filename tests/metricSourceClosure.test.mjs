@@ -460,7 +460,7 @@ test('属性建议直接显示地区声明的当前气温，保留原来源映�
     assert.ok(selected,'声明的属性默认可见，无需查看全部来源')
     assert.equal(selected.unit,'°C')
     assert.equal(visible().some(item=>item.id===ordinaryQuery.id),false,'不把任意业务查询当成属性推荐')
-    state.chooseMethod(selected);assert.equal(state.canConfirm.value,true);state.confirm()
+    state.chooseMethod(selected);await flush();assert.equal(state.canConfirm.value,true);state.confirm()
     const {mapping}=await pending
     assert.equal(mapping.kind,'provider');assert.equal(mapping.thingType,'area');assert.equal(mapping.thingId,'CQ')
     assert.equal(mapping.providerSource.provider,'objects');assert.equal(mapping.providerSource.sourceType,'property')

@@ -109,6 +109,32 @@ async function openMetricObject(value:MetricWorkspaceSelection){
 .metric-workspace__columns{flex:1;min-height:0}.metric-workspace__results{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:hidden}
 .metric-workspace__object-heading{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}.metric-workspace__object-heading h3{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:600;color:var(--ink-1)}.metric-workspace__object-heading :deep(.ant-btn),.metric-workspace__object-icon{flex:none;color:var(--ink-3)}
 .metric-workspace>:deep(.metric-overview){flex:1;height:auto}.metric-workspace__navigation{display:flex;flex-direction:column;height:100%;min-height:0}.metric-workspace__objects{flex:1;min-height:0;overflow:hidden;padding:12px 16px 16px}.metric-workspace__objects>:deep(*){height:100%}
-.metric-workspace__all{box-sizing:border-box;display:flex;align-items:center;gap:10px;flex:none;width:100%;height:40px;min-height:40px;text-align:left;border:0;border-radius:var(--r-2,6px);padding:0 12px;background:transparent;color:var(--ink-2);font:inherit;font-size:13px;font-weight:500;line-height:17px;cursor:pointer}.metric-workspace__all-label{flex:1}.metric-workspace__all:hover{background:var(--bg-hover)}.metric-workspace__all[aria-pressed='true']{color:var(--accent);background:var(--accent-soft)}.metric-workspace__all:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.metric-workspace__all {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  width: 100%;
+  min-height: 2.5rem;
+  text-align: left;
+  border: 0;
+  border-radius: var(--r-2, 6px);
+  padding: 0 12px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-13, 13px);
+  font-weight: 500;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.metric-workspace__all-label {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}.metric-workspace__all:hover{background:var(--bg-hover)}.metric-workspace__all[aria-pressed='true']{color:var(--accent);background:var(--accent-soft)}.metric-workspace__all:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .metric-workspace__view-head{padding:16px 20px}.metric-workspace__results>.ant-empty{flex:1;padding-block:32px}
 </style>
