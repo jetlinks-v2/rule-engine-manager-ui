@@ -1,4 +1,6 @@
 {
+  "alarmDashboard.homeAgent.tool.rank.help": "按對象彙總觸發次數，預設降冪。回傳範圍有限，無法確認全域名次。",
+  "alarmDashboard.homeAgent.tool.rank.group": "僅支援按對象識別碼 targetId 分組。",
   "alarmDashboard.homeAgent.tool.records.displayName": "按觸發時間查詢告警記錄",
   "alarmDashboard.homeAgent.tool.records.description": "查詢時段內符合條件的告警記錄總數（筆）和明細。每筆記錄可觸發多次。",
   "alarmDashboard.homeAgent.tool.records.help": "依所選時間欄位篩選，明細依最近觸發時間遞減排序。時段內的記錄數無法代表目前所有未解除告警。",

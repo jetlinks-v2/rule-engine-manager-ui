@@ -22,6 +22,7 @@ import {
   createDomainAgentRecordSetCardinality,
   createDomainAgentTimeScopeContract,
   domainAgentIntegerValueType,
+  resolveDomainAgentEnum,
   resolveDomainAgentTimeRange,
 } from '@jetlinks-web-core/layout/components/AiChat/domainAgentTools';
 import {
@@ -162,13 +163,26 @@ const getDashboardItems = async (request: DashboardMeasurementRequest) => {
   return ensureSuccess<DashboardResponseItem[]>(response);
 };
 
-const toTrendSeries = (items: DashboardResponseItem[], group: string) => items
-  .filter((item) => item.group === group)
+// Interval uses calendar units for months and quarters. A partial first bucket can start before the query.
+const coversStart = (bucket: dayjs.Dayjs, interval: string, start: number) => {
+  const match = /^([1-9]\d*)([yqMwdhmsS])$/.exec(interval);
+  if (!match) return false;
+  const [, amount, unit] = match;
+  const end = unit === 'q' ? bucket.add(Number(amount) * 3, 'month')
+    : bucket.add(Number(amount), unit === 'S' ? 'ms' : unit as dayjs.ManipulateType);
+  return end.valueOf() > start;
+};
+
+const toTrendSeries = (items: DashboardResponseItem[], range: { start: number; end: number }, interval: string) => items
+  .filter((item) => item.group === 'alarmTrend')
   .map((item) => {
     // The dashboard's numeric timestamp is a bucket index. Only timeString carries the bucket time.
     const time = item.data?.timeString;
     const bucket = typeof time === 'string' ? dayjs(time) : null;
-    if (!bucket?.isValid()) throw new Error(t('alarmDashboard.homeAgent.tool.trend.invalidTime'));
+    if (!bucket?.isValid() || bucket.valueOf() > range.end
+      || (bucket.valueOf() < range.start && !coversStart(bucket, interval, range.start))) {
+      throw new Error(t('alarmDashboard.homeAgent.tool.trend.invalidTime'));
+    }
     return { time, value: toCount(item.data?.value), timestamp: bucket.valueOf() };
   })
   .sort((left, right) => left.timestamp - right.timestamp);
@@ -200,7 +214,7 @@ const queryAlarmTrend = async (args: ToolArgs = {}, locale?: string) => {
     TREND_FILTER_BINDINGS.some(binding => binding.valueArgument === key)));
   // The asset-scoped endpoint does not attest a target-type equality.
   const requestedTargetType: string | undefined = params.targetType;
-  const series = toTrendSeries(items, 'alarmTrend');
+  const series = toTrendSeries(items, range, params.time);
   // The history endpoint counts triggers per bucket and provides no total or hasMore at the limit.
   const exhaustive = series.length < params.limit
     && series.every((bucket, index) => index === 0 || bucket.timestamp > series[index - 1].timestamp);
@@ -223,7 +237,9 @@ const queryAlarmTrend = async (args: ToolArgs = {}, locale?: string) => {
 const queryAlarmRank = async (args: ToolArgs = {}) => {
   const params = {
     ...pickMetricParams(args, DEFAULT_RANK_PARAMS),
-    group: normalizeText(args.group || args.groupBy || DEFAULT_RANK_PARAMS.group),
+    group: resolveDomainAgentEnum(args.group ?? args.groupBy, [DEFAULT_RANK_PARAMS.group], {
+      name: 'group', defaultValue: DEFAULT_RANK_PARAMS.group, unsupportedValueRecovery: 'terminal',
+    }),
     order: normalizeText(args.order || DEFAULT_RANK_PARAMS.order).toLowerCase() === 'asc' ? 'asc' : 'desc',
   };
   const items = await getDashboardItems(createRequest('rank', 'alarmRank', params));
@@ -718,6 +734,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
     },
     {
       capabilities: ['alarm.dashboard.rank.aggregate'],
+      legacyArguments: ['group'],
       intents: [t('alarmDashboard.homeAgent.tool.rank.description')],
       notFor: [t('alarmDashboard.homeAgent.tool.records.description')],
       timeScoped: true,

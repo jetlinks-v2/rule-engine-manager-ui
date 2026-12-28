@@ -352,6 +352,12 @@ test('dashboard target types describe known mappings without closing the catalog
   }
 });
 
+const trendWindow = {
+  timeRange: 'custom',
+  startTime: new Date(2026, 3, 12, 9, 30).toISOString(),
+  endTime: new Date(2026, 3, 12, 11).toISOString(),
+};
+
 test('dashboard time comes from the source bucket, independent of transport order and index', async () => {
   const tools = createAlarmDashboardTools();
   const globals = globalThis as any;
@@ -372,7 +378,7 @@ test('dashboard time comes from the source bucket, independent of transport orde
     for (const id of ['alarm_dashboard_query_trend', 'alarm_dashboard_get_overview']) {
       calls.length = 0;
       const legacy = id === 'alarm_dashboard_get_overview';
-      const result = await toolById(tools, id).execute({ timeRange: '24h', ...(legacy ? { recordsLimit: 2 } : {}) }, {}, {});
+      const result = await toolById(tools, id).execute({ ...trendWindow, ...(legacy ? { recordsLimit: 2 } : {}) }, {}, {});
       assert.deepEqual(calls, ['/dashboard/_multi']);
       assert.deepEqual(result.outputBindings.map((item: any) => item.name),
         [legacy ? 'alarm-dashboard-overview' : 'alarm-dashboard-trend']);
@@ -383,9 +389,15 @@ test('dashboard time comes from the source bucket, independent of transport orde
       assert.equal(result.evidence.claims[0].value, 18);
       assert.equal(result.evidence.claims[0].binding, result.outputBindings[0].name);
     }
-    time = 'invalid';
-    const invalid = await toolById(tools, 'alarm_dashboard_query_trend').execute({ timeRange: '24h' }, {}, {});
-    assert.equal(invalid.success, false);
+    for (const value of ['invalid', '2026-04-11 10:00:00', '2026-04-12 08:30:00', '2026-04-12 11:00:01']) {
+      time = value;
+      for (const id of ['alarm_dashboard_query_trend', 'alarm_dashboard_get_overview']) {
+        const invalid = await toolById(tools, id).execute(trendWindow, {}, {});
+        assert.equal(invalid.success, false);
+        assert.equal(invalid.evidence?.claims?.length ?? 0, 0);
+        assert.equal(invalid.__clientToolOutputs, undefined);
+      }
+    }
   } finally {
     delete globals.__ruleEditorActionsTest;
   }
@@ -406,7 +418,7 @@ test('only complete, distinct trigger buckets with a safe sum can establish a to
     const tool = toolById(tools, id);
     const read = (data: typeof buckets, limit = 3) => {
       buckets = data;
-      return tool.execute({ timeRange: '24h', limit }, {}, {});
+      return tool.execute({ ...trendWindow, limit }, {}, {});
     };
     for (const limit of [1, 2, 3]) {
       const result = await read([['10:00', 3], ['11:00', 3]], limit);
@@ -471,7 +483,7 @@ test('dashboard aggregates keep measure identity and resolve display labels at e
   t.mock.method(i18n.global, 't', real.global.t);
   for (const id of ['alarm_dashboard_get_overview', 'alarm_dashboard_query_trend']) {
     for (const [locale, language] of [['zh-CN', 'zh'], ['zh-TW', 'zh-TW'], ['en-US', 'en'], ['ja-JP', 'ja']]) {
-      const result = await toolById(tools, id).execute({ timeRange: '24h' }, {}, { executionContext: { locale } });
+      const result = await toolById(tools, id).execute(trendWindow, {}, { executionContext: { locale } });
       assert.equal(result.success, true);
       const messages = catalogs[language];
       assert.equal(result.outputBindings[0].label, messages['alarmDashboard.homeAgent.tool.trend.requestedTarget']
@@ -610,6 +622,7 @@ test('configuration counts, bounded rankings and period records use separate sou
     assert.equal(url, '/dashboard/_multi');
     assert.equal(body.length, 1);
     assert.equal(body[0].measurement, 'rank');
+    assert.equal(body[0].params.group, 'targetId');
     assert.equal(body[0].params.order, 'asc');
     assert.equal(body[0].params.limit, 1);
     return { success: true, result: [{ group: 'alarmRank', data: {
@@ -630,7 +643,14 @@ test('configuration counts, bounded rankings and period records use separate sou
   assert.equal((await records.execute({ state: 'warning' }, {}, {})).success, false);
   assert.equal(calls.length, 0);
   const rank = toolById(tools, 'alarm_dashboard_query_rank');
-  const result = await rank.execute({ timeRange: '24h', limit: 1, order: 'asc' }, {}, {});
+  assert.deepEqual(rank.expands['x-model-compatibility'], { legacyArguments: ['group'] });
+  for (const filter of [{ group: 'level' }, { groupBy: 'alarmConfigId' }]) {
+    const rejected = await rank.execute({ timeRange: '24h', ...filter }, {}, {});
+    assert.equal(rejected.success, false);
+    assert.equal(rejected.__clientToolOutputs, undefined);
+  }
+  assert.equal(calls.length, 0);
+  const result = await rank.execute({ timeRange: '24h', limit: 1, order: 'asc', group: 'targetId' }, {}, {});
   assert.deepEqual(calls, ['/dashboard/_multi']);
   assert.deepEqual(result.__clientToolOutputs.output0, [{ targetId: 'd1', targetName: 'Meter', count: 2 }]);
   assert.equal(result.evidence.supportsAbsenceClaim, false);
