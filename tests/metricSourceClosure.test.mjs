@@ -377,6 +377,34 @@ test('本体绑定按能力与字段恢复，保留零值参数和未编辑扩�
   }finally{scope.stop()}
 })
 
+test('重开受限来源提示下的业务查询、事件和声明属性映射均恢复并可确认',async()=>{
+  const {scope,state}=fixture()
+  const originalDescribe=api.describeMetricProvider
+  api.describeMetricProvider=async()=>({schema:{type:'boolean'},capabilities:['subscribe']})
+  const queryCapability={id:'summary',name:'统计',kind:'query',configurableParameters:['limit'],bindings:{id:{source:'subjectId'}},
+    reference:{provider:'ontology',sourceType:'summary',configuration:{}},
+    metadata:{id:'read',name:'读取',inputs:[],output:{type:'double'}}}
+  const eventCapability={id:'changed',name:'变更事件',kind:'event',
+    reference:{provider:'events',sourceType:'event',configuration:{}},metadata:{valueType:{type:'double'}}}
+  const declarationCapability={id:'declared',name:'声明属性',kind:'property',
+    reference:{provider:'ontology',sourceType:'property',configuration:{}},metadata:{id:'declared',valueType:{type:'double'}}}
+  try{
+    for(const {capability,hint,mapping,kind,valueType} of [
+      {capability:queryCapability,hint:{sources:['property']},mapping:{kind:'provider',thingType:'device',thingId:'D1',id:'summary',providerSource:{provider:'ontology',sourceType:'summary',configuration:{}}},kind:'businessQuery',valueType:{type:'double'}},
+      {capability:eventCapability,hint:{sources:['property']},mapping:{kind:'provider',thingType:'device',thingId:'D1',id:'changed',providerSource:{provider:'events',sourceType:'event',configuration:{}}},kind:'businessEvent',valueType:{type:'boolean'}},
+      {capability:declarationCapability,hint:{sources:['event']},mapping:{kind:'provider',thingType:'device',thingId:'D1',id:'declared',providerSource:{provider:'ontology',sourceType:'property',configuration:{}}},kind:'businessQuery',valueType:{type:'double'}},
+    ]){
+      catalogReply=async()=>[capability]
+      const input={id:'value',valueType}
+      const pending=state.pickSource({context,input,hint,mapping,purpose:kind==='businessQuery'&&capability.kind==='property'?'declaration':undefined})
+      await flush();await flush()
+      assert.equal(state.method.value?.kind,kind,`${capability.id} mapping is restored`)
+      assert.equal(state.canConfirm.value,true,`${capability.id} mapping can be confirmed (${state.method.value?.kind}, category=${state.category.value}, selectedField=${JSON.stringify(state.selectedField.value)}, business selected=${state.business.selected.value?.kind}, loading=${state.business.loading.value}, target=${state.business.canConfirm.value})`)
+      state.cancel();await pending
+    }
+  }finally{catalogReply=undefined;api.describeMetricProvider=originalDescribe;scope.stop()}
+})
+
 test('实时和历史读取需求按声明准入，不把当前摘要当历史或订阅',async()=>{
   const {scope,state}=fixture()
   try{
@@ -439,6 +467,38 @@ test('显式subject反显保留来源对象及运行目标',async()=>{
     state.confirm();const result=await pending
     assert.deepEqual(result.mapping.providerSource.subject,subject);assert.equal(result.mapping.thingType,'device');assert.equal(result.mapping.thingId,'D1')
   }finally{scope.stop()}
+})
+
+test('属性建议直接显示地区声明的当前气温，保留原来源映射和读取限制',async()=>{
+  const {scope,state}=fixture()
+  const weather={id:'weather/temperatureC',name:'气温',kind:'property',capabilities:['current'],
+    reference:{provider:'objects',sourceType:'property',configuration:{providerId:'weather',property:'temperatureC'}},
+    metadata:{id:'temperatureC',name:'气温',valueType:{type:'double',unit:'°C'}}}
+  const ordinaryQuery={id:'weather/summary',name:'其他查询',kind:'query',capabilities:['current'],
+    reference:{provider:'objects',sourceType:'query',configuration:{providerId:'weather',commandId:'summary'}},
+    metadata:{id:'summary',output:{type:'double'}}}
+  const visible=()=>state.groups.value.flatMap(group=>group.items).flatMap(item=>item.methods)
+  const request={context,input:{id:'temperature',valueType:{type:'double'}},hint:{sources:['property']},scheduled:true}
+  try{
+    catalogReply=async type=>type==='area'?[weather,ordinaryQuery]:[]
+    const pending=state.pickSource(request);await flush()
+    state.changeObject();state.changeObjectType('area');await state.selectObject('CQ','重庆');await flush()
+    assert.equal(state.showAllSources.value,false)
+    const selected=visible().find(item=>item.id===weather.id)
+    assert.ok(selected,'声明的属性默认可见，无需查看全部来源')
+    assert.equal(selected.unit,'°C')
+    assert.equal(visible().some(item=>item.id===ordinaryQuery.id),false,'不把任意业务查询当成属性推荐')
+    state.chooseMethod(selected);await flush();assert.equal(state.canConfirm.value,true);state.confirm()
+    const {mapping}=await pending
+    assert.equal(mapping.kind,'provider');assert.equal(mapping.thingType,'area');assert.equal(mapping.thingId,'CQ')
+    assert.equal(mapping.providerSource.provider,'objects');assert.equal(mapping.providerSource.sourceType,'property')
+    assert.equal(mapping.providerSource.configuration.property,'temperatureC')
+    for (const variant of [{...request,input:{...request.input,source:{lookback:'PT1H'}}},{...request,scheduled:false}]) {
+      const waiting=state.pickSource({...variant,mapping});await flush()
+      assert.equal(visible().some(item=>item.id===weather.id),false,'仅当前值不充当历史或订阅来源')
+      state.cancel();await waiting
+    }
+  }finally{state.cancel();scope.stop();catalogReply=undefined}
 })
 
 test('统一来源目录只请求一次，取消后迟到快照不回填',async()=>{

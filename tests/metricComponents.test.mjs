@@ -1110,6 +1110,72 @@ test('来源详情仅展示当前输出实际引用的输入与计算，不夹�
   } finally { view.close() }
 })
 
+test('详情只用版本匹配的完整配置展示来源血缘，历史选点不会借用当前映射',async()=>{
+  defaults();moduleRegistry.clear()
+  const Result=load('components/Metric/MetricResult.vue').default
+  const model={...template,inputDefinitions:[{id:'cpu',name:'CPU'}],definitions:[{id:'score',name:'Score',type:'composite',expression:'cpu',dependsOn:['cpu']}],outputs:[{metricId:'score',label:'Score',publish:true}]}
+  const output=model.outputs[0],current={...value,metricId:'score',value:10,resultId:'v1',dataVersion:'v1',evaluationTime:Date.now()-1000}
+  const historical={...current,value:8,resultId:'v0',dataVersion:'v0',evaluationTime:Date.now()-2000}
+  const projection={...config,dataVersion:'v1',templateVersion:'1'}
+  const full={...projection,inputMappings:{cpu:{kind:'property',thingType:'device',thingId:'device-a',id:'cpuSystemUsage'}}}
+  const original=api.getConfig;let reads=0
+  api.getConfig=async()=>++reads===1?projection:full
+  api.latest=async()=>[{configId:'c',outputs:{score:current}}]
+  api.history=async()=>[current,historical]
+  const view=mount(Result,{reference:{configId:'c',outputId:'score',targetType:'device',targetId:'device-a'},latest:{configId:'c',outputs:{score:current}},output,template:model})
+  const process=()=>walk(view.root,node=>node.props.class==='metric-result__process')[0]
+  try{
+    await flush();await flush()
+    assert.equal(reads,2,'result projection is followed by one complete source configuration read')
+    assert.match(textContent(process()),/cpuSystemUsage/)
+    assert.doesNotMatch(textContent(process()),/notBound/)
+    const chart=nodes(view.root,'chart')[0]
+    assert.ok(chart)
+    const index=chart.props.option.series[0].data.findIndex(point=>point[0]===historical.evaluationTime)
+    assert.notEqual(index,-1)
+    chart.props.events.click({seriesIndex:0,dataIndex:index});await flush();await flush()
+    assert.doesNotMatch(textContent(process()),/cpuSystemUsage/,'historical v0 cannot borrow the current v1 mapping')
+  }finally{view.close();api.getConfig=original;moduleRegistry.clear()}
+})
+
+test('详情补读来源配置失败时显示重试且无输入模板时不补读',async()=>{
+  defaults();moduleRegistry.clear()
+  const Result=load('components/Metric/MetricResult.vue').default
+  const model={...template,inputDefinitions:[{id:'cpu',name:'CPU'}],definitions:[{id:'score',name:'Score',type:'composite',expression:'cpu',dependsOn:['cpu']}],outputs:[{metricId:'score',label:'Score'}]}
+  const output=model.outputs[0],sample={...value,metricId:'score',value:0,status:'invalid',resultId:'failed',dataVersion:'v1',quality:{valid:false,attributes:{inputIssues:[{inputId:'cpu',reason:'inputInvalid',required:true}]}}}
+  const projection={...config,dataVersion:'v1'}
+  const original=api.getConfig;let reads=0
+  api.getConfig=async()=>{reads++;if(reads===1)return projection;throw Error('403')}
+  api.latest=async()=>[{configId:'c',outputs:{score:sample}}]
+  const view=mount(Result,{reference:{configId:'c',outputId:'score',targetType:'device',targetId:'device-a'},latest:{configId:'c',outputs:{score:sample}},output,template:model})
+  try{
+    await flush();await flush()
+    assert.equal(reads,2)
+    assert.ok(nodes(view.root,'a-button').some(node=>textContent(node).includes('retry')))
+    assert.ok(textContent(view.root).includes('sourceDetailUnavailable'))
+    const processText=textContent(walk(view.root,node=>node.props.class==='metric-result__process')[0])
+    assert.match(processText,/issueUnavailable/,'MetricSourceIssues displays the diagnostic')
+    assert.doesNotMatch(processText,/notBound/)
+    const summaryValue=walk(view.root,node=>String(node.props.class).split(' ').includes('metric-value--summary'))[0]
+    assert.ok(summaryValue)
+    assert.doesNotMatch(textContent(summaryValue),/issueUnavailable/,'the top summary does not duplicate the source diagnostic')
+    const sourceRetry=nodes(view.root,'a-button').find(node=>textContent(node).includes('retry'))
+    await click(sourceRetry);assert.equal(reads,3)
+  }finally{view.close();api.getConfig=original;moduleRegistry.clear()}
+
+  defaults();moduleRegistry.clear();let noInputReads=0
+  const originalNoInput=api.getConfig
+  api.getConfig=async(...args)=>{noInputReads++;return originalNoInput(...args)}
+  const noInputModel={...template,definitions:[{id:'value',name:'Value',type:'composite',expression:'1'}]}
+  const noInput=mount(Result,{reference:{configId:'c',outputId:'value'},latest:{configId:'c',outputs:{value}},output:noInputModel.outputs[0],template:noInputModel})
+  try{
+    await flush();await flush()
+    assert.equal(noInputReads,1,'only the normal result configuration read occurs')
+    assert.ok(walk(noInput.root,node=>node.props.class==='metric-result__process').length)
+    assert.doesNotMatch(textContent(walk(noInput.root,node=>node.props.class==='metric-result__process')[0]),/notBound/)
+  }finally{noInput.close();api.getConfig=originalNoInput;moduleRegistry.clear()}
+})
+
 test('结果解释展示执行快照、输入时间与默认值，当前参数变化不替换历史依据', async () => {
   const spec = { ...template, parameters:{ limit:999 }, parameterDefinitions:[{ id:'limit',name:'Threshold',valueType:{type:'int'} }],
     inputDefinitions:[{ id:'cpu',name:'CPU' }], definitions:[{id:'score',inputs:[{id:'reading',metricId:'cpu'}]}] }
@@ -2090,10 +2156,10 @@ test('聚合、成员和本级视图共享一个公共导航入口并保留对�
   try{
     await flush();navigators.get('line')({ownerId:'a',label:'Line A'});await flush()
     assert.equal(findText(view.root,'a-button','viewCurrent'),undefined,'results are the initial task')
-    await openNavigation();nodes(view.root,'a-menu').find(node=>node.props.class==='metric-scope-panel__view-menu').props.onClick({key:'overview'});await ready;await flush()
+    await openNavigation();nodes(view.root,'a-segmented').find(node=>node.props.class==='metric-scope-panel__view-switch').props.onChange('overview');await ready;await flush()
     assert.ok(findText(view.root,'a-button','viewCurrent'));await openNavigation()
-    nodes(view.root,'a-menu').find(node=>node.props.class==='metric-scope-panel__view-menu').props.onClick({key:'metrics'});await flush();await openNavigation()
-    nodes(view.root,'a-menu').find(node=>node.props.class==='metric-scope-panel__view-menu').props.onClick({key:'overview'});await flush()
+    nodes(view.root,'a-segmented').find(node=>node.props.class==='metric-scope-panel__view-switch').props.onChange('metrics');await flush();await openNavigation()
+    nodes(view.root,'a-segmented').find(node=>node.props.class==='metric-scope-panel__view-switch').props.onChange('overview');await flush()
     await click(findText(view.root,'a-button','viewCurrent'));await openNavigation()
     assert.ok(findText(view.root,'a-button','backOverview'))
     navigationCollapsed.value=false;await flush()
