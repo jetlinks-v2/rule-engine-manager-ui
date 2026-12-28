@@ -11,7 +11,7 @@ export const targetInputs = () => [
     id: 'targetType', name: 'targetType', required: false, valueType: 'string',
     description: i18n.global.t('alarmDashboard.homeAgent.tool.targetType', {
       types: ALARM_RECORD_SOURCES.map(source =>
-        `${i18n.global.t(`AlarmGeneralAgent.values.source.${source}`)}=${resolveAlarmRecordTargetType(source)}`).join(', '),
+        `${i18n.global.t(`VisionAlarmDataCapability.source.${source}`)}/${i18n.global.t(`AlarmGeneralAgent.values.source.${source}`)}=${resolveAlarmRecordTargetType(source)}`).join(', '),
     }),
   },
   { id: 'targetId', name: 'targetId', description: i18n.global.t('alarmDashboard.homeAgent.tool.targetId'), required: false, valueType: 'string' },
@@ -26,8 +26,8 @@ export const metricInputs = () => [
 ];
 
 export const recordInputs = () => [
+  ...targetInputs(),
   { id: 'state', name: 'state', description: i18n.global.t('alarmDashboard.homeAgent.tool.records.state'), required: false, valueType: domainAgentEnumValueType(recordStates) },
   { id: 'limit', name: 'limit', description: i18n.global.t('alarmDashboard.homeAgent.tool.records.limit'), required: false, valueType: 'number' },
   { id: 'timeColumn', name: 'timeColumn', description: i18n.global.t('alarmDashboard.homeAgent.tool.records.timeColumn'), required: false, valueType: domainAgentEnumValueType(recordTimeColumns) },
-  ...targetInputs(),
 ];

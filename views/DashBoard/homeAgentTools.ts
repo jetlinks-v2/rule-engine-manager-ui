@@ -39,6 +39,7 @@ import {
 } from '../../agentCapabilities/alarmAnalysis/alarmAnalysis.shared';
 import { ALARM_RECORD_STATE_FILTER, resolveAlarmRecordTargetType } from '../../agentCapabilities/alarmAnalysis/alarmData.service';
 import { ALARM_RECORD_SOURCES } from '../../agentCapabilities/alarmAnalysis/constants';
+import { metricDateFormat } from '../../components/Metric/time';
 import { alarmEnum } from '../Alarm/Log/utils/alarmPresentation';
 import { metricInputs, recordInputs, recordStates, recordTimeColumns, targetInputs } from './homeAgentToolInputs';
 
@@ -173,7 +174,18 @@ const coversStart = (bucket: dayjs.Dayjs, interval: string, start: number) => {
   return end.valueOf() > start;
 };
 
-const toTrendSeries = (items: DashboardResponseItem[], range: { start: number; end: number }, interval: string) => items
+// timeString is the only bucket coordinate. A display format may omit the date or collapse adjacent buckets.
+const trendCoordinateFormat = (format: string, interval: string) => {
+  const unit = interval.slice(-1);
+  const precision: Record<string, string> = { h: 'HH', m: 'mm', s: 'ss', S: 'SSS' };
+  const calendarTime = /^yyyy[-/]?MM[-/]?dd(?:(?: |'T')?HH(?::?mm(?::?ss(?:\.SSS)?)?)?)?$/;
+  if (calendarTime.test(format) && format.includes(precision[unit] ?? 'dd')) return format;
+  return unit === 'S' ? `${DEFAULT_TREND_PARAMS.format}.SSS` : DEFAULT_TREND_PARAMS.format;
+};
+
+const toTrendSeries = (
+  items: DashboardResponseItem[], range: { start: number; end: number }, interval: string, displayFormat?: string,
+) => items
   .filter((item) => item.group === 'alarmTrend')
   .map((item) => {
     // The dashboard's numeric timestamp is a bucket index. Only timeString carries the bucket time.
@@ -183,7 +195,11 @@ const toTrendSeries = (items: DashboardResponseItem[], range: { start: number; e
       || (bucket.valueOf() < range.start && !coversStart(bucket, interval, range.start))) {
       throw new Error(t('alarmDashboard.homeAgent.tool.trend.invalidTime'));
     }
-    return { time, value: toCount(item.data?.value), timestamp: bucket.valueOf() };
+    return {
+      time: displayFormat ? bucket.format(displayFormat) : time,
+      value: toCount(item.data?.value),
+      timestamp: bucket.valueOf(),
+    };
   })
   .sort((left, right) => left.timestamp - right.timestamp);
 
@@ -209,12 +225,15 @@ const TREND_FILTERS = {
 const queryAlarmTrend = async (args: ToolArgs = {}, locale?: string) => {
   const range = resolveDomainAgentTimeRange(args);
   const params: Record<string, any> = pickMetricParams(args, DEFAULT_TREND_PARAMS, range);
+  const coordinateFormat = trendCoordinateFormat(params.format, params.time);
+  const displayFormat = coordinateFormat === params.format ? undefined : metricDateFormat(params.format);
+  params.format = coordinateFormat;
   const items = await getDashboardItems(createRequest('trend', 'alarmTrend', params));
   const filters = Object.fromEntries(Object.entries(params).filter(([key]) =>
     TREND_FILTER_BINDINGS.some(binding => binding.valueArgument === key)));
   // The asset-scoped endpoint does not attest a target-type equality.
   const requestedTargetType: string | undefined = params.targetType;
-  const series = toTrendSeries(items, range, params.time);
+  const series = toTrendSeries(items, range, params.time, displayFormat);
   // The history endpoint counts triggers per bucket and provides no total or hasMore at the limit.
   const exhaustive = series.length < params.limit
     && series.every((bucket, index) => index === 0 || bucket.timestamp > series[index - 1].timestamp);
@@ -479,7 +498,7 @@ const readDashboardTool = (
     capabilities: [string, ...string[]];
     intents?: string[];
     notFor?: string[];
-    legacyArguments?: string[];
+    compatibility?: { legacyArguments?: string[]; replacementTool?: string };
     requireStructuredOutput?: boolean;
     timeScoped?: boolean;
     temporalScopeArgument?: string;
@@ -512,11 +531,11 @@ const readDashboardTool = (
   if (options.requireStructuredOutput) {
     tool.routing = { ...tool.routing, evidencePolicy: 'required', validationHints: ['structured-output-exists'] };
   }
-  return options.legacyArguments || options.temporalScopeArgument ? {
+  return options.compatibility || options.temporalScopeArgument ? {
     ...tool,
     expands: {
       ...tool.expands,
-      ...(options.legacyArguments ? { 'x-model-compatibility': { legacyArguments: options.legacyArguments } } : {}),
+      ...(options.compatibility ? { 'x-model-compatibility': options.compatibility } : {}),
       ...(options.temporalScopeArgument ? { 'x-temporal-scope-argument': options.temporalScopeArgument } : {}),
     },
   } : tool;
@@ -567,7 +586,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
     queryAlarmTrend,
     {
       capabilities: ['alarm.dashboard.overview.aggregate'],
-      legacyArguments: ['recordsLimit'],
+      compatibility: { legacyArguments: ['recordsLimit', 'format'], replacementTool: ALARM_DASHBOARD_TREND_TOOL },
       intents: [t('alarmDashboard.homeAgent.tool.overview.description')],
       notFor: [t('alarmDashboard.homeAgent.tool.records.description')],
       timeScoped: true,
@@ -687,6 +706,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
     queryAlarmTrend,
     {
       capabilities: ['alarm.dashboard.trend.aggregate'],
+      compatibility: { legacyArguments: ['format'] },
       intents: [t('alarmDashboard.homeAgent.tool.trend.description')],
       notFor: [t('alarmDashboard.homeAgent.tool.records.description')],
       timeScoped: true,
@@ -734,7 +754,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
     },
     {
       capabilities: ['alarm.dashboard.rank.aggregate'],
-      legacyArguments: ['group'],
+      compatibility: { legacyArguments: ['group'] },
       intents: [t('alarmDashboard.homeAgent.tool.rank.description')],
       notFor: [t('alarmDashboard.homeAgent.tool.records.description')],
       timeScoped: true,

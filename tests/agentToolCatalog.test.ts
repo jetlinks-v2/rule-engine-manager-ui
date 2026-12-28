@@ -310,7 +310,9 @@ test('alarm dashboard keeps independent IDs and compiles typed analytical produc
     assert.equal(expands?.['x-temporal-scope-argument'], id === 'alarm_dashboard_query_records' ? 'targetType' : undefined, id);
   });
   assert.deepEqual(toolById(wireDefinitions, 'alarm_dashboard_get_overview').expands?.['x-model-compatibility'],
-    { legacyArguments: ['recordsLimit'] });
+    { legacyArguments: ['recordsLimit', 'format'], replacementTool: 'alarm_dashboard_query_trend' });
+  assert.deepEqual(toolById(wireDefinitions, 'alarm_dashboard_query_trend').expands?.['x-model-compatibility'],
+    { legacyArguments: ['format'] });
 
   for (const tool of tools.filter(item => item.id.startsWith('alarm_dashboard_query_'))) {
     const fields = tool.inputs?.map(input => input.id) || [];
@@ -347,6 +349,8 @@ test('dashboard target types describe known mappings without closing the catalog
     const target = targetInputs().find(input => input.id === 'targetType')!;
     assert.equal(target.required, false);
     assert.equal(target.valueType, 'string');
+    assert.ok(target.description.includes(messages['VisionAlarmDataCapability.source.iot']));
+    assert.ok(target.description.includes(messages['VisionAlarmDataCapability.source.vision']));
     assert.ok(target.description.includes(`${messages['AlarmGeneralAgent.values.source.iot']}=device`));
     assert.ok(target.description.includes(`${messages['AlarmGeneralAgent.values.source.vision']}=aiTaskMediaTarget`));
   }
@@ -400,6 +404,40 @@ test('dashboard time comes from the source bucket, independent of transport orde
     }
   } finally {
     delete globals.__ruleEditorActionsTest;
+  }
+});
+
+test('short trend labels never replace the source coordinates or merge zero buckets', async t => {
+  const tools = createAlarmDashboardTools();
+  const globals = globalThis as any;
+  const requests: Record<string, unknown>[] = [];
+  globals.__ruleEditorActionsTest = { request: async (_method: string, _url: string, body: any) => {
+    requests.push(body[0].params);
+    return { success: true, result: [0, 3].map((value, timestamp) => ({
+      group: 'alarmTrend', data: { timeString: `2026-04-12 09:30:${timestamp ? '00' : '10'}`, timestamp, value },
+    })) };
+  } };
+  t.after(() => { delete globals.__ruleEditorActionsTest; });
+  const start = Date.parse(trendWindow.startTime);
+  const range = { ...trendWindow, endTime: new Date(start + 19_999).toISOString() };
+  for (const id of ['alarm_dashboard_get_overview', 'alarm_dashboard_query_trend']) {
+    for (const [format, labels] of [
+      ['HH:mm:ss', ['09:30:00', '09:30:10']],
+      ['yyyy-MM-dd', ['2026-04-12', '2026-04-12']],
+      ['yyyy-MM-dd HH:mm', ['2026-04-12 09:30', '2026-04-12 09:30']],
+    ] as const) {
+      const result = await toolById(tools, id).execute({ ...range, time: '10s', format, targetType: 'device' }, {}, {});
+      assert.deepEqual(requests.splice(0), [{
+        time: '10s', format: 'yyyy-MM-dd HH:mm:ss', targetType: 'device', limit: 24,
+        from: '2026-04-12 09:30:00.000', to: '2026-04-12 09:30:19.999',
+      }]);
+      assert.equal(result.success, true);
+      assert.deepEqual(result.__clientToolOutputs.output0, [
+        { timestamp: start, time: labels[0], value: 3 },
+        { timestamp: start + 10_000, time: labels[1], value: 0 },
+      ]);
+      assert.equal(result.evidence.claims[0].value, 3);
+    }
   }
 });
 
@@ -552,7 +590,7 @@ test('dashboard series bind only the supported equality filters and report sent 
     assert.equal(result.success, true);
     assert.deepEqual(result.summary.filters, filters);
     assert.equal(result.summary.requestedTargetType, 'device');
-    assert.equal(result.outputBindings[0].label, '告警触发次数 · 请求范围（物联设备告警）');
+    assert.equal(result.outputBindings[0].label, '告警触发次数（按分组起点） · 请求范围（物联设备告警）');
     assert.deepEqual(result.__clientToolOutputs.output0, []);
     const [{ from, to, ...sent }] = requests.splice(0);
     assert.ok(from && to);
@@ -562,7 +600,7 @@ test('dashboard series bind only the supported equality filters and report sent 
     assert.equal(unfiltered.success, true);
     assert.equal(unfiltered.summary?.filters, undefined);
     assert.equal(unfiltered.summary?.requestedTargetType, undefined);
-    assert.equal(unfiltered.outputBindings[0].label, '告警触发次数 · 请求范围（不限对象类型）');
+    assert.equal(unfiltered.outputBindings[0].label, '告警触发次数（按分组起点） · 请求范围（不限对象类型）');
     const [request] = requests.splice(0);
     assert.equal(request.format, 'yyyy-MM-dd HH:mm:ss');
     assert.ok(!('targetType' in request) && !('targetId' in request) && !('alarmConfigId' in request));
@@ -570,7 +608,7 @@ test('dashboard series bind only the supported equality filters and report sent 
     const vision = await tool.execute({ timeRange: '24h', targetType: 'aiTaskMediaTarget' }, {}, {});
     assert.equal(vision.summary.requestedTargetType, requests.shift()?.targetType);
     assert.equal(vision.summary.filters, undefined);
-    assert.equal(vision.outputBindings[0].label, '告警触发次数 · 请求范围（视联智能告警）');
+    assert.equal(vision.outputBindings[0].label, '告警触发次数（按分组起点） · 请求范围（视联智能告警）');
     assert.deepEqual(vision.__clientToolOutputs.output0, unfiltered.__clientToolOutputs.output0);
   }
 });
