@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { metricApi } from '../api'
+import { createUuid } from '@jetlinks-web-core/utils/uuid'
 import { copy, createConfig, errorText, MetricActivationError, saveAndActivate } from '../service'
 import { sourceScheduleMissing } from '../sourcePolicy'
 import { batchConfiguration, batchContext, batchInputMapping, batchMatches, batchTransportUnknown, canUseOwnInput, runMetricBatch } from './batch'
@@ -35,7 +36,7 @@ export function useMetricBatch(context:Ref<MetricContext>, picker:Ref<MetricSour
   function addTemplate(entity:MetricTemplateEntity) {
     if (started.value || busy.value || checking.value || !context.value.editable || !objects.value[0]) return
     const owner = batchContext(context.value,objects.value[0])
-    groups.value.push({key:crypto.randomUUID(),context:owner,template:copy(entity.template),ownInputs:[],
+    groups.value.push({key:createUuid(),context:owner,template:copy(entity.template),ownInputs:[],
       configuration:{...createConfig(owner),templateId:entity.template.id,templateVersion:entity.template.version,templateRevision:entity.revision}})
     void rebuild()
   }
@@ -99,7 +100,7 @@ export function useMetricBatch(context:Ref<MetricContext>, picker:Ref<MetricSour
     if (busy.value || checking.value || !context.value.editable || (!row && started.value)) return
     const object = objects.value[0]
     if (!object && !row) return
-    editing.value = {key:crypto.randomUUID(),context:row?.context || group?.context || batchContext(context.value,object!),
+    editing.value = {key:createUuid(),context:row?.context || group?.context || batchContext(context.value,object!),
       configuration:row || group ? copy(row?.configuration || group!.configuration) : undefined,template:row?.template || group?.template,groupKey:group?.key,rowKey:row?.key}
   }
   function prepared(configuration:MetricConfig, template:MetricTemplate) {
@@ -114,7 +115,7 @@ export function useMetricBatch(context:Ref<MetricContext>, picker:Ref<MetricSour
       }
     } else {
       const group = groups.value.find(group=>group.key === current.groupKey)
-      const value:MetricBatchGroup = {key:group?.key || crypto.randomUUID(),configuration:copy(configuration),template:copy(template),
+      const value:MetricBatchGroup = {key:group?.key || createUuid(),configuration:copy(configuration),template:copy(template),
         context:current.context,ownInputs:Object.entries(configuration.inputMappings).filter(([,mapping])=>canUseOwnInput(mapping,current.context)).map(([id])=>id)}
       if (group) Object.assign(group,value)
       else groups.value.push(value)
