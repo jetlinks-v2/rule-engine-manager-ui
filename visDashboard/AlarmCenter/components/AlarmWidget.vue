@@ -2,9 +2,9 @@
   <section v-if="available" class="alarm-widget" :class="{ 'alarm-widget-metric': metric }" :data-alarm-kind="kind" :aria-label="title">
     <header v-if="!metric">
       <h3>{{ title }}<span v-if="helpKey" class="alarm-widget-help" @pointerdown.stop @mousedown.stop><DocumentHelp code="rule-engine/DashBoard" :help-key="helpKey" /></span></h3>
-      <a-segmented v-if="kind === 'AlarmTrend' || handling" v-model:value="timeRange" class="alarm-widget-switch" size="small" :options="rangeOptions" />
+      <a-segmented v-if="kind === 'AlarmTrend' || handling" v-model:value="timeRange" class="alarm-widget-switch" :options="rangeOptions" />
       <div v-else-if="statistics" class="alarm-widget-actions">
-        <a-segmented v-model:value="dimension" class="alarm-widget-switch" size="small" :options="dimensionOptions" />
+        <a-segmented v-model:value="dimension" class="alarm-widget-switch" :options="dimensionOptions" />
         <a-button v-if="showMoreRanking" type="link" size="small" :disabled="loading" @click="rankingOpen = true">{{ t('alarmDashboard.viewMore') }}</a-button>
       </div>
     </header>
@@ -91,30 +91,149 @@ const dimensionOptions = computed(() => ['type', props.kind === 'IotStatistics' 
 const failedSeries = computed(() => data.value.series.filter(item => item.failed).map(item => t('alarmDashboard.source.' + item.source)))
 const trendFailed = computed(() => props.kind === 'AlarmTrend' && data.value.series.length > 0 && data.value.series.every(item => item.failed))
 </script>
-<style scoped>
+<style scoped lang="less">
 .alarm-widget {
-  width: 100%; height: 100%; min-width: 0; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column;
-  background: var(--ant-color-bg-container, #fff); border: 1px solid var(--jet-theme-border-secondary, #e8edf3);
-  border-radius: var(--r-3, 8px); color: #1d2939;
-  font-size: 14px; line-height: 1.4; container: alarm-widget / inline-size;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  color: var(--shell-ink-1);
+  font-size: var(--fs-14);
+  line-height: 1.4;
+  background-color: var(--shell-surface-solid);
+  border: 1px solid var(--shell-border);
+  border-radius: var(--r-5);
+  container: alarm-widget / inline-size;
 }
-.alarm-widget-metric { padding: 16px; }
-header { box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 48px; padding: 8px 16px; border-bottom: 1px solid #f0f2f5; flex: none; }
-.alarm-widget-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.alarm-widget-actions :deep(.ant-btn-link) { height: auto; padding: 0; font-size: 13px; }
-h3 { min-width: 0; margin: 0; font-size: 15px; font-weight: 600; line-height: 24px; color: #17243b; overflow-wrap: anywhere; }
-.alarm-widget-help { display: inline-flex; margin-inline-start: var(--space-1); vertical-align: middle; }
-.alarm-widget-switch { max-width: 100%; overflow-x: auto; }
-.alarm-widget-content { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: auto; }
-.alarm-widget:not(.alarm-widget-metric) .alarm-widget-content { padding: 16px; }
-.alarm-widget:not(.alarm-widget-metric) .alarm-widget-ranking { padding-top: 12px; }
+
+.alarm-widget-metric {
+  padding: var(--space-4);
+}
+
+header {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  min-height: 3.5rem;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--shell-border);
+}
+
+.alarm-widget-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.alarm-widget-actions :deep(.ant-btn-link) {
+  height: auto;
+  padding: 0;
+  font-size: var(--fs-13);
+}
+
+h3 {
+  min-width: 0;
+  margin: 0;
+  color: var(--shell-ink-1);
+  font-size: var(--fs-15);
+  font-weight: 600;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.alarm-widget-help {
+  display: inline-flex;
+  margin-inline-start: var(--space-1);
+  vertical-align: middle;
+}
+
+.alarm-widget-switch {
+  --jet-segmented-control-height: 1.875rem;
+  max-width: 100%;
+  min-width: 0;
+  padding: 3px;
+  overflow-x: auto;
+
+  :deep(.ant-segmented-item-label) {
+    min-height: 1.5rem;
+    padding-inline: var(--space-3);
+    font-size: var(--fs-12);
+    font-weight: 500;
+    line-height: 1.5rem;
+  }
+
+  :deep(.ant-segmented-item-selected .ant-segmented-item-label) {
+    font-weight: 600;
+  }
+}
+
+.alarm-widget-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+.alarm-widget:not(.alarm-widget-metric) .alarm-widget-content {
+  padding: var(--space-4);
+}
+
+.alarm-widget:not(.alarm-widget-metric) .alarm-widget-ranking {
+  padding-top: var(--space-3);
+}
+
 /* 移除空态尾部的默认留白，让图片和说明整体居中。 */
-.alarm-widget :deep(.cloud-empty .ant-empty-description) { margin-bottom: 0; }
-.alarm-widget :deep(.cloud-empty .ant-empty-footer:empty) { display: none; }
-.alarm-widget-quick { display: block; }
-.alarm-widget-state { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; flex: 1; min-height: 0; padding: 16px; overflow: auto; }
-.alarm-widget-caption { margin: 0 0 10px; padding: 0 2px; font-size: 12px; line-height: 18px; color: #64748b; flex: none; }
-.alarm-chart { flex: 1; min-height: 0; }
-.alarm-widget-note { color: var(--ink-3, #86909c); font-size: 12px; flex: none; }
+.alarm-widget :deep(.cloud-empty .ant-empty-description) {
+  margin-bottom: 0;
+}
+
+.alarm-widget :deep(.cloud-empty .ant-empty-footer:empty) {
+  display: none;
+}
+
+.alarm-widget-quick {
+  display: block;
+}
+
+.alarm-widget-state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: var(--space-4);
+  overflow: auto;
+}
+
+.alarm-widget-caption {
+  flex: none;
+  margin: 0 0 var(--space-3);
+  color: var(--shell-ink-muted);
+  font-size: var(--fs-12);
+}
+
+.alarm-chart {
+  flex: 1;
+  min-height: 0;
+}
+
+.alarm-widget-note {
+  flex: none;
+  color: var(--shell-ink-muted);
+  font-size: var(--fs-12);
+}
 </style>
 

@@ -28,16 +28,41 @@ const host = ref<HTMLElement>()
 const { width } = useElementSize(host)
 const { catalog, dashboard, storageKey, legacyStorageKeys, loading, errors, reload } = useAlarmDashboard(width)
 </script>
-<style scoped>
-.alarm-dashboard { width: 100%; min-height: 0; flex: 0 0 auto; box-sizing: border-box; }
-.alarm-dashboard-loading { min-height: 30rem; display: grid; place-items: center; }
+<style scoped lang="less">
+.alarm-dashboard {
+  width: 100%;
+  min-height: 0;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+}
+
+.alarm-dashboard-loading {
+  min-height: 30rem;
+  display: grid;
+  place-items: center;
+}
+
 /* 与资源中心一致，由外层页面承担纵向滚动，负边距只在横向裁切。 */
-.alarm-dashboard :deep(.dashboard-card-layout) { height: auto; overflow: visible; }
+.alarm-dashboard :deep(.dashboard-card-layout) {
+  height: auto;
+  overflow: visible;
+}
+
 /* 保证页面的自然高度规则优先于画布内部嵌套选择器，不受样式加载顺序影响。 */
 main.alarm-dashboard :deep(.dashboard-card-layout > .dashboard-card-content) {
   height: auto;
   overflow: visible;
   scrollbar-gutter: auto;
 }
-.alarm-dashboard :deep(.dashboard-grid) { min-height: 0; overflow-x: clip; overflow-y: visible; }
+
+/* 外扩 2px 裁切边界，避免奇数宽度下右列卡片被切掉右边框。 */
+.alarm-dashboard :deep(.dashboard-grid) {
+  box-sizing: border-box;
+  width: auto;
+  min-height: 0;
+  margin-inline: -2px;
+  padding-inline: 2px;
+  overflow-x: clip;
+  overflow-y: visible;
+}
 </style>
