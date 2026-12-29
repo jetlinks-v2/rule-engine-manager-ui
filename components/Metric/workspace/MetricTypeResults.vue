@@ -23,9 +23,8 @@
           <template v-if="group.secondary.length && group.primary.config?.state!=='disabled'" #footer><div class="metric-type-results__secondary"><button v-for="card in group.secondary" :key="card.key" type="button" :disabled="card.failed || card.unavailable" @click="view.selected.value=card.links[0].reference"><span>{{ card.title }}</span><MetricValueView :value="card.value" :template="card.template" :output="card.output" :unit="card.output?.unit" :current-source="!card.failed && !card.unavailable && card.config ? { context: view.sourceContext(card), configuration: card.config } : undefined" :settings="group.settings" hide-quality inline /></button></div></template>
         </MetricCardShell>
       </div>
-      <a-empty v-if="!feed.items.value.length && !feed.loading.value && !feed.error.value && !feed.hasMore.value" :description="t('noMetrics')" />
-      <p v-else-if="!feed.items.value.length && !feed.loading.value && !feed.error.value" class="metric-type-results__hint">{{ allText('searchingMore') }}</p>
-      <MetricStreamTail :viewport="viewport" :state="{loading:feed.loading.value,hasMore:feed.hasMore.value,error:feed.error.value ? errorText(feed.error.value) : undefined,count:feed.items.value.length,blocked:results.query.state.value.status==='loading'}" @load-more="feed.loadMore" />
+      <CloudEmpty v-if="!feed.items.value.length && !feed.loading.value && !feed.error.value && !feed.hasMore.value" class="metric-type-results__empty" :heading="allText('noMetricsInScope')" :description="allText('noMetricsInScopeHint')" />
+      <MetricStreamTail v-if="feed.items.value.length || feed.error.value" :viewport="viewport" :state="{loading:feed.loading.value,hasMore:feed.hasMore.value,error:feed.error.value ? errorText(feed.error.value) : undefined,count:feed.items.value.length,blocked:results.query.state.value.status==='loading'}" @load-more="feed.loadMore" />
     </div>
     <JlDrawerShell :open="!!view.selected.value" :title="view.selectedCard.value?.config?.name || view.selectedCard.value?.template?.name || view.selectedCard.value?.title" :sub="view.selectedCard.value?.source" :width="860" @update:open="!$event && (view.selected.value=undefined)"><MetricResult v-if="view.selected.value" :key="JSON.stringify(view.selected.value)" :reference="view.selected.value" :latest="view.selectedLatest.value" :output="view.selectedCard.value?.output" :template="view.selectedCard.value?.template" :context="view.selectedCard.value && view.sourceContext(view.selectedCard.value)" /></JlDrawerShell>
   </section>
@@ -34,6 +33,7 @@
 import MetricRequestFailure from '../MetricRequestFailure.vue'
 import {computed,provide,ref,toRef} from 'vue'
 import {useI18n} from 'vue-i18n'
+import CloudEmpty from '@jetlinks-web-core/components/CloudEmpty/index.vue'
 import JlDrawerShell from '@jetlinks-web-core/components/JlDrawerShell/index.vue'
 import MetricCardShell from '../MetricCardShell.vue'
 import MetricCardContent from '../extensions/MetricCardContent.vue'
@@ -92,8 +92,8 @@ defineExpose({refresh})
 }
 @container metric-results (max-width:540px){.metric-type-results__actions{margin-inline-start:0}}
 .metric-type-results__data{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:16px;display:grid;align-content:start;gap:16px}.metric-type-results__grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:12px}
-.metric-type-results__object.ant-btn{display:flex;align-items:center;gap:6px;height:auto;margin:0 16px 8px;padding:0;max-width:calc(100% - 32px);color:var(--ink-3);font-size:12px}.metric-type-results__object span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.metric-type-results__card{display:flex;flex-direction:column;width:100%;padding:8px 16px 12px;border:0;background:transparent;text-align:left;font:inherit;color:var(--ink-1);cursor:pointer;min-width:0}.metric-type-results__card:disabled{cursor:default}.metric-type-results__card:focus-visible,.metric-type-results__secondary button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}.metric-type-results__card>span{display:grid;gap:6px;font-size:24px}.metric-type-results__card small,.metric-type-results__hint{font-size:12px;color:var(--ink-3)}
+.metric-type-results__object.ant-btn{display:flex;align-items:center;gap:var(--space-1);height:auto;margin:0 var(--space-4) var(--space-2);padding:0;max-width:calc(100% - 32px);color:var(--ink-3);font-size:12px}.metric-type-results__object span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.metric-type-results__card{display:flex;flex-direction:column;width:100%;padding:var(--space-2) var(--space-4) var(--space-3);border:0;background:transparent;text-align:left;font:inherit;color:var(--ink-1);cursor:pointer;min-width:0}.metric-type-results__card:disabled{cursor:default}.metric-type-results__card:focus-visible,.metric-type-results__secondary button:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}.metric-type-results__card>span{display:grid;gap:var(--space-2);font-size:24px}.metric-type-results__card small{font-size:12px;color:var(--ink-3)}
 .metric-type-results__secondary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:12px 20px;padding:12px 16px;border-top:1px solid var(--line)}.metric-type-results__secondary button{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;min-width:0;gap:4px;border:0;background:transparent;padding:0;text-align:left;font:inherit;font-size:12px;color:var(--ink-2);cursor:pointer}.metric-type-results__secondary button>span:first-child{min-width:0;max-width:100%;overflow-wrap:anywhere;color:var(--ink-3);line-height:1.5}.metric-type-results__secondary :deep(.metric-value--inline){justify-content:flex-start;gap:4px 8px;line-height:1.5}
 @container metric-results (max-width:640px){.metric-type-results__grid{grid-template-columns:minmax(0,1fr)}}
 @container metric-results (min-width:1300px){.metric-type-results__grid{grid-template-columns:repeat(3,minmax(0,1fr))}}

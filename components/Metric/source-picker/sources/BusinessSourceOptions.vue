@@ -14,4 +14,5 @@ defineProps<{state:BusinessSourcesState}>()
 <style scoped>
 .business-options,.business-options__parameter { display:grid; gap:6px; min-width:0 }
 .business-options { gap:12px; font-size:12px }
+.business-options__parameter :deep(.ant-switch) { width:44px; min-width:44px; flex:none }
 </style>

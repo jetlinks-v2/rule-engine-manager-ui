@@ -1,9 +1,23 @@
 <template>
   <div class="input-editor">
     <section class="input-editor__schema" :aria-label="t('inputDataType')">
-      <TemplateInputSchema :model-value="input.valueType" :disabled="disabled || published" :unit-editable="false" hide-type-label @update:model-value="updateSchema">
-        <template #prefix><span class="input-editor__type-label"><AIcon type="TagOutlined" />{{ t('inputDataType') }}</span></template>
-        <template #suffix><span class="input-editor__unit-inline"><span>{{ t('unit') }}</span><Editable :value="input.unit" :component-props="{ disabled:disabled || published, bordered:false, placeholder:t('noUnit'), 'aria-label':t('unit') }" @change="emit('patch', { unit:$event })" /></span><a-tooltip :trigger="['hover','focus']" :title="t(published ? 'inputPublishedType' : 'inputBindingHint')"><button type="button" class="input-editor__help" :aria-label="t(published ? 'inputPublishedType' : 'inputBindingHint')"><AIcon :type="published ? 'LockOutlined' : 'InfoCircleOutlined'" /></button></a-tooltip></template>
+      <TemplateInputSchema :model-value="input.valueType" :disabled="disabled || published" :unit-editable="false" @update:model-value="updateSchema">
+        <template #heading>
+          <div class="input-editor__schema-label">
+            <AIcon type="TagOutlined" />{{ t('inputDataType') }}
+            <a-tooltip :trigger="['hover','focus']" :title="t(published ? 'inputPublishedType' : 'inputBindingHint')">
+              <button type="button" class="input-editor__help" :aria-label="t(published ? 'inputPublishedType' : 'inputBindingHint')"><AIcon :type="published ? 'LockOutlined' : 'InfoCircleOutlined'" /></button>
+            </a-tooltip>
+          </div>
+        </template>
+        <template #suffix>
+          <span class="input-editor__unit-inline">
+            <span class="input-editor__unit-label">{{ t('unit') }}</span>
+            <Editable type="select" allow-custom :value="input.unit" :component-props="unitControl" @change="updateUnit">
+              <span :title="input.unit ? unitText : undefined">{{ unitText }}</span>
+            </Editable>
+          </span>
+        </template>
       </TemplateInputSchema>
       <p v-if="schemaIssue" class="input-editor__error" role="alert">{{ t(schemaIssue) }}</p>
     </section>
@@ -57,6 +71,7 @@ import TemplateClause from './TemplateClause.vue'
 import { inputSchemaIssue } from './inputSchema'
 import { useI18n } from 'vue-i18n'
 import Editable from '@jetlinks-web-core/components/Editable/index.vue'
+import { useValueUnits } from '@jetlinks-web-core/hooks/useValueUnit'
 import MetricParameterValue from '../MetricParameterValue.vue'
 import TemplateDuration from './TemplateDuration.vue'
 import TemplateReference from './TemplateReference.vue'
@@ -70,6 +85,32 @@ import type { MetricTemplate, MetricTemplateInput } from '../types'
 const props = defineProps<{ input: MetricTemplateInput; template?:MetricTemplate; disabled?: boolean; published?: boolean }>()
 const emit = defineEmits<{ (event:'patch', fields:Record<string, unknown>):void; (event:'invalid',value:boolean):void }>()
 const { t, locale } = useI18n({ useScope:'local', messages:metricMessages })
+const units = useValueUnits()
+const unitDisabled = computed(() => props.disabled || props.published)
+watch(unitDisabled, disabled => { if (!disabled) void units.load() }, { immediate: true })
+// 字典只提供预设文本；通常使用符号，计数的 count 则使用其单位名称。
+const unitOptions = computed(() => {
+  const options = new Map<string, { value: string; label: string; title: string }>()
+  for (const { value: id, label, symbol } of units.options.value) {
+    const value = id === 'count' && symbol === 'count' ? label : symbol || label
+    if (options.has(value)) continue
+    const text = symbol && label !== symbol && !label.endsWith(`(${symbol})`) && !label.endsWith(`（${symbol}）`) ? `${label} (${symbol})` : label
+    options.set(value, { value, label: text, title: value })
+  }
+  return [...options.values()]
+})
+const unitText = computed(() => props.input.unit || t('noUnit'))
+const unitControl = computed(() => ({
+  disabled: unitDisabled.value,
+  bordered: false,
+  allowClear: true,
+  placeholder: t('noUnit'),
+  'aria-label': t('unit'),
+  options: unitOptions.value,
+}))
+function updateUnit(value: unknown) {
+  if (!unitDisabled.value) emit('patch', { unit: typeof value === 'string' ? value.trim() || undefined : undefined })
+}
 const schemaIssue = computed(()=>props.disabled || props.published ? undefined : inputSchemaIssue(props.input.valueType))
 watch(schemaIssue,value=>emit('invalid',!!value),{immediate:true})
 function updateSchema(valueType:Record<string,unknown>) { if (!props.disabled && !props.published) emit('patch',{valueType}) }
@@ -110,28 +151,36 @@ function setReadMode(mode:string) {
 .input-editor__schema {
   margin: 0 0 var(--space-4);
 }
-.input-editor__type-label {
-  display: inline-flex;
+.input-editor__schema-label {
+  display: flex;
   align-items: center;
   gap: var(--space-2);
   color: var(--text-color-secondary);
   font-size: var(--fs-12);
+  white-space: nowrap;
+  margin-block-end: var(--space-1);
 }
-.input-editor__type-label > .anticon {
+.input-editor__schema-label > .anticon {
+  flex: none;
   width: 1rem;
   font-size: var(--fs-14);
 }
 .input-editor__unit-inline {
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  color: var(--text-color-secondary);
+  flex: 1 1 9rem;
+  gap: var(--space-2);
   font-size: var(--fs-12);
-  min-width: 0;
-  max-width: 100%;
+  min-inline-size: min(100%, 9rem);
+}
+.input-editor__unit-label {
+  flex: none;
+  white-space: nowrap;
+  color: var(--text-color-secondary);
 }
 .input-editor__unit-inline :deep(.editable-field) {
-  max-width: 6.25rem;
+  flex: 1;
+  min-inline-size: 0;
   color: var(--primary-color);
 }
 .input-editor__help {

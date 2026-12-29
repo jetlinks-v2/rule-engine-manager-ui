@@ -7,10 +7,18 @@ import type { ValueTranslate } from '../valueSemantics'
 import { captureTemplateExample, exampleFacts, templateAuthoring } from './templateAuthoring'
 import type { MetricApi, MetricCalculatorDescriptor, MetricAggregationDescriptor, MetricConfig, MetricSimulationRequest, MetricSimulationResponse, MetricTemplate, MetricTemplateCategory, MetricTemplateEntity, MetricTemplateStarter } from '../types'
 
+const defaultTemplateVersion = '1'
 const emptyTemplate = (withInput:boolean): MetricTemplate => ({
-  id: '', version: '1', name: '', enabled: true, inputDefinitions: withInput ? [{id:'input1',presence:'required'}] : [], parameterDefinitions: [],
+  id: '', version: defaultTemplateVersion, name: '', enabled: true, inputDefinitions: withInput ? [{id:'input1',presence:'required'}] : [], parameterDefinitions: [],
   parameters: {}, definitions: [], outputs: [], options: {}
 })
+export type TemplateIdentityErrors = {
+  name?: 'templateNameRequired'
+  id?: 'templateIdRequired' | 'templateIdInvalid'
+  version?: 'templateVersionRequired' | 'templateVersionExists'
+}
+const templateIdPattern = /^[A-Za-z0-9_-]+$/
+const identityText = (value: unknown) => typeof value === 'string' || typeof value === 'number' ? String(value).trim() : ''
 const numericVersion = /^([vV]?)([0-9]+)$/
 function nextTemplateVersion(current: string, versions: string[]): string {
   const prefix = numericVersion.exec(current)?.[1] || ''
@@ -60,6 +68,31 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   const saving = ref(false)
   const simulating = ref(false)
   const savedText = ref<string>()
+  const identityErrors = ref<TemplateIdentityErrors>({})
+  // 创建新版本时也保留原模板标识；只对新标识应用新格式。
+  let identityBaselineId: string | undefined
+  watch(() => draft.value?.name, () => { delete identityErrors.value.name }, { flush: 'sync' })
+  watch(() => draft.value?.id, () => {
+    delete identityErrors.value.id
+    if (identityErrors.value.version === 'templateVersionExists') delete identityErrors.value.version
+  }, { flush: 'sync' })
+  watch(() => draft.value?.version, () => { delete identityErrors.value.version }, { flush: 'sync' })
+  function templateIdError(value: string): TemplateIdentityErrors['id'] {
+    const id = identityText(value)
+    if (!id) return 'templateIdRequired'
+    if (value !== identityBaselineId && !templateIdPattern.test(id)) return 'templateIdInvalid'
+  }
+  function validateCommittedId() {
+    if (!editable.value || saving.value || mode.value !== 'form' || selected.value?.released || !draft.value) return
+    const issue = templateIdError(draft.value.id)
+    if (issue) identityErrors.value.id = issue
+    else delete identityErrors.value.id
+  }
+  function rejectIdentity(errors: TemplateIdentityErrors) {
+    // 完整配置中实际编辑的是 YAML/JSON，不在未同步的页头字段上标错。
+    if (mode.value === 'form') identityErrors.value = errors
+    notifyActionError(Object.values(errors).map(key => t(key)).join(' · '))
+  }
   const readOnly = computed(() => !editable.value)
   const hasChanges = computed(() => {
     if (!draft.value) return false
@@ -136,6 +169,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
     simulationGeneration++
     simulating.value = false
     selected.value = entity ? copy(entity) : undefined
+    identityBaselineId = entity?.template.id
     // 默认输入只属于空白新建，不推断已存模板、业务起点或只读内容。
     draft.value = entity ? copy(entity.draft || entity.template) : starter ? { ...copy(starter.template), id: `${starter.template.id}-${createUuid().slice(0, 8)}` } : emptyTemplate(editable.value)
     if (!entity && starter) draft.value.options = { ...draft.value.options, ...(starter.groupId ? { category:starter.groupId } : {}), ...(starter.icon ? { icon:starter.icon } : {}) }
@@ -146,6 +180,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
     }
     mode.value = 'form'
     error.value = ''
+    identityErrors.value = {}
     simulationResponse.value = undefined
     simulationError.value = ''
     const template = draft.value
@@ -198,9 +233,11 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
     invalidateSimulation()
     simulating.value = false
     selected.value = undefined
+    identityBaselineId = undefined
     draft.value = undefined
     fullText.value = ''
     error.value = ''
+    identityErrors.value = {}
   }
   function switchMode(next: 'form' | 'full') {
     if (next === mode.value) return
@@ -214,6 +251,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       }
       fullText.value = encodeConfiguration(draft.value, format.value)
       mode.value = next
+      identityErrors.value = {}
       error.value = ''
     } catch (cause) { error.value = errorText(cause) }
   }
@@ -241,26 +279,36 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
     if (readOnly.value || saving.value) return
     saving.value = true
     error.value = ''
+    identityErrors.value = {}
     try {
       const template = prepared()
+      const errors: TemplateIdentityErrors = {}
       const current = selected.value
-      // YAML 中未加引号的版本号可能是数字，匹配目录、取修订和提交使用同一份字符串身份。
-      const identity = (value: unknown) => {
-        if (typeof value !== 'string' && typeof value !== 'number') throw new Error(t('invalidObject'))
-        return String(value).trim()
-      }
-      template.id = identity(template.id)
-      template.version = identity(template.version)
+      const name = typeof template.name === 'string' ? template.name.trim() : ''
+      const id = identityText(template.id)
+      const version = identityText(template.version)
+      const unchangedId = template.id === identityBaselineId
+      if (!name) errors.name = 'templateNameRequired'
+      const idError = templateIdError(template.id)
+      if (idError) errors.id = idError
+      if (!version) errors.version = 'templateVersionRequired'
+      if (Object.keys(errors).length) return rejectIdentity(errors)
+
+      template.name = name
+      // 不改写历史标识；但新值及 YAML 中未加引号的数字版本统一为字符串。
+      template.id = unchangedId ? template.id : id
+      template.version = template.version === current?.template.version ? template.version : version
       const matches = (item: MetricTemplateEntity) =>
         item.template.id === template.id && item.template.version === template.version
       const sameTarget = current && matches(current)
       if (current?.released && !sameTarget) throw new Error(t('publishedTemplateIdentityLocked'))
       // 标识和版本共同确定保存目标。新建、复制和改名都不能覆盖目录中的另一份草稿。
       if (entities.value.some(item => item.id !== current?.id && matches(item))) {
-        throw new Error(t('templateVersionExists'))
+        return rejectIdentity({ version: 'templateVersionExists' })
       }
       const entity = await api.saveTemplate(template, sameTarget ? current.editRevision : undefined)
       selected.value = entity
+      identityBaselineId = entity.template.id
       draft.value = copy(entity.draft || entity.template)
       restoreSavedExample(draft.value)
       fullText.value = encodeConfiguration(draft.value, format.value)
@@ -382,9 +430,14 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
     try {
       const facts = configurationObject(simulationText.value, format.value)
       const template = prepared()
+      // 试算直接执行随请求提交的模板。仅在请求副本中补齐缺失身份，不写回草稿或样本。
+      const templateId = identityText(template.id) ? String(template.id) : `simulation-${createUuid()}`
+      const templateVersion = identityText(template.version) ? String(template.version) : defaultTemplateVersion
+      template.id = templateId
+      template.version = templateVersion
       // 编辑参考资料不随每轮试算传输，也不参与执行。
       if (template.options) delete template.options.authoring
-      const response = await api.simulate({ ...facts, template, configuration: { ...(facts.configuration as MetricConfig), templateId: template.id, templateVersion: template.version }, includeIntermediate: true, includeRecords: true } as unknown as MetricSimulationRequest)
+      const response = await api.simulate({ ...facts, template, configuration: { ...(facts.configuration as MetricConfig), templateId, templateVersion }, includeIntermediate: true, includeRecords: true } as unknown as MetricSimulationRequest)
       if (token === simulationGeneration) {
         simulationResponse.value = response
         simulationError.value = response.error || ''
@@ -394,6 +447,6 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   }
   onScopeDispose(() => { generation++; categoryGeneration++; simulationGeneration++; calculatorGeneration++; aggregationGeneration++; starterGeneration++ })
   return { discoveredStarters, startersLoading, starterError, loadStarters, categories, categoriesLoading, categoryError, loadCategories, calculators, calculatorError, loadCalculators, aggregations, aggregationError, loadAggregations, entities, selected, draft, mode, format, fullText, simulationText, keepExample,
-    simulationResults, simulationResponse, error, simulationError, loading, saving, simulating, readOnly, hasChanges,
+    simulationResults, simulationResponse, error, simulationError, loading, saving, simulating, readOnly, hasChanges, identityErrors, validateCommittedId,
     load, open, close, switchMode, switchFormat, save, release, newVersion, setAvailable, removeDraft, removePublishedVersion, discardDraft, simulate, invalidateSimulation }
 }

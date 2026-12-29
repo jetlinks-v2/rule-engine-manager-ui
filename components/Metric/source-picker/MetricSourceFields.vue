@@ -44,10 +44,9 @@
         </section>
         <NavigationTree v-else class="source-catalog" :tree-data="tree" searchable :search-placeholder="t(state.request.value.purpose==='reference' ? 'searchMetric' : 'searchData')" :search-label="t(state.request.value.purpose==='reference' ? 'searchMetric' : 'searchData')" :default-expand-depth="2" :selected-keys="selectedTreeKeys" :get-search-text="treeSearchText" @select="selectNode">
           <template #title="node">
-            <SourceItemRow v-if="node.item && !node.fieldPath.length" :item="node.item" :selected="selectedTreeKeys.includes(node.key)" :recommended="state.isRecommended(node.item)" :declaration="state.request.value.purpose==='declaration'" :reference="state.request.value.purpose==='reference'" />
-            <span v-else>{{ node.title || t('ungrouped') }}</span>
+            <SourceItemRow v-if="node.item && !node.fieldPath.length" :item="node.item" :unit="displayUnit(node.unit || node.item.methods[0].unit)" :capability="state.request.value.purpose!=='declaration' ? capabilityText(node) : undefined" :selected="selectedTreeKeys.includes(node.key)" :recommended="state.isRecommended(node.item)" :declaration="state.request.value.purpose==='declaration'" :reference="state.request.value.purpose==='reference'" />
+            <a-tooltip v-else :title="node.title || t('ungrouped')" :trigger="['hover','focus']" :mouse-enter-delay="0.1"><span class="source-field-title"><span>{{ sourceNameWithoutUnit(node.title || t('ungrouped'), displayUnit(node.unit)) }}</span><small v-if="node.unit">{{ displayUnit(node.unit) }}</small></span></a-tooltip>
           </template>
-          <template #node-meta="node"><span class="source-meta"><small v-if="node.unit || !node.fieldPath?.length && node.item?.methods[0].unit">{{ node.unit || node.item?.methods[0].unit }}</small><small v-if="node.item && !node.fieldPath?.length && state.request.value.purpose!=='declaration'">{{ capabilityText(node) }}</small></span></template>
           <template #empty><a-empty v-if="!catalogLoading" :description="t(state.request.value.purpose==='reference' ? 'noExistingMetrics' : 'noData')" :image-style="{height:'36px'}" /></template>
         </NavigationTree>
         <a-alert v-if="state.category.value === 'unsupported'" type="info" show-icon :message="t('unsupported')" />
@@ -67,6 +66,7 @@
 </template>
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useValueUnits } from '@jetlinks-web-core/hooks/useValueUnit'
 import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { useI18n } from 'vue-i18n'
 import ObjectNavigator from '@jetlinks-web-core/components/ObjectNavigator'
@@ -80,9 +80,12 @@ import { sourceTree, sourceTreeSelectedKey, sourceTreeSearchText, sourceMethodDe
 import MetricMemberStatistics from './MetricMemberStatistics.vue'
 import BusinessSourceOptions from './sources/BusinessSourceOptions.vue'
 import SourceItemRow from './sources/SourceItemRow.vue'
+import { sourceNameWithoutUnit } from './sources/catalog'
 const props = defineProps<{state:MetricSourcePickerState;inline?:boolean}>()
 const currentNavigation = computed(()=>!props.state.historyInput.value && props.state.request.value?.scheduled !== false && props.state.request.value?.purpose !== 'declaration')
 const {t}=useI18n({useScope:'local',messages:metricHostMessages})
+const units=useValueUnits()
+const displayUnit=(unit:unknown)=>{ if(typeof unit!=='string')return ''; void units.load(); return units.format(unit) }
 const objectIcons:Record<string,string>={device:'DesktopOutlined',product:'AppstoreOutlined',member:'ClusterOutlined',space:'EnvironmentOutlined',deviceGroup:'FolderOutlined'}
 const objectTypes = computed(()=>{
   const options=new Map(['device','product'].map(id=>[id,{value:id,label:t(id),icon:objectIcons[id],description:t(`${id}SourceHint`)}]))
@@ -143,11 +146,12 @@ function selectNode(keys:(string | number)[]) {
 .source-recipe .source-object__copy { overflow-wrap:anywhere }
 .source-recipe .ant-btn-link { padding:0; height:auto; font-size:inherit }
 .source-catalog,.source-object-directory { min-height:160px; height:360px; flex:1 }
+.source-catalog :deep(.navigation-tree__main) { min-width:0 }.source-catalog :deep(.navigation-tree__label) { display:block; flex:1; width:100%; min-width:0 }
 .metric-source-fields--inline { height:100%; min-height:0; overflow:auto }.metric-source-fields--inline>* { flex:none }
 .metric-source-fields--inline>.source-catalog,.metric-source-fields--inline>.source-object-directory,.metric-source-fields--inline>.source-statistics { flex:1; min-height:0; height:auto }
 .metric-source-fields--inline>.source-statistics { overflow:auto }
 .source-selection { display:grid; gap:8px; border-top:1px solid var(--line); padding-top:10px; min-width:0 }.source-selection>b { font-weight:500 }
 .source-selection--compact { border:0; padding-top:0 }
-.source-meta { display:flex; align-items:center; gap:8px; color:var(--ink-3) }
+.source-field-title { display:flex; align-items:center; gap:8px; min-width:0; width:100%; overflow:hidden; white-space:nowrap }.source-field-title > span { min-width:0; overflow:hidden; text-overflow:ellipsis }.source-field-title > small { flex:none; max-width:8rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--ink-3); font-size:12px }
 footer { display:flex; justify-content:flex-end }
 </style>

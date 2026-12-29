@@ -5,6 +5,19 @@ import type { MetricInputMapping, MetricTemplate, MetricTemplateOutput, MetricVa
 export type SourceKind = 'property'|'event'|'builtin'|'metric'|'businessEvent'|'businessQuery'
 /** 来源目录与建议来源使用同一套图标，只影响展示。 */
 export const sourceKindIcon = (kind:string) => ({property:'DatabaseOutlined',event:'ThunderboltOutlined',builtin:'ApiOutlined',metric:'NodeIndexOutlined',businessEvent:'ThunderboltOutlined',businessQuery:'SearchOutlined'}[kind] || 'DatabaseOutlined')
+
+/** Remove a unit suffix from a source label so the unit is rendered exactly once. */
+export function sourceNameWithoutUnit(name:string | undefined, unit:string | undefined):string {
+  const value = String(name || '').trim()
+  const suffix = unit?.trim()
+  if (!value || !suffix) return value
+  const bracketed = [`(${suffix})`, `（${suffix}）`].find(candidate => value.endsWith(candidate))
+  const start = value.length - suffix.length
+  const attachedToWord = /[A-Za-z0-9]/.test(value.charAt(start - 1)) && /^[A-Za-z0-9]/.test(suffix)
+  const matched = bracketed || (value.endsWith(suffix) && !attachedToWord ? suffix : undefined)
+  const result = matched ? value.slice(0, -matched.length).trimEnd() : value
+  return result || value
+}
 export interface SourceMethod {
   key:string
   kind:SourceKind
