@@ -2145,6 +2145,8 @@
   "IotSceneLinkage.action.search": "Search",
   "IotSceneLinkage.action.loadMore": "Load more",
   "IotSceneLinkage.action.viewDetail": "View details",
+  "IotSceneLinkage.action.viewErrorLog": "View error log",
+  "IotSceneLinkage.action.hideErrorLog": "Hide error log",
   "IotSceneLinkage.action.preview": "Preview",
   "IotSceneLinkage.action.collapse": "Collapse",
   "IotSceneLinkage.title.recordDetail": "Execution details",

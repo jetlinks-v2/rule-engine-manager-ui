@@ -2146,6 +2146,8 @@
   "IotSceneLinkage.action.search": "查询",
   "IotSceneLinkage.action.loadMore": "加载更多",
   "IotSceneLinkage.action.viewDetail": "查看详情",
+  "IotSceneLinkage.action.viewErrorLog": "查看错误日志",
+  "IotSceneLinkage.action.hideErrorLog": "收起错误日志",
   "IotSceneLinkage.action.preview": "预览",
   "IotSceneLinkage.action.collapse": "收起",
   "IotSceneLinkage.title.recordDetail": "执行详情",
