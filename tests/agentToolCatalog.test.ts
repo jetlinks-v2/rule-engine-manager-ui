@@ -320,7 +320,8 @@ test('alarm dashboard keeps independent IDs and compiles typed analytical produc
       assert.equal(fields.filter(field => field === key).length, 1, tool.id);
     }
     assert.ok(!fields.includes('from') && !fields.includes('to'), tool.id);
-    const current = tool.parameterSchema?.oneOf?.find((branch: any) => branch.properties?.timeRange?.enum?.includes('current'));
+    const schema = toolById(wireDefinitions, tool.id).expands?._schema;
+    const current = schema?.oneOf?.find((branch: any) => branch.properties?.timeRange?.enum?.includes('current'));
     assert.equal(!!current, tool.id === 'alarm_dashboard_query_records', tool.id);
     if (current) {
       assert.equal(current.properties.state.const, 'warning');
