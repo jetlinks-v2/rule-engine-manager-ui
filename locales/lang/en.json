@@ -468,6 +468,7 @@
   "alarmDashboard.homeAgent.tool.records.label": "Alarm records (activity only)",
   "alarmDashboard.homeAgent.tool.records.anyTarget": "Any target type",
   "alarmDashboard.homeAgent.tool.records.specificType": "Filtered type",
+  "alarmDashboard.homeAgent.tool.records.unconfirmedSource": "Unconfirmed source",
   "alarmDashboard.homeAgent.tool.records.specificTarget": "Specified target",
   "alarmDashboard.homeAgent.tool.records.specificConfig": "Config filtered",
   "alarmDashboard.homeAgent.tool.records.exclusions": "Alarm trigger trends or filtering and counting by handling status. Only authorized alarm occurrence cycles establish handling status. If object_execute lists that query in typeQueries, use its handling status filter directly. Without that source, state that handling status cannot be verified",

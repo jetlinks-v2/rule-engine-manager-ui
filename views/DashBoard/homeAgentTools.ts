@@ -291,7 +291,7 @@ const getTargetTypeOptions = async () => {
   return { ok: true, items };
 };
 
-const queryAlarmRecords = async (args: ToolArgs = {}, userMessage?: string) => {
+const queryAlarmRecords = async (args: ToolArgs = {}, locale?: string, userMessage?: string) => {
   const limit = clampLimit(args.limit || args.pageSize, 10, 50);
   const range = resolveDomainAgentTimeRange(args);
   const timeColumn = args.timeColumn ?? 'alarmTime';
@@ -334,6 +334,10 @@ const queryAlarmRecords = async (args: ToolArgs = {}, userMessage?: string) => {
     targetId: item.targetId,
     targetName: item.targetName,
     targetType: item.targetType,
+    sourceText: i18n.global.t(
+      (item.targetType && targetTypeLabelKey(item.targetType)) || 'alarmDashboard.homeAgent.tool.records.unconfirmedSource',
+      {}, { locale },
+    ),
     state: item.state,
     level: item.level,
     levelName: levels.find((level: any) => level.level === item.level)?.title,
@@ -394,6 +398,7 @@ const DASHBOARD_RECORD_FIELDS = [
   { name: 'level', type: 'integer', role: 'dimension', key: 'AlarmDataCapability.output.level' },
   { name: 'levelName', type: 'string', role: 'label', key: 'AlarmDataCapability.output.levelText' },
   { name: 'targetName', type: 'string', role: 'label', key: 'alarmDashboard.homeAgent.fields.targetName' },
+  { name: 'sourceText', type: 'string', role: 'dimension', key: 'DeviceAlarm.column.source' },
 ] as const;
 
 // Keep machine fields and translations separate. Resolve display text again for the executing conversation.
@@ -681,8 +686,8 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
         })),
       }),
     ],
-    async (args, _locale, userMessage) => {
-      const page = await queryAlarmRecords(args, userMessage);
+    async (args, locale, userMessage) => {
+      const page = await queryAlarmRecords(args, locale, userMessage);
       const returnedCount = page.items.length;
       const { from: start, to: end, column } = page.timeRange;
       const scope = {

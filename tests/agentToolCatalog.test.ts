@@ -695,7 +695,7 @@ test('configuration counts, bounded rankings and period records use separate sou
   assert.equal(result.evidence.cardinality?.totalCount, undefined);
 });
 
-test('alarm record columns keep source values and separate display fields from lookup IDs', async () => {
+test('alarm record columns keep source values and separate display fields from lookup IDs', async t => {
   const records = toolById(createAlarmDashboardTools(), 'alarm_dashboard_query_records');
   assert.equal(records.routing.evidencePolicy, 'required');
   assert.deepEqual(records.routing.validationHints, ['structured-output-exists']);
@@ -705,7 +705,8 @@ test('alarm record columns keep source values and separate display fields from l
     alarmTime: 1793462400000, lastAlarmTime: 1793466000000, level: 1, state: { value: 'warning', text: 'Pending' },
   };
   const second = { id: 'b', alarmName: 'Low pressure', state: 'warning', level: 2 };
-  const data = [first, second, { id: 'c' }];
+  const vision = { ...first, id: 'v', targetType: 'aiTaskMediaTarget' };
+  const data = [first, second, { id: 'c', targetType: 'private-target' }, vision];
   globals.__ruleEditorActionsTest = { request: async (_method: string, url: string) => {
     if (url === '/alarm/config/default/level') return { success: true, result: { levels: [{ level: 1, title: 'Critical' }] } };
     assert.equal(url, '/alarm/record/_query');
@@ -715,9 +716,9 @@ test('alarm record columns keep source values and separate display fields from l
     const result = await records.execute({ timeRange: '24h', state: 'warning' }, {}, { executionContext: { locale: 'en' } });
     assert.equal(result.success, true);
     assert.deepEqual(result.summary.filters, { state: 'warning' });
-    assert.deepEqual(result.__clientToolOutputs.output0, ['a', 'b', 'c']);
+    assert.deepEqual(result.__clientToolOutputs.output0, ['a', 'b', 'c', 'v']);
     const [row, legacy, sparse] = result.__clientToolOutputs.output1;
-    assert.deepEqual(row, { ...first, stateText: 'Pending', levelName: 'Critical' });
+    assert.deepEqual(row, { ...first, stateText: 'Pending', levelName: 'Critical', sourceText: 'AlarmGeneralAgent.values.source.iot' });
     assert.equal(legacy.state, second.state);
     assert.equal(legacy.stateText, second.state);
     assert.equal(legacy.levelName, undefined);
@@ -736,10 +737,25 @@ test('alarm record columns keep source values and separate display fields from l
       ['level', 'integer', 'dimension', undefined],
       ['levelName', 'string', 'label', undefined],
       ['targetName', 'string', 'label', undefined],
+      ['sourceText', 'string', 'dimension', undefined],
     ]);
     const catalogs: Record<string, string>[] = [zh, en, ja];
     for (const { label } of rows.fields) {
       assert.ok(catalogs.every(messages => messages[label]?.trim()), `Missing alarm field translation for ${label}`);
+    }
+    const messages = { zh, en, ja, 'zh-TW': tw };
+    const real = createI18n({ legacy: false, locale: 'zh', messages, fallbackWarn: false });
+    t.mock.method(i18n.global, 't', real.global.t);
+    for (const [locale, labels] of Object.entries(messages)) {
+      const page = await records.execute({ timeRange: 'today' }, {}, { executionContext: { locale } });
+      const items = page.__clientToolOutputs.output1;
+      const unknown = labels['alarmDashboard.homeAgent.tool.records.unconfirmedSource'];
+      assert.deepEqual(items.map((item: any) => item.sourceText), [
+        labels['AlarmGeneralAgent.values.source.iot'], unknown, unknown, labels['AlarmGeneralAgent.values.source.vision'],
+      ]);
+      assert.equal(items[3].targetName, first.targetName);
+      assert.equal(items[3].targetType, vision.targetType);
+      assert.equal(page.summary.filters.targetType, undefined);
     }
   } finally {
     delete globals.__ruleEditorActionsTest;

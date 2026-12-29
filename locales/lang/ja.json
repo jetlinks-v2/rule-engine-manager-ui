@@ -468,6 +468,7 @@
   "alarmDashboard.homeAgent.tool.records.label": "アラーム記録（対応状況は対象外）",
   "alarmDashboard.homeAgent.tool.records.anyTarget": "対象タイプ指定なし",
   "alarmDashboard.homeAgent.tool.records.specificType": "対象タイプ指定あり",
+  "alarmDashboard.homeAgent.tool.records.unconfirmedSource": "発生元未確認",
   "alarmDashboard.homeAgent.tool.records.specificTarget": "指定対象（名称非表示）",
   "alarmDashboard.homeAgent.tool.records.specificConfig": "アラーム設定指定あり",
   "AlarmPresentation.first": "今回の発生時刻",

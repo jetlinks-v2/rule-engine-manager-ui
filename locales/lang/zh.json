@@ -468,6 +468,7 @@
   "alarmDashboard.homeAgent.tool.records.label": "告警记录（不含处理状态）",
   "alarmDashboard.homeAgent.tool.records.anyTarget": "不限对象类型",
   "alarmDashboard.homeAgent.tool.records.specificType": "指定对象类型",
+  "alarmDashboard.homeAgent.tool.records.unconfirmedSource": "来源未确认",
   "alarmDashboard.homeAgent.tool.records.specificTarget": "指定对象（未显示名称）",
   "alarmDashboard.homeAgent.tool.records.specificConfig": "已指定告警配置",
   "alarmDashboard.homeAgent.tool.records.exclusions": "告警触发趋势、按处理状态筛选或统计告警。处理状态只用已授权的告警发生周期查询。若 object_execute 的 typeQueries 中有该查询，按其处置状态条件直接查询。没有该来源时说明无法确认",
