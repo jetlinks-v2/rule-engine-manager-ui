@@ -9,6 +9,7 @@
   "DeviceAlarm.record.allStatus": "全部狀態",
   "DeviceAlarm.column.source": "告警來源",
   "alarmDashboard.homeAgent.tool.records.state": "時段內 all 不限（預設），warning 告警中，normal 已解除。current 僅支援 warning。處理狀態須查告警發生週期。",
+  "alarmDashboard.homeAgent.tool.configStats.label": "目前告警設定（不含啟停歷史）",
   "alarmDashboard.homeAgent.tool.records.label": "告警記錄（不含處理狀態）",
   "alarmDashboard.homeAgent.tool.records.anyTarget": "不限對象類型",
   "alarmDashboard.homeAgent.tool.records.specificType": "指定對象類型",

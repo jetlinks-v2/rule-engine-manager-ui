@@ -467,6 +467,7 @@
   "alarmDashboard.homeAgent.tool.records.range": "current 查询所有仍在告警中的记录，不传起止时间或 timeColumn。其他选项按指定时段筛选。",
   "alarmDashboard.homeAgent.tool.records.anyTime": "不限触发时间",
   "alarmDashboard.homeAgent.tool.records.state": "时段内 all 不限（默认），warning 告警中，normal 已解除。current 只支持 warning。处理状态需查告警发生周期。",
+  "alarmDashboard.homeAgent.tool.configStats.label": "当前告警配置（不含启停历史）",
   "alarmDashboard.homeAgent.tool.records.label": "告警记录（不含处理状态）",
   "alarmDashboard.homeAgent.tool.records.anyTarget": "不限对象类型",
   "alarmDashboard.homeAgent.tool.records.specificType": "指定对象类型",

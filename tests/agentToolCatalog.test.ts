@@ -642,6 +642,9 @@ test('alarm configuration counts expose three localized root measures and keep i
     assert.deepEqual(result.__clientToolOutputs.output0, { ok: true, ...counts });
     const [binding] = result.outputBindings;
     assert.equal(binding.name, 'alarm-dashboard-config-stats');
+    const title = catalogs[language]['alarmDashboard.homeAgent.tool.configStats.label'];
+    assert.ok(title?.trim());
+    assert.equal(binding.label, title);
     assert.equal(binding.recordPath, '$');
     assert.deepEqual(binding.fields.map(({ name, type, role, unit, label }: any) => [name, type, role, unit, label]),
       Object.keys(counts).map((name, index) => {
@@ -802,6 +805,7 @@ test('current alarms keep earlier active records without widening a dated query 
     assert.equal(current.evidence.requestedRange, undefined);
     assert.equal(current.summary.timeColumn, undefined);
     assert.equal(current.summary.filters.state, 'warning');
+    assert.equal(current.summary.label, zh['alarmDashboard.homeAgent.tool.records.label']);
     const binding = current.outputBindings.find((item: any) => item.name === 'alarm-dashboard-records');
     assert.equal(binding.label, '告警记录（不含处理状态） · 物联设备告警 · 不限触发时间 · 告警中');
     assert.equal((await read({ timeRange: 'current', state: 'warning' })).success, true);

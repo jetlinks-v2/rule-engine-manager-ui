@@ -467,6 +467,7 @@
   "alarmDashboard.homeAgent.tool.records.range": "Use current for all active records without startTime, endTime or timeColumn. Other options filter by time window.",
   "alarmDashboard.homeAgent.tool.records.anyTime": "Any trigger time",
   "alarmDashboard.homeAgent.tool.records.state": "Within a window, all (default), warning (active) or normal (cleared). Only warning applies to current. Handling status requires occurrence data.",
+  "alarmDashboard.homeAgent.tool.configStats.label": "Current alarm configurations (no enable/disable history)",
   "alarmDashboard.homeAgent.tool.records.label": "Alarm records (activity only)",
   "alarmDashboard.homeAgent.tool.records.anyTarget": "Any target type",
   "alarmDashboard.homeAgent.tool.records.specificType": "Filtered type",

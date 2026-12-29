@@ -664,6 +664,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
     clientToolOutput.detail({
       name: 'alarm-dashboard-config-stats',
       shape: 'alarm.config-stats',
+      resolveLabel: (_result, _value, _fields, locale) => i18n.global.t('alarmDashboard.homeAgent.tool.configStats.label', {}, { locale }),
       recordPath: '$',
       ...dashboardColumns(CONFIG_STATS_FIELDS.map(name => ({
         name, type: 'integer', role: 'measure', unit: 'count', key: `alarmDashboard.homeAgent.fields.configStats.${name}`,
@@ -721,7 +722,10 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
       const range = page.timeRange;
       const scope = {
         requestedRange: range && { start: range.from, end: range.to },
-        summary: { timeColumn: range?.column, filters: page.filters, returned: returnedCount, total: page.total },
+        summary: {
+          label: i18n.global.t('alarmDashboard.homeAgent.tool.records.label', {}, { locale }),
+          timeColumn: range?.column, filters: page.filters, returned: returnedCount, total: page.total,
+        },
       };
       if (page.total == null) {
         return clientToolResult.partial(page, {

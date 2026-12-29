@@ -467,6 +467,7 @@
   "alarmDashboard.homeAgent.tool.records.range": "current は現在発報中の全件が対象で、startTime、endTime、timeColumn は指定しません。ほかの選択肢は期間を指定します。",
   "alarmDashboard.homeAgent.tool.records.anyTime": "発報時刻の制限なし",
   "alarmDashboard.homeAgent.tool.records.state": "期間内は all（すべて、既定）、warning（発報中）、normal（解除済み）。current は warning のみです。対応状況は発生サイクルで確認します。",
+  "alarmDashboard.homeAgent.tool.configStats.label": "現在のアラーム設定（有効化・無効化の履歴を除く）",
   "alarmDashboard.homeAgent.tool.records.label": "アラーム記録（対応状況は対象外）",
   "alarmDashboard.homeAgent.tool.records.anyTarget": "対象タイプ指定なし",
   "alarmDashboard.homeAgent.tool.records.specificType": "対象タイプ指定あり",
