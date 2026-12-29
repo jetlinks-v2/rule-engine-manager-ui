@@ -291,7 +291,7 @@ const getTargetTypeOptions = async () => {
   return { ok: true, items };
 };
 
-const queryAlarmRecords = async (args: ToolArgs = {}) => {
+const queryAlarmRecords = async (args: ToolArgs = {}, userMessage?: string) => {
   const limit = clampLimit(args.limit || args.pageSize, 10, 50);
   const range = resolveDomainAgentTimeRange(args);
   const timeColumn = args.timeColumn ?? 'alarmTime';
@@ -344,11 +344,22 @@ const queryAlarmRecords = async (args: ToolArgs = {}) => {
   if (total != null && (!Number.isSafeInteger(total) || total < data.length)) {
     throw new Error(t('alarmDashboard.homeAgent.tool.records.invalidPage'));
   }
+  const applied = Object.fromEntries(filters.map(({ column, value }) => [column, value]));
+  const { targetId, targetType } = applied;
+  const first = data[0];
+  // A filter is not a display grant. Use the user's exact identifier or a name confirmed by this page only.
+  const sameTarget = targetId && data.every(row =>
+    row.targetId === targetId && row.targetType === (targetType || first.targetType));
+  const namedId = sameTarget && targetId.length <= 64 && userMessage?.match(/[a-zA-Z0-9_-]+/g)?.includes(targetId);
+  const name = typeof first?.targetName === 'string' ? first.targetName.trim() : '';
+  const namedTarget = sameTarget && (targetType || total === data.length) && name && name !== targetId
+    && data.every(row => row.targetName === first.targetName);
   return {
     ok: true,
     timeRange: { column: timeColumn, from: range.start, to: range.end },
     pageSize: limit,
-    filters: Object.fromEntries(filters.map(({ column, value }) => [column, value])),
+    filters: applied,
+    displayTarget: namedId ? targetId : namedTarget ? name : undefined,
     items: data,
     total,
     summary: total == null
@@ -493,7 +504,7 @@ const readDashboardTool = (
   id: string,
   extraInputs: ClientToolInput[],
   output: ClientToolOutput<any> | ClientToolOutput<any>[],
-  execute: (args: ToolArgs, locale?: string) => Promise<unknown>,
+  execute: (args: ToolArgs, locale?: string, userMessage?: string) => Promise<unknown>,
   options: {
     capabilities: [string, ...string[]];
     intents?: string[];
@@ -526,7 +537,8 @@ const readDashboardTool = (
     effect: { kind: 'READ' },
     output,
     owner: { module: 'rule-engine-manager-ui', group: 'alarm-dashboard' },
-    execute: (args, _context, call) => runDashboardTool(() => execute(args, call?.executionContext?.locale)),
+    execute: (args, _context, call) => runDashboardTool(() =>
+      execute(args, call?.executionContext?.locale, call?.executionContext?.userMessage)),
   });
   if (options.requireStructuredOutput) {
     tool.routing = { ...tool.routing, evidencePolicy: 'required', validationHints: ['structured-output-exists'] };
@@ -646,14 +658,21 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
         recordPath: '$',
         ...dashboardColumns(DASHBOARD_RECORD_FIELDS),
         resolveLabel: (page: Awaited<ReturnType<typeof queryAlarmRecords>>, _value, _fields, locale) => {
-          const { targetType, state } = page.filters;
-          const sourceKey = targetTypeLabelKey(targetType);
+          const { targetType, targetId, alarmConfigId, state } = page.filters;
+          const translate = (key: string) => i18n.global.t(key, {}, { locale });
+          const sourceKey = targetTypeLabelKey(targetType) || 'alarmDashboard.homeAgent.tool.records.specificType';
           const timeKey = page.timeRange.column === 'alarmTime' ? 'AlarmPresentation.first' : 'AlarmPresentation.latest';
           const stateKey = state === ALARM_RECORD_STATE_FILTER.warning ? 'TabComponent.index.165152-15'
             : state === ALARM_RECORD_STATE_FILTER.normal ? 'TabComponent.index.165152-16' : 'DeviceAlarm.record.allStatus';
-          return ['alarmDashboard.homeAgent.tool.records.label', sourceKey, timeKey, stateKey]
-            .filter((key): key is string => !!key)
-            .map(key => i18n.global.t(key, {}, { locale })).join(' · ');
+          const label = (target?: string) => [
+            translate('alarmDashboard.homeAgent.tool.records.label'), translate(sourceKey),
+            targetId && (target || translate('alarmDashboard.homeAgent.tool.records.specificTarget')),
+            alarmConfigId && translate('alarmDashboard.homeAgent.tool.records.specificConfig'),
+            translate(timeKey), translate(stateKey),
+          ].filter(Boolean).join(' · ');
+          // The SDK caps output labels at 120 characters. Never truncate an identity or drop the applied filters.
+          const scoped = label(page.displayTarget);
+          return scoped.length <= 120 ? scoped : label();
         },
         // Preserve the original state dictionary and the legacy string value for existing consumers.
         select: (page: Awaited<ReturnType<typeof queryAlarmRecords>>) => page.items.map(item => ({
@@ -662,8 +681,8 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
         })),
       }),
     ],
-    async (args) => {
-      const page = await queryAlarmRecords(args);
+    async (args, _locale, userMessage) => {
+      const page = await queryAlarmRecords(args, userMessage);
       const returnedCount = page.items.length;
       const { from: start, to: end, column } = page.timeRange;
       const scope = {

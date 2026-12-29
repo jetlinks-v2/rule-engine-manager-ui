@@ -759,7 +759,7 @@ test('a bounded alarm record page retains target, time field, and independent re
   } };
   const read = (state?: string, limit = 1) => records.execute({ targetId: 'D', limit, timeRange: '24h', state }, {}, { executionContext: { locale: 'zh' } });
   const recordSet = (result: any) => result.outputBindings.find((binding: any) => binding.name === 'alarm-dashboard-records');
-  const defaultScope = '告警记录（不含处理状态） · 不限对象类型 · 本轮开始';
+  const defaultScope = '告警记录（不含处理状态） · 不限对象类型 · 指定对象（未显示名称） · 本轮开始';
   try {
     const result = await read();
     assert.equal(result.success, true);
@@ -831,7 +831,7 @@ test('a bounded alarm record page retains target, time field, and independent re
     assert.deepEqual(request.terms[0].terms[1], { column: 'targetType', value: 'private-target', termType: 'eq' });
     assert.equal(request.terms[1].column, 'lastAlarmTime');
     assert.equal(custom.summary.timeColumn, 'lastAlarmTime');
-    assert.equal(recordSet(custom).label, '告警记录（不含处理状态） · 最近触发 · 告警中');
+    assert.equal(recordSet(custom).label, '告警记录（不含处理状态） · 指定对象类型 · 最近触发 · 告警中');
     assert.equal(rows.recordPath, '$');
     assert.equal(rows.recordCount, 0);
     assert.equal(empty.evidence.facts.hasMore, false);
@@ -839,6 +839,54 @@ test('a bounded alarm record page retains target, time field, and independent re
     assert.equal(empty.complete, true);
     page = { total: 0 };
     assert.equal((await read()).success, false);
+  } finally {
+    delete globals.__ruleEditorActionsTest;
+  }
+});
+
+test('alarm record scope names only the same authorized target or a complete identifier supplied by the user', async t => {
+  const records = toolById(createAlarmDashboardTools(), 'alarm_dashboard_query_records');
+  const real = createI18n({ legacy: false, locale: 'zh', messages: { zh, en, ja, 'zh-TW': tw }, fallbackWarn: false });
+  t.mock.method(i18n.global, 't', real.global.t);
+  const globals = globalThis as any;
+  const args = { targetId: 'sensor-8', targetType: 'device', alarmConfigId: 'private-rule', timeRange: 'today',
+    state: 'warning', timeColumn: 'lastAlarmTime' };
+  const row = { targetId: args.targetId, targetType: args.targetType, targetName: '库房温度计' };
+  let data: any[] = [];
+  globals.__ruleEditorActionsTest = { request: async (_method: string, url: string) => ({
+    success: true, result: url === '/alarm/record/_query' ? { total: data.length, data } : {},
+  }) };
+  const read = async (userMessage = '', locale = 'zh') => {
+    const result = await records.execute(args, {}, { executionContext: { userMessage, locale } });
+    assert.equal(result.success, true);
+    assert.equal(result.summary.filters.targetId, args.targetId);
+    const binding = result.outputBindings.find((item: any) => item.name === 'alarm-dashboard-records');
+    assert.equal(binding.totalCount, data.length);
+    assert.ok(!binding.label.includes(args.alarmConfigId));
+    return binding.label;
+  };
+  try {
+    const scoped = (target: string) =>
+      `告警记录（不含处理状态） · 物联设备告警 · ${target} · 已指定告警配置 · 最近触发 · 告警中`;
+    const unverified = scoped('指定对象（未显示名称）');
+    assert.equal(await read('看看 sensor-80 和 other-sensor-8'), unverified);
+    assert.equal(await read('看看 sensor-8 的告警'), scoped('sensor-8'));
+    for (const [locale, catalog] of [['en', en], ['zh-TW', tw], ['ja', ja]] as const) {
+      const label = await read('', locale);
+      assert.ok(label.includes(catalog['alarmDashboard.homeAgent.tool.records.specificTarget']));
+      assert.ok(label.includes(catalog['alarmDashboard.homeAgent.tool.records.specificConfig']));
+      assert.ok(label.endsWith(catalog['TabComponent.index.165152-15']));
+    }
+    data = [row, row];
+    assert.equal(await read(), scoped(row.targetName));
+    for (const change of [{ targetId: 'other' }, { targetType: 'other' }, { targetName: '其他设备' }]) {
+      data = [row, { ...row, ...change }];
+      assert.equal(await read(), unverified);
+    }
+    data = [{ ...row, targetName: row.targetId }];
+    assert.equal(await read(), unverified);
+    data = [{ ...row, targetName: '库房'.repeat(80) }];
+    assert.equal(await read(), unverified);
   } finally {
     delete globals.__ruleEditorActionsTest;
   }
