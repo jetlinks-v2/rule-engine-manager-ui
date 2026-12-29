@@ -15,12 +15,16 @@ import {
   type ClientToolInput,
   type ClientToolOutput,
 } from '@jetlinks-web-core/layout/components/AiChat/clientToolApi';
+import { defineClientToolTemporalRange } from '@jetlinks-web-core/layout/components/AiChat/clientToolDefinition';
 import {
+  DOMAIN_AGENT_TIME_PRESETS,
   DomainAgentInputError,
+  bindDomainAgentTimeRange,
   createDomainAgentClaim,
   createDomainAgentPreviewCardinality,
   createDomainAgentRecordSetCardinality,
   createDomainAgentTimeScopeContract,
+  domainAgentEnumValueType,
   domainAgentIntegerValueType,
   resolveDomainAgentEnum,
   resolveDomainAgentTimeRange,
@@ -122,11 +126,30 @@ const clampLimit = (value: unknown, defaultValue: number, max = 100) => {
   return Math.min(max, Math.max(1, Math.floor(numberValue)));
 };
 
-const dashboardTimeScope = () => createDomainAgentTimeScopeContract({
-  timeRange: t('alarmDashboard.homeAgent.tool.timeRange.preset'),
-  startTime: t('alarmDashboard.homeAgent.tool.timeRange.startTime'),
-  endTime: t('alarmDashboard.homeAgent.tool.timeRange.endTime'),
-});
+const dashboardTimeScope = (includeCurrent: boolean) => {
+  const scope = createDomainAgentTimeScopeContract({
+    timeRange: t(includeCurrent ? 'alarmDashboard.homeAgent.tool.records.range' : 'alarmDashboard.homeAgent.tool.timeRange.preset'),
+    startTime: t('alarmDashboard.homeAgent.tool.timeRange.startTime'),
+    endTime: t('alarmDashboard.homeAgent.tool.timeRange.endTime'),
+  });
+  if (!includeCurrent) return scope;
+  const binding = scope.temporalArgumentBinding;
+  scope.inputs = scope.inputs.map(input => input.id === binding.rangeArgument
+    ? { ...input, valueType: domainAgentEnumValueType([...DOMAIN_AGENT_TIME_PRESETS, 'current']) }
+    : input);
+  scope.inputAlternatives.push({
+    required: [binding.rangeArgument],
+    when: { input: binding.rangeArgument, oneOf: ['current'] },
+    alsoWhen: [{ input: 'state', equals: ALARM_RECORD_STATE_FILTER.warning }],
+    forbidden: [binding.startArgument, binding.endArgument, 'timeColumn'],
+  });
+  // Current activity is a state predicate, not a relative interval to freeze at turn start.
+  scope.temporal = defineClientToolTemporalRange<Record<string, unknown>>({
+    ...binding,
+    resolveArguments: (args, now) => args.timeRange === 'current' ? args : bindDomainAgentTimeRange(args, now),
+  });
+  return scope;
+};
 
 const pickMetricParams = (args: ToolArgs, defaults: Record<string, any>, range = resolveDomainAgentTimeRange(args)) => {
   const params: Record<string, any> = {
@@ -293,9 +316,14 @@ const getTargetTypeOptions = async () => {
 
 const queryAlarmRecords = async (args: ToolArgs = {}, locale?: string, userMessage?: string) => {
   const limit = clampLimit(args.limit || args.pageSize, 10, 50);
-  const range = resolveDomainAgentTimeRange(args);
+  const current = args.timeRange === 'current';
+  const state = args.state ?? (current ? ALARM_RECORD_STATE_FILTER.warning : ALARM_RECORD_STATE_FILTER.all);
+  if (current && (state !== ALARM_RECORD_STATE_FILTER.warning || args.timeColumn !== undefined
+    || args.startTime !== undefined || args.endTime !== undefined)) {
+    throw new DomainAgentInputError('TIME_RANGE_CONFLICT', t('alarmDashboard.homeAgent.tool.records.range'));
+  }
+  const range = current ? undefined : resolveDomainAgentTimeRange(args);
   const timeColumn = args.timeColumn ?? 'alarmTime';
-  const state = args.state ?? ALARM_RECORD_STATE_FILTER.all;
   if (!recordTimeColumns.includes(timeColumn)) {
     throw new DomainAgentInputError('INVALID_TIME_COLUMN', t('alarmDashboard.homeAgent.tool.records.timeColumn'));
   }
@@ -311,7 +339,7 @@ const queryAlarmRecords = async (args: ToolArgs = {}, locale?: string, userMessa
   const terms: Record<string, any>[] = filters.length
     ? [{ terms: filters.map((item) => ({ ...item, termType: 'eq' })) }]
     : [];
-  terms.push({
+  if (range) terms.push({
     column: timeColumn,
     termType: 'btw',
     value: [range.start, range.end],
@@ -360,7 +388,7 @@ const queryAlarmRecords = async (args: ToolArgs = {}, locale?: string, userMessa
     && data.every(row => row.targetName === first.targetName);
   return {
     ok: true,
-    timeRange: { column: timeColumn, from: range.start, to: range.end },
+    timeRange: range && { column: timeColumn, from: range.start, to: range.end },
     pageSize: limit,
     filters: applied,
     displayTarget: namedId ? targetId : namedTarget ? name : undefined,
@@ -516,12 +544,12 @@ const readDashboardTool = (
     notFor?: string[];
     compatibility?: { legacyArguments?: string[]; replacementTool?: string };
     requireStructuredOutput?: boolean;
-    timeScoped?: boolean;
+    timeScoped?: true | 'records';
     temporalScopeArgument?: string;
     analytical?: ClientToolAnalyticalAuthoring<Record<string, any>>;
   },
 ) => {
-  const contract = options.timeScoped ? dashboardTimeScope() : undefined;
+  const contract = options.timeScoped ? dashboardTimeScope(options.timeScoped === 'records') : undefined;
   const tool = defineDashboardTool({
     id,
     description: {
@@ -666,7 +694,8 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
           const { targetType, targetId, alarmConfigId, state } = page.filters;
           const translate = (key: string) => i18n.global.t(key, {}, { locale });
           const sourceKey = targetTypeLabelKey(targetType) || 'alarmDashboard.homeAgent.tool.records.specificType';
-          const timeKey = page.timeRange.column === 'alarmTime' ? 'AlarmPresentation.first' : 'AlarmPresentation.latest';
+          const timeKey = !page.timeRange ? 'alarmDashboard.homeAgent.tool.records.anyTime'
+            : page.timeRange.column === 'alarmTime' ? 'AlarmPresentation.first' : 'AlarmPresentation.latest';
           const stateKey = state === ALARM_RECORD_STATE_FILTER.warning ? 'TabComponent.index.165152-15'
             : state === ALARM_RECORD_STATE_FILTER.normal ? 'TabComponent.index.165152-16' : 'DeviceAlarm.record.allStatus';
           const label = (target?: string) => [
@@ -689,10 +718,10 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
     async (args, locale, userMessage) => {
       const page = await queryAlarmRecords(args, locale, userMessage);
       const returnedCount = page.items.length;
-      const { from: start, to: end, column } = page.timeRange;
+      const range = page.timeRange;
       const scope = {
-        requestedRange: { start, end },
-        summary: { timeColumn: column, filters: page.filters, returned: returnedCount, total: page.total },
+        requestedRange: range && { start: range.from, end: range.to },
+        summary: { timeColumn: range?.column, filters: page.filters, returned: returnedCount, total: page.total },
       };
       if (page.total == null) {
         return clientToolResult.partial(page, {
@@ -719,7 +748,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
       capabilities: ['alarm.dashboard.records.read'],
       requireStructuredOutput: true,
       notFor: [t('alarmDashboard.homeAgent.tool.records.exclusions')],
-      timeScoped: true,
+      timeScoped: 'records',
       temporalScopeArgument: 'targetType',
     },
   ),

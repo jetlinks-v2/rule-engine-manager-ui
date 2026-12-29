@@ -320,6 +320,12 @@ test('alarm dashboard keeps independent IDs and compiles typed analytical produc
       assert.equal(fields.filter(field => field === key).length, 1, tool.id);
     }
     assert.ok(!fields.includes('from') && !fields.includes('to'), tool.id);
+    const current = tool.parameterSchema?.oneOf?.find((branch: any) => branch.properties?.timeRange?.enum?.includes('current'));
+    assert.equal(!!current, tool.id === 'alarm_dashboard_query_records', tool.id);
+    if (current) {
+      assert.equal(current.properties.state.const, 'warning');
+      assert.equal(tool.routing?.temporalArgumentBinding?.rangeArgument, 'timeRange');
+    }
   }
   const rank = toolById(tools, 'alarm_dashboard_query_rank');
   const exclusions = 'alarmDashboard.homeAgent.tool.records.exclusions';
@@ -757,6 +763,52 @@ test('alarm record columns keep source values and separate display fields from l
       assert.equal(items[3].targetType, vision.targetType);
       assert.equal(page.summary.filters.targetType, undefined);
     }
+  } finally {
+    delete globals.__ruleEditorActionsTest;
+  }
+});
+
+test('current alarms keep earlier active records without widening a dated query or its target', async t => {
+  const records = toolById(createAlarmDashboardTools(), 'alarm_dashboard_query_records');
+  const real = createI18n({ legacy: false, locale: 'zh', messages: { zh }, fallbackWarn: false });
+  t.mock.method(i18n.global, 't', real.global.t);
+  const globals = globalThis as any;
+  const start = new Date(2026, 6, 5).getTime();
+  const now = start + 3600000;
+  const rows = [start - 1000, start + 1000].map((alarmTime, i) => ({ id: String(i), alarmTime, state: 'warning', targetType: 'device' }));
+  const requests: any[] = [];
+  globals.__ruleEditorActionsTest = { request: async (_method: string, url: string, body: any) => {
+    if (url !== '/alarm/record/_query') return { success: true, result: {} };
+    requests.push(body);
+    const window = body.terms.find((term: any) => term.termType === 'btw')?.value;
+    const data = rows.filter(row => !window || (row.alarmTime >= window[0] && row.alarmTime <= window[1]));
+    return { success: true, result: { total: data.length, data } };
+  } };
+  const read = (args: Record<string, unknown>) => records.execute({ targetType: 'device', ...args }, {}, {
+    environment: { turnStartedAt: now }, executionContext: { locale: 'zh' },
+  });
+  const filters = { terms: [
+    { column: 'state', value: 'warning', termType: 'eq' },
+    { column: 'targetType', value: 'device', termType: 'eq' },
+  ] };
+  try {
+    const dated = await read({ timeRange: 'today', state: 'warning' });
+    assert.deepEqual(requests[0].terms, [filters, { column: 'alarmTime', termType: 'btw', value: [start, now] }]);
+    assert.equal(dated.evidence.cardinality.totalCount, 1);
+    const current = await read({ timeRange: 'current' });
+    assert.deepEqual(requests[1].terms, [filters]);
+    assert.equal(current.evidence.cardinality.totalCount, 2);
+    assert.equal(current.evidence.requestedRange, undefined);
+    assert.equal(current.summary.timeColumn, undefined);
+    assert.equal(current.summary.filters.state, 'warning');
+    const binding = current.outputBindings.find((item: any) => item.name === 'alarm-dashboard-records');
+    assert.equal(binding.label, '告警记录（不含处理状态） · 物联设备告警 · 不限触发时间 · 告警中');
+    assert.equal((await read({ timeRange: 'current', state: 'warning' })).success, true);
+    for (const conflict of [{ state: 'normal' }, { state: 'all' }, { startTime: start }, { endTime: now }, { timeColumn: 'lastAlarmTime' }]) {
+      assert.equal((await read({ timeRange: 'current', ...conflict })).success, false);
+    }
+    assert.equal((await read({ state: 'warning' })).success, false);
+    assert.equal(requests.length, 3);
   } finally {
     delete globals.__ruleEditorActionsTest;
   }
