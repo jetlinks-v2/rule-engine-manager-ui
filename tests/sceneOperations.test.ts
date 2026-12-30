@@ -1082,6 +1082,75 @@ test('a comparison keeps its source across serialization and cannot follow a dif
   assert.equal(await checkConditions(form, { ...reading, eventId: 'b' }), false)
 })
 
+test('multi triggers keep global time ranges and rate limits independent of the first state window', () => {
+  const form = defaultForm()
+  Object.assign(form, { name: 'State or online', triggerKind: 'state', productId: 'p', deviceIds: ['a'],
+    deviceState: 'online', deviceStateTriggerMode: 'sustained', deviceStateSustainedTime: 30,
+    process: processAction([second]), debounceEnabled: true, debounceTime: 90 })
+  form.multiTriggers = [toMultiTriggerForm(form), toMultiTriggerForm({ ...form, triggerKind: 'online', deviceIds: ['b'] })]
+  form.additionalConditions = [{ type: 'timeRange', source: 'effective-period', ranges: [{ start: '08:00', end: '20:00' }] }]
+  for (const enabled of [false, true]) {
+    form.debounceLimitEnabled = enabled
+    const scene = JSON.parse(JSON.stringify(buildRequest(form)))
+    assert.equal(getSceneCompatibility(scene).supported, true)
+    const imported = parseSceneTemplate(scene, false)
+    assert.equal(imported.supported, true)
+    const opened = toForm(imported.data)
+    assert.equal(opened.debounceEnabled, true)
+    assert.equal(opened.debounceLimitEnabled, enabled)
+    opened.name = 'Renamed'
+    const saved = mergeQuickDraft(scene, buildRequest(opened))
+    const branch = saved.branches[0]
+    assert.deepEqual(branch.when, scene.branches[0].when)
+    assert.equal(branch.when.length, 1)
+    assert.equal(branch.shakeLimit.enabled, enabled)
+    if (enabled) assert.equal(branch.shakeLimit.time, 90)
+    assert.equal(saved.trigger.multi.triggers[0].shakeLimit.time, 30)
+    assert.deepEqual(branch.process, scene.branches[0].process)
+    scene.trigger.multi.triggers[0].shakeLimit.threshold = 3
+    assert.equal(getSceneCompatibility(scene).supported, false)
+  }
+})
+
+test('quick compatibility checks legacy root predicates in their original position', () => {
+  for (const triggerKind of ['state', 'ai-event', 'property', 'event']) {
+    const form = defaultForm()
+    Object.assign(form, { name: 'Legacy predicate', triggerKind, productId: 'p', deviceIds: ['a'],
+      deviceState: 'online', aiEvent: { condition: { column: 'hitResults', termType: 'eq', value: 1 } },
+      propertyId: 'temperature', termValue: 15, eventId: 'sample', eventOutputId: 'temperature', eventTermValue: 15,
+      process: processAction([second]) })
+    const scene = JSON.parse(JSON.stringify(buildRequest(form)))
+    assert.equal(getSceneCompatibility(scene).supported, true, triggerKind)
+    scene.terms = scene.branches[0].when
+    scene.branches[0].when = []
+    assert.equal(scene.terms.length, 1)
+    const supported = triggerKind === 'property' || triggerKind === 'event'
+    assert.equal(getSceneCompatibility(scene).supported, supported, triggerKind)
+    assert.equal(parseSceneTemplate(scene, false).supported, supported, triggerKind)
+    if (supported) assert.deepEqual(buildRequest(toForm(scene)).branches[0].when, scene.terms)
+  }
+})
+
+test('quick mode refuses a lossy legacy window or a second trigger predicate on edit and import', () => {
+  const scene = request()
+  scene.name = 'Legacy gate'
+  const branch = scene.branches[0]
+  const limit = { enabled: true, time: 60, threshold: 1, continuous: false, alarmFirst: true, outputFirst: true, rolling: false }
+  branch.shakeLimit = limit
+  assert.equal(getSceneCompatibility(scene).supported, true)
+  for (const extra of [{ threshold: 3 }, { rolling: true }, { alarmFirst: false }, { outputFirst: false }]) {
+    branch.shakeLimit = { ...limit, ...extra }
+    assert.equal(getSceneCompatibility(scene).supported, false)
+    assert.equal(parseSceneTemplate(scene, false).supported, false)
+  }
+  branch.shakeLimit = limit
+  branch.when.push({ ...branch.when[0], column: 'properties.humidity.current' })
+  assert.equal(getSceneCompatibility(scene).supported, false)
+  assert.equal(parseSceneTemplate(scene, false).supported, false)
+  scene.options.editorMode = 'detail'
+  assert.deepEqual(parseSceneTemplate(scene, true).data?.branches[0].when, branch.when)
+})
+
 test('multi trigger leaves use independent segmented paths and keep the outer gate on reopen', async t => {
   const form = toForm(request())
   form.actions = [sequenceAction([second])]

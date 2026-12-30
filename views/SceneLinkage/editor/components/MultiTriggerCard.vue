@@ -13,7 +13,7 @@
         <footer><a-button @click="cancelEditor">{{ $t('IotSceneLinkage.action.cancel') }}</a-button><a-button type="primary" @click="openDeviceScope">{{ $t('IotSceneLinkage.action.next') }}</a-button></footer>
       </section>
     </a-modal>
-    <DeviceScopeModal v-if="isDevice" :open="deviceEditorVisible" detailed multiple lock-product :title="$t(`IotSceneLinkage.trigger.${trigger.triggerKind}`)" :width="1180" :product-id="trigger.productId" :model-value="scope" :validate="validateDeviceTrigger" @cancel="cancelEditor" @save="saveScope">
+    <DeviceScopeModal v-if="isDevice" :open="deviceEditorVisible" :detailed="detailed" :multiple="detailed" lock-product :title="$t(`IotSceneLinkage.trigger.${trigger.triggerKind}`)" :width="1180" :product-id="trigger.productId" :model-value="scope" :validate="validateDeviceTrigger" @select-device="selectDevice" @cancel="cancelEditor" @save="saveScope">
       <template #toolbar-actions><a-button type="link" @click="changeProductStep">{{ $t('IotSceneLinkage.action.changeProduct') }}</a-button></template>
       <template #configuration>
         <a-form layout="vertical" class="multi-trigger-card__config">
@@ -61,8 +61,10 @@ import { quickTimerValidation } from '../quickTimerValidation'
 import SceneTriggerSummary from './SceneTriggerSummary.vue'
 import { computed, ref, watch, type PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { cloneDeep } from 'lodash-es'
 import { onlyMessage } from '@jetlinks-web-core/utils/comm'
 import { useProductMetadata } from '../useProductMetadata'
+import type { DeviceOption } from '../deviceScopeTree'
 import { fixedTriggerDevice, type SceneAiEventTriggerConfig, type SceneMultiTriggerForm } from '../../utils'
 import AlarmStateConditionModal from './AlarmStateConditionModal.vue'
 import AiEventTriggerRow from './AiEventTriggerRow.vue'
@@ -76,17 +78,19 @@ import { eventOutputs, triggerFieldOptions } from '../operations/service'
 import { getTermTypes, toThingModelOptions } from '../thingModel'
 import Product from '../../../Scene/Save/Device/Product.vue'
 
-const props = defineProps({ trigger: { type: Object as PropType<SceneMultiTriggerForm>, required: true }, index: { type: Number, default: 0 }, removable: Boolean, legacy: Boolean, autoOpen: Boolean })
+const props = defineProps({ trigger: { type: Object as PropType<SceneMultiTriggerForm>, required: true }, index: { type: Number, default: 0 }, removable: Boolean, legacy: Boolean, detailed: Boolean, autoOpen: Boolean })
 const emit = defineEmits<{ (event: 'remove'): void; (event: 'opened'): void; (event: 'cancel-new'): void }>()
 const { t } = useI18n()
-const timerError = ref<string>(); const productSelectorVisible = ref(false); const deviceEditorVisible = ref(false); const triggerEditorVisible = ref(false); const originalTrigger = ref<SceneMultiTriggerForm>(); const createdByPicker = ref(false); const productDetail = ref<Record<string, any>>({})
-const trigger = computed(() => props.trigger)
+const timerError = ref<string>(); const productSelectorVisible = ref(false); const deviceEditorVisible = ref(false); const triggerEditorVisible = ref(false); const createdByPicker = ref(false); const productDetail = ref<Record<string, any>>({})
+// 编辑只修改草稿，确认后再写入卡片，取消时不需要逐项还原可选字段。
+const draft = ref<SceneMultiTriggerForm>()
+const trigger = computed(() => draft.value ?? props.trigger)
 const { product: metadataProduct, metadata, loading: metadataLoading, failed: metadataFailed, load: loadMetadata } = useProductMetadata(() => trigger.value.productId, undefined, () => fixedTriggerDevice(trigger.value))
 const properties = computed(() => metadata.value.properties)
 const events = computed(() => metadata.value.events)
 const deviceTriggerChosen = ref(true)
 const selectedDeviceTriggerKind = computed(() => !metadataLoading.value && !metadataFailed.value && deviceTriggerChosen.value && deviceTriggerKinds.value.some(item => item.value === trigger.value.triggerKind) ? trigger.value.triggerKind : undefined)
-const isDevice = computed(() => ['property', 'event', 'online', 'offline', 'state'].includes(trigger.value.triggerKind))
+const isDevice = computed(() => isDeviceKind(trigger.value.triggerKind))
 const isTimer = computed(() => ['repeat', 'interval', 'date'].includes(trigger.value.triggerKind))
 const deviceTriggerKinds = computed(() => deviceKinds(propertyOptions.value.length, eventOptions.value.length)
   .map(({ value, icon }) => ({ value, icon, label: t(`IotSceneLinkage.trigger.${value}`), description: t(`IotSceneLinkage.triggerDesc.${value}`) })))
@@ -103,16 +107,31 @@ const scope = computed(() => { const selector = trigger.value.allDevices ? 'all'
 function openEditor() {
   timerError.value = undefined
   deviceTriggerChosen.value = !createdByPicker.value
-  originalTrigger.value = JSON.parse(JSON.stringify(trigger.value)) as SceneMultiTriggerForm
+  draft.value = cloneDeep(props.trigger)
   if (!isDevice.value) { triggerEditorVisible.value = true; return }
   if (!trigger.value.productId) { productSelectorVisible.value = true; return }
   deviceEditorVisible.value = true
   void loadMetadata()
 }
-function cancelEditor() { if (createdByPicker.value) emit('cancel-new'); else if (originalTrigger.value) Object.assign(trigger.value, originalTrigger.value); originalTrigger.value = undefined; createdByPicker.value = false; productSelectorVisible.value = false; deviceEditorVisible.value = false; triggerEditorVisible.value = false }
-/** 视觉事件弹窗确认后才写回叶子，取消时沿用卡片的草稿回滚。 */
+function closeEditor() {
+  draft.value = undefined
+  createdByPicker.value = false
+  productSelectorVisible.value = false
+  deviceEditorVisible.value = false
+  triggerEditorVisible.value = false
+}
+function cancelEditor() {
+  if (createdByPicker.value) emit('cancel-new')
+  closeEditor()
+}
 function confirmAiEventTrigger(value: SceneAiEventTriggerConfig) { trigger.value.aiEvent = value; saveEditor() }
-function saveEditor() { timerError.value = quickTimerValidation(trigger.value); if (timerError.value) return; originalTrigger.value = undefined; createdByPicker.value = false; productSelectorVisible.value = false; deviceEditorVisible.value = false; triggerEditorVisible.value = false }
+function saveEditor() {
+  if (!draft.value) return
+  timerError.value = quickTimerValidation(draft.value)
+  if (timerError.value) return
+  Object.assign(props.trigger, draft.value)
+  closeEditor()
+}
 /** 产品变更会改变物模型边界，必须同步清理旧的范围和模型字段。 */
 function changeProduct(product: Record<string, any>) { if (!product?.id) return; productDetail.value = product; if (trigger.value.productId !== String(product.id)) { deviceTriggerChosen.value = false; Object.assign(trigger.value, { triggerReading: undefined, productId: String(product.id), productName: product.name || String(product.id), allDevices: false, dynamicScope: false, dynamicScopeType: undefined, groupIds: [], deviceIds: [], propertyId: undefined, propertyName: undefined, eventId: undefined, eventName: undefined, eventOutputId: undefined, eventOutputName: undefined, termValue: undefined, eventTermValue: undefined }) }; if (trigger.value.productId === String(product.id)) trigger.value.productName = product.name || trigger.value.productName; void loadMetadata() }
 function openDeviceScope() { if (!trigger.value.productId) { onlyMessage(t('IotSceneLinkage.message.selectProductFirst'), 'warning'); return } productSelectorVisible.value = false; deviceEditorVisible.value = true }
@@ -125,7 +144,19 @@ function changeDeviceTriggerKind(value: unknown) {
 }
 function optionValue(option: any) { return option?.data?.value ? option.data : option }
 function changeTimerTriggerKind(event: { target?: { value?: unknown } }) { const value = event.target?.value; if (value === 'repeat' || value === 'interval' || value === 'date') trigger.value.triggerKind = value }
+// 快捷模式只绑定一个实例，选中时即由元数据监听加载该实例的可用字段。
+function selectDevice(device: DeviceOption) {
+  const current = draft.value
+  if (props.detailed || !current || fixedTriggerDevice(current) === device.id) return
+  current.deviceIds = [device.id]
+  current.scopeOptions.names = [device.name]
+  current.triggerReading = undefined
+}
 function validateDeviceTrigger() {
+  if (!props.detailed && !fixedTriggerDevice(trigger.value)) {
+    onlyMessage(t('IotSceneLinkage.message.deviceRequired'), 'warning')
+    return false
+  }
   if (!selectedDeviceTriggerKind.value) { onlyMessage(t('IotSceneLinkage.message.chooseDeviceTrigger'), 'warning'); return false }
   if (trigger.value.triggerKind === 'property' && (!propertyOptions.value.some(item => item.value === trigger.value.propertyId) || trigger.value.termValue === undefined || trigger.value.termValue === '')) {
     onlyMessage(t('IotSceneLinkage.message.propertyRequired'), 'warning')

@@ -15,7 +15,7 @@ export function useSceneDraftChanges(draft: () => unknown) {
 }
 
 /** 由路由统一拦截页内返回、取消、菜单和浏览器后退，避免同一次离开重复确认。 */
-export function useSceneLeaveGuard(dirty: () => boolean, saving: () => boolean, t: (key: string) => string, saveChanges: () => Promise<boolean>) {
+export function useSceneLeaveGuard(dirty: () => boolean, saving: () => boolean, t: (key: string) => string, saveChanges: () => Promise<boolean>, canSave: () => boolean) {
   let active = true
   let pending: { promise: Promise<boolean>; finish: (accepted: boolean) => void; dialog?: ReturnType<typeof Modal.confirm> } | undefined
 
@@ -31,25 +31,28 @@ export function useSceneLeaveGuard(dirty: () => boolean, saving: () => boolean, 
       resolve(accepted)
     }, dialog: undefined as ReturnType<typeof Modal.confirm> | undefined }
     pending = decision
+    const offerSave = canSave()
     decision.dialog = Modal.confirm({
       content: t('IotSceneLinkage.confirm.leaveContent'),
-      okText: t('IotSceneLinkage.confirm.saveChanges'),
-      cancelText: t('IotSceneLinkage.confirm.discardChanges'),
+      okText: t(offerSave ? 'IotSceneLinkage.confirm.saveChanges' : 'IotSceneLinkage.confirm.discardChanges'),
+      cancelText: t(offerSave ? 'IotSceneLinkage.confirm.discardChanges' : 'IotSceneLinkage.action.cancel'),
       closable: true,
       maskClosable: false,
       zIndex: 1300,
       onOk: async () => {
+        if (!offerSave) return decision.finish(true)
+        if (!canSave()) return decision.finish(false)
         // 保存期间禁用其他退出入口；成功后继续原导航，失败则回到字段修正。
         decision.dialog?.update({ closable: false, keyboard: false, cancelButtonProps: { disabled: true } })
         try { decision.finish(await saveChanges()) }
         catch { decision.finish(false) }
       },
-      // “不保存”按钮提供关闭函数，需要显式执行；关闭图标和 Escape 由 afterClose 留在当前页。
+      // 只有明确点击“不保存”才能丢弃修改，关闭图标、取消和 Escape 均留在当前页。
       onCancel: (close?: (() => void) | { triggerCancel?: boolean }) => {
         if (typeof close === 'function') {
           close()
-          decision.finish(true)
-        } else decision.finish(!close?.triggerCancel)
+          decision.finish(offerSave)
+        } else decision.finish(offerSave && !close?.triggerCancel)
       },
       afterClose: () => decision.finish(false),
     })

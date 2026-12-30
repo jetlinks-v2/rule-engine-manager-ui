@@ -4,6 +4,7 @@
       <div v-if="triggers.length" class="detailed-multi-trigger-config__list">
         <MultiTriggerCard
           v-for="(item, index) in triggers"
+          detailed
           :key="item.clientId"
           :trigger="item"
           :index="index"

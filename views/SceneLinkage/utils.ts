@@ -202,7 +202,7 @@ export type SceneMultiTriggerForm = Pick<SceneLinkageForm,
 }
 
 const triggerFormFields: Array<Exclude<keyof SceneMultiTriggerForm, 'clientId'>> = [
-  'triggerKind', 'productId', 'productName',
+  'triggerKind', 'productId', 'productName', 'metric',
   'dynamicScope', 'dynamicScopeType', 'scopeOptions', 'allDevices', 'groupIds', 'deviceIds',
   'triggerReading', 'propertyId', 'propertyName', 'eventId', 'eventName', 'eventOutputId', 'eventOutputName',
   'eventTermType', 'eventTermValue', 'deviceState', 'deviceStateTriggerMode', 'deviceStateSustainedTime',
@@ -434,33 +434,20 @@ const findDeviceStateTriggerTerm = (terms: any[] = []): any => {
   return undefined
 }
 
+export function toLeafForm(item: Record<string, any>, fallbackOptions?: Record<string, any>): SceneLinkageForm {
+  const form = toForm({
+    trigger: item.trigger,
+    options: { trigger: item.options || fallbackOptions },
+    branches: [{ when: item.terms || [], condition: item.condition, options: item.options, shakeLimit: item.shakeLimit }],
+  })
+  // 触发项只提供识别窗口，通用频控属于场景分支。
+  form.debounceEnabled = false
+  return form
+}
+
 export const toForm = (detail: any): SceneLinkageForm => {
   const scene = detail || {}
   const trigger = scene.trigger || {}
-  if (trigger.type === 'multi') {
-    const items = trigger.multi?.triggers || []
-    const toLeafForm = (item: any) => toForm({
-      ...scene,
-      trigger: item.trigger,
-      terms: [],
-      options: { ...scene.options, trigger: item.options || scene.options?.trigger },
-      // 叶子的识别计数与全局分支防抖独立；详细模式尚无分支时也要还原叶子条件。
-      branches: [{ ...scene.branches?.[0], when: item.terms || [], condition: item.condition, options: { ...item.options, processOptions: scene.branches?.[0]?.options?.processOptions }, shakeLimit: item.shakeLimit }],
-    })
-    const first = items[0]
-    if (first) {
-      const form = toLeafForm(first)
-      form.triggerReading = undefined
-      form.comparisons = decodeBranch(scene.branches?.[0] || {})?.rows || []
-      form.multiTriggers = items.map(toLeafForm).map(item => toMultiTriggerForm(item))
-      const shakeLimit = scene.branches?.[0]?.shakeLimit || {}
-      form.debounceEnabled = Boolean(shakeLimit.enabled)
-      form.debounceLimitEnabled = Boolean(shakeLimit.enabled)
-      form.debounceMode = shakeLimit.continuous ? 'continuous' : 'interval'
-      form.debounceTime = Number(shakeLimit.time || 60)
-      return form
-    }
-  }
   const shakeLimit = scene.branches?.[0]?.shakeLimit || trigger.shakeLimit || {}
   const branchShakeLimit = scene.branches?.[0]?.shakeLimit || {}
   const device = trigger.device || {}
@@ -608,6 +595,15 @@ export const toForm = (detail: any): SceneLinkageForm => {
       return []
     }),
   } as SceneLinkageForm
+  if (trigger.type === 'multi' && trigger.multi?.triggers?.length) {
+    // 时段、频控和过程属于场景分支。各触发项只还原自己的条件和识别窗口。
+    const leaves: SceneMultiTriggerForm[] = trigger.multi.triggers.map((item: any) =>
+      toMultiTriggerForm(toLeafForm(item, scene.options?.trigger)))
+    form.multiTriggers = leaves
+    applyMultiTriggerForm(form, leaves[0])
+    form.triggerReading = undefined
+    return form
+  }
   if (trigger.type === 'manual') form.triggerKind = 'manual'
   else if (trigger.type === 'timer') parseTimer(trigger.timer, form)
   else if (trigger.type === 'collector') {
@@ -737,8 +733,51 @@ export function ensureSceneIds(form: SceneLinkageForm) {
   for (const item of form.actions) item.actionId ??= randomNumber()
 }
 
+// 一个快捷触发项最多有一个阈值。多触发的各项独立编码，根分支不重复附加首项的判断。
+export function quickTriggerTerm(form: SceneLinkageForm) {
+  if (form.multiTriggers?.length) return
+  if (form.triggerKind === 'property' && form.propertyId && hasTriggerTerm(form.termType, form.termValue)) {
+    return triggerTerm(`properties.${form.propertyId}.current`, form.termType, form.termValue)
+  }
+  if (form.triggerKind === 'event' && form.eventOutputId && hasTriggerTerm(form.eventTermType, form.eventTermValue)) {
+    return triggerTerm(`event.data.${form.eventOutputId}`, form.eventTermType, form.eventTermValue)
+  }
+  if (form.triggerKind === 'state' && form.deviceState !== 'any') {
+    return triggerTerm('deviceState', 'eq', form.deviceState === 'online' ? '1' : '-1')
+  }
+  if (form.triggerKind === 'ai-event') {
+    const { recognitionRule: rule, condition } = form.aiEvent
+    if (rule) return triggerTerm('hitResults', 'eq', rule.type === 'hits' ? 1 : 0)
+    if (condition) return { column: condition.column, termType: condition.termType || 'eq', value: condition.value }
+  }
+  // 视觉告警的算法范围以分支条件收窄，不持久化为 Trigger 配置字段。
+  if (form.triggerKind === 'alarm' && (form.alarm.sourceKind === 'visual-ai' || form.alarm.targetType === 'aiTaskMediaTarget')) {
+    const { sceneId, taskTarget } = form.alarm.options || {}
+    if (sceneId && taskTarget) return triggerTerm('bizId', 'eq', `${sceneId}-${taskTarget}`)
+  }
+}
+
+/** 快捷表单可表达的分支窗口。多触发的全局频控独立于各触发项的识别窗口。 */
+export const quickWindow = (form: SceneLinkageForm) => {
+  const rule = !form.multiTriggers?.length && form.triggerKind === 'ai-event' ? form.aiEvent.recognitionRule : undefined
+  if (rule?.type === 'hits') {
+    return { enabled: true, time: rule.time, threshold: rule.threshold, continuous: false, alarmFirst: true, outputFirst: false, rolling: false }
+  }
+  const state = !form.multiTriggers?.length && form.triggerKind === 'state'
+  if (rule?.type === 'missed' || (state && form.deviceStateTriggerMode === 'sustained')) {
+    return { enabled: true, time: rule?.time ?? form.deviceStateSustainedTime, threshold: 1, continuous: true, alarmFirst: false, outputFirst: false, rolling: true }
+  }
+  if (!state && form.debounceEnabled && form.debounceLimitEnabled) {
+    const continuous = form.debounceMode === 'continuous'
+    return { enabled: true, time: form.debounceTime, threshold: 1, continuous, alarmFirst: !continuous, outputFirst: !continuous, rolling: false }
+  }
+  return { enabled: false, time: 1, threshold: 1, alarmFirst: true }
+}
+
 export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneConditionColumns = {}, reading = form.triggerReading) => {
+  const multiTriggers = form.multiTriggers?.length ? form.multiTriggers : undefined
   const buildTriggerOptions = () => {
+    if (multiTriggers) return { type: '多条件触发' }
     if (form.triggerKind === 'collector') return { ...form.collectorOptions }
     const triggerTypes: Record<Exclude<SceneTriggerKind, 'collector'>, string> = {
       manual: '手动触发', repeat: '重复时间', date: '日期时间', interval: '间隔时间',
@@ -747,7 +786,7 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     return {
       name: form.scopeOptions.names?.join('、') || form.productName || '',
       productName: form.productName || '',
-      type: form.multiTriggers?.length ? '多条件触发' : triggerTypes[form.triggerKind],
+      type: triggerTypes[form.triggerKind],
       ...(form.triggerKind === 'metric' ? { metric: form.metric } : {}),
       action: form.triggerKind === 'property' ? form.propertyName || form.propertyId : form.triggerKind === 'event' ? form.eventName || form.eventId : '',
       selector: form.allDevices ? 'all' : form.dynamicScope ? form.dynamicScopeType : 'fixed',
@@ -775,75 +814,8 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     }
     return action.options && Object.keys(action.options).length ? action.options : { type: action.type, name: action.type }
   }
-  let trigger = buildTrigger(form)
-  // 场景运行时在分支层执行防抖；触发器上的 shakeLimit 仅用于兼容旧规则。
-  const debounceShakeLimit = form.debounceEnabled && form.debounceLimitEnabled && form.triggerKind !== 'state'
-    ? {
-        enabled: true,
-        time: form.debounceTime,
-        threshold: 1,
-        continuous: form.debounceMode === 'continuous',
-        alarmFirst: form.debounceMode !== 'continuous',
-        outputFirst: form.debounceMode !== 'continuous',
-        rolling: false,
-      }
-    : undefined
-  const aiEventRecognitionRule = !form.multiTriggers?.length && form.triggerKind === 'ai-event' ? form.aiEvent.recognitionRule : undefined
-  const aiEventShakeLimit = aiEventRecognitionRule
-    ? aiEventRecognitionRule.type === 'hits'
-      ? {
-          enabled: true,
-          time: aiEventRecognitionRule.time,
-          threshold: aiEventRecognitionRule.threshold,
-          continuous: false,
-          alarmFirst: true,
-          outputFirst: false,
-          rolling: false,
-        }
-      : {
-          enabled: true,
-          time: aiEventRecognitionRule.time,
-          threshold: 1,
-          continuous: true,
-          alarmFirst: false,
-          outputFirst: false,
-          rolling: true,
-        }
-    : undefined
-  const triggerTerms = form.triggerKind === 'property' && form.propertyId && hasTriggerTerm(form.termType, form.termValue)
-    ? [triggerTerm(`properties.${form.propertyId}.current`, form.termType, form.termValue)]
-    : []
-  const eventTriggerTerms = form.triggerKind === 'event' && form.eventOutputId && hasTriggerTerm(form.eventTermType, form.eventTermValue)
-    ? [triggerTerm(`event.data.${form.eventOutputId}`, form.eventTermType, form.eventTermValue)]
-    : []
-  const stateTriggerTerms = form.triggerKind === 'state' && form.deviceState !== 'any'
-    ? [{ column: 'deviceState', termType: 'eq', value: form.deviceState === 'online' ? '1' : '-1' }]
-    : []
-  const aiEventTriggerTerms = form.triggerKind === 'ai-event'
-    ? aiEventRecognitionRule
-      ? [{ column: 'hitResults', termType: 'eq', value: aiEventRecognitionRule.type === 'hits' ? 1 : 0 }]
-      : form.aiEvent.condition
-        ? [{
-            column: form.aiEvent.condition.column,
-            termType: form.aiEvent.condition.termType || 'eq',
-            value: form.aiEvent.condition.value,
-          }]
-        : []
-    : []
-  // 视觉 AI 告警与通用告警共享配置契约；算法范围以分支条件收窄，不持久化为 Trigger 配置字段。
-  const visualAiAlarmTriggerTerms = form.triggerKind === 'alarm'
-    && (form.alarm.sourceKind === 'visual-ai' || form.alarm.targetType === 'aiTaskMediaTarget')
-    && form.alarm.options?.sceneId
-    && form.alarm.options?.taskTarget
-    ? [{
-        column: 'bizId',
-        termType: 'eq',
-        value: `${form.alarm.options.sceneId}-${form.alarm.options.taskTarget}`,
-      }]
-    : []
-  const multiTriggers = form.multiTriggers?.length
-    ? form.multiTriggers
-    : undefined
+  const filter = quickTriggerTerm(form)
+  let trigger: Record<string, any>
   if (multiTriggers) {
     trigger = {
       type: 'multi',
@@ -872,6 +844,8 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
         }),
       },
     }
+  } else {
+    trigger = buildTrigger(form)
   }
   let deviceConditionIndex = 0
   let alarmStateConditionIndex = 0
@@ -966,16 +940,16 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
   // 已有串行动作保留原判断位置。新过程场景的所有条件都在进入动作前求值。
   const legacy = form.legacyActions || conditionActions.length || form.actions.some(action => action.type !== PROCESS_EXECUTOR)
   if (form.process && (legacy || form.actions.length)) throw new Error('Cannot mix a process with legacy actions')
-  const threshold = !legacy && !multiTriggers && reading
-    ? form.triggerKind === 'property' && triggerTerms.length && reading.id === form.propertyId
+  const threshold = !legacy && filter && reading
+    ? form.triggerKind === 'property' && reading.id === form.propertyId
       ? triggerComparison(reading, form.termType, form.termValue)
-      : form.triggerKind === 'event' && eventTriggerTerms.length && reading.id === form.eventOutputId
+      : form.triggerKind === 'event' && reading.id === form.eventOutputId
         ? triggerComparison(reading, form.eventTermType || 'eq', form.eventTermValue) : undefined
     : undefined
   const rows = form.comparisons || []
   const { condition, labels } = encodeConditions(threshold ? [threshold, ...rows] : rows)
   if (condition && (legacy || form.actions.length > 1)) throw new Error('Object conditions require one process action')
-  const manualTimeRangeGate = legacy && form.triggerKind === 'manual' && timeConditionTerms.length
+  const manualTimeRangeGate = legacy && !multiTriggers && form.triggerKind === 'manual' && timeConditionTerms.length
     ? [{
         executor: 'delay',
         delay: { time: 0, unit: 'seconds' },
@@ -996,37 +970,21 @@ export const buildRequest = (form: SceneLinkageForm, conditionColumns: SceneCond
     return { actionId, executor: action.type, [action.type]: action.config, options }
   })]
   // 分支模式会禁用触发 SQL 的 where，属性触发条件必须放在首分支中才能拦截动作。
-  const branchWhen = multiTriggers ? timeConditionTerms : [
-    ...(!threshold ? [...triggerTerms, ...eventTriggerTerms] : []),
-    ...stateTriggerTerms,
-    ...aiEventTriggerTerms,
-    ...visualAiAlarmTriggerTerms,
-    ...(!legacy || form.triggerKind !== 'manual' ? timeConditionTerms : []),
+  const branchWhen = [
+    ...(!threshold && filter ? [filter] : []),
+    ...(!manualTimeRangeGate.length ? timeConditionTerms : []),
   ]
   const branchId = form.branchId ?? randomNumber()
   const branches = [{
     when: branchWhen,
     ...(!legacy && { condition, options: { conditionLabels: labels, processOptions: form.process?.options, triggerFieldId: threshold ? reading?.id : null,
-        eventOutputId: !threshold && form.triggerKind === 'event' ? form.eventOutputId || null : null } }),
+        eventOutputId: !multiTriggers && !threshold && form.triggerKind === 'event' ? form.eventOutputId || null : null } }),
     process: form.process?.config,
     then: form.process ? undefined : [{ parallel: false, actions }],
     branchId,
     branchName: '条件 1',
     executeAnyway: true,
-    shakeLimit: aiEventShakeLimit || debounceShakeLimit || (!multiTriggers && form.triggerKind === 'state' && form.deviceStateTriggerMode === 'sustained' ? {
-      enabled: true,
-      time: form.deviceStateSustainedTime,
-      threshold: 1,
-      continuous: true,
-      alarmFirst: false,
-      outputFirst: false,
-      rolling: true,
-    } : {
-      enabled: false,
-      time: 1,
-      threshold: 1,
-      alarmFirst: true,
-    }),
+    shakeLimit: quickWindow(form),
   }]
   // 原版场景编辑器用 options.when 维护分支的展示状态，缺失会在加载时直接调用 undefined.map。
   const branchOptions = branches.map((branch, index) => ({

@@ -4,6 +4,7 @@ import { createRequire } from 'node:module'
 import test from 'node:test'
 import ts from 'typescript'
 import * as vue from 'vue'
+import { cloneDeep } from 'lodash-es'
 import utils from './sceneFormUtils.mjs'
 import { parse } from 'vue/compiler-sfc'
 
@@ -62,7 +63,7 @@ test('quick visual alarm source changes remain dirty even when only options sour
   assert.equal(changes.dirty.value, false)
 })
 
-function guardHarness(saveChanges = async () => true) {
+function guardHarness(saveChanges = async () => true, canSave = () => true) {
   const lifecycle = {}, routes = {}, listeners = new Map(), dialogs = []
   let dirty = false, saving = false
   const hooks = load('useSceneLeaveGuard.ts', {
@@ -77,7 +78,7 @@ function guardHarness(saveChanges = async () => true) {
   })
   const previousWindow = globalThis.window
   globalThis.window = { addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) }
-  const guard = hooks.useSceneLeaveGuard(() => dirty, () => saving, key => key, saveChanges)
+  const guard = hooks.useSceneLeaveGuard(() => dirty, () => saving, key => key, saveChanges, canSave)
   return { guard, lifecycle, routes, listeners, dialogs, setDirty: value => { dirty = value }, setSaving: value => { saving = value },
     cleanup() { lifecycle.dispose(); globalThis.window = previousWindow } }
 }
@@ -185,6 +186,29 @@ test('discard invokes the close callback supplied by Ant before leaving; icon cl
     dialog.config.afterClose()
     dialog.config.onCancel(() => {})
     assert.equal(await stayed, false)
+  } finally { h.cleanup() }
+})
+
+test('离开确认遵守当前保存权限，权限变化后不会误保存或丢弃草稿', async () => {
+  let allowed = false, saves = 0
+  const h = guardHarness(async () => { saves++; return true }, () => allowed)
+  try {
+    h.setDirty(true)
+    const stay = h.routes.leave()
+    const dialog = h.dialogs.at(-1).config
+    assert.equal(dialog.okText, 'IotSceneLinkage.confirm.discardChanges')
+    assert.equal(dialog.cancelText, 'IotSceneLinkage.action.cancel')
+    dialog.onCancel(() => {})
+    assert.equal(await stay, false)
+    const discard = h.routes.leave()
+    await h.dialogs.at(-1).config.onOk()
+    assert.equal(await discard, true)
+    allowed = true
+    const save = h.routes.leave()
+    allowed = false
+    await h.dialogs.at(-1).config.onOk()
+    assert.equal(await save, false)
+    assert.equal(saves, 0)
   } finally { h.cleanup() }
 })
 
@@ -419,6 +443,88 @@ test('failed detailed saves preserve the loaded baseline; only successful saves 
   assert.equal(navigations, 1)
 })
 
+test('取消单触发编辑清除临时输出、还原设备，不回写无关的场景字段', () => {
+  const form = vue.reactive({ ...utils.defaultForm(), triggerKind: 'event', deviceIds: ['a'], eventId: 'fault' })
+  const editor = sfcBindings('index.vue', ['openScope', 'cancelTriggerScope', 'openTriggerEditor', 'cancelTriggerEditor'], {
+    form, ...utils, loadMetadata() {}, deviceTriggerSnapshot: vue.ref(), deviceTriggerWasNew: vue.ref(false),
+    deviceTriggerChosen: vue.ref(true), scopeVisible: vue.ref(false), triggerEditorWasNew: vue.ref(false),
+    triggerEditorVisible: vue.ref(false), triggerEditorError: vue.ref(), triggerEditorSnapshot: vue.ref(),
+  })
+  editor.openScope()
+  Object.assign(form, { eventOutputId: 'count', eventTermValue: 0, deviceIds: ['b'], name: 'changed' })
+  editor.cancelTriggerScope()
+  assert.deepEqual(form.deviceIds, ['a'])
+  assert.equal(form.eventOutputId, undefined)
+  assert.equal(form.eventTermValue, undefined)
+  assert.equal(form.name, 'changed')
+  form.triggerKind = 'repeat'
+  editor.openTriggerEditor()
+  form.repeatWeekdays.push(2)
+  editor.cancelTriggerEditor()
+  assert.deepEqual(form.repeatWeekdays, [])
+})
+
+test('事件卡片只在确认后写入输出字段和条件，取消时保留原有范围与空字段', () => {
+  const card = vue.reactive({ ...utils.defaultMultiTriggerForm(), triggerKind: 'event', productId: 'p',
+    deviceIds: ['a'], eventId: 'fault', triggerReading: { id: 'original' } })
+  // 历史配置可能完全没有输出字段，也可能显式保留 undefined。
+  delete card.eventOutputId
+  const original = cloneDeep(card)
+  const editor = sfcBindings('components/MultiTriggerCard.vue', [
+    'draft', 'trigger', 'openEditor', 'changeEventOutput', 'closeEditor', 'cancelEditor', 'saveEditor',
+  ], {
+    ref: vue.ref, computed: vue.computed, props: { trigger: card }, cloneDeep, loadMetadata() {},
+    timerError: vue.ref(), deviceTriggerChosen: vue.ref(), createdByPicker: vue.ref(false),
+    productSelectorVisible: vue.ref(false), deviceEditorVisible: vue.ref(false), triggerEditorVisible: vue.ref(false),
+    isDevice: vue.ref(true), eventOutputOptions: vue.ref([{ value: 'count', label: '次数' }]),
+    ...load('quickTimerValidation.ts'),
+  })
+  const setCount = () => {
+    editor.openEditor()
+    editor.trigger.value.eventOutputId = 'count'
+    editor.changeEventOutput('count')
+    editor.trigger.value.eventTermValue = 0
+    editor.trigger.value.deviceIds.push('b')
+  }
+  setCount()
+  assert.deepEqual(card, original)
+  editor.cancelEditor()
+  assert.deepEqual(card, original)
+  setCount()
+  editor.saveEditor()
+  assert.equal(card.eventOutputId, 'count')
+  assert.equal(card.eventOutputName, '次数')
+  assert.equal(card.eventTermValue, 0)
+  assert.equal(card.triggerReading, undefined)
+  assert.deepEqual(card.deviceIds, ['a', 'b'])
+  editor.openEditor()
+  editor.trigger.value.eventOutputId = undefined
+  editor.changeEventOutput()
+  editor.cancelEditor()
+  assert.equal(card.eventOutputId, 'count')
+  assert.equal(card.eventTermValue, 0)
+})
+
+test('快捷卡片按选中的单个实例加载字段，详细配置保留多选范围', () => {
+  const draft = vue.ref({ ...utils.defaultMultiTriggerForm(), triggerKind: 'online', deviceIds: ['a', 'b'],
+    triggerReading: { id: 'old' } })
+  const props = { legacy: true, detailed: false }
+  const methods = sfcBindings('components/MultiTriggerCard.vue', ['selectDevice', 'validateDeviceTrigger'], {
+    props, draft, trigger: draft, fixedTriggerDevice: utils.fixedTriggerDevice,
+    selectedDeviceTriggerKind: vue.ref('online'), onlyMessage() {}, t: key => key,
+  })
+  assert.equal(methods.validateDeviceTrigger(), false)
+  methods.selectDevice({ id: 'c', name: '设备 C' })
+  assert.equal(utils.fixedTriggerDevice(draft.value), 'c')
+  assert.equal(draft.value.triggerReading, undefined)
+  assert.equal(methods.validateDeviceTrigger(), true)
+  props.detailed = true
+  draft.value.deviceIds = ['a', 'b']
+  methods.selectDevice({ id: 'a', name: '设备 A' })
+  assert.deepEqual(draft.value.deviceIds, ['a', 'b'])
+  assert.equal(methods.validateDeviceTrigger(), true)
+})
+
 test('cancelling a newly selected detailed trigger restores the exact draft and clean state', async () => {
   const original = { name: '', trigger: {}, branches: [{ when: [{ terms: [{ value: { source: 'fixed' } }] }], then: [] }], options: {} }
   const data = vue.ref(structuredClone(original)), triggerPending = vue.ref(false)
@@ -490,7 +596,10 @@ test('saving an older revision keeps later edits and retries using the created s
   const gate = new Promise(resolve => { release = resolve })
   const request = new Promise(resolve => { submitted = resolve })
   const comparisonIndex = vue.ref(0), pendingQuickEdits = vue.ref(false)
-  const { save } = sfcBindings('index.vue', ['persistCanonicalDraft', 'savedCurrentRevision', 'save'], {
+  const updateAllowed = vue.ref(false)
+  const { save, savePermission } = sfcBindings('index.vue', ['savePermission', 'canSave', 'lockedTriggerRoot', 'persistCanonicalDraft', 'savedCurrentRevision', 'save'], {
+    computed: vue.computed, originalSnapshot: vue.ref({}),
+    authStore: { hasPermission: key => key === 'list:add' || (key === 'list:update' && updateAllowed.value) },
     form, quickChanges, savedModifyTime: vue.ref(), saving: vue.ref(false), modeResetDirty: vue.ref(false), commitHeading: async () => true,
     quickResetFromDetailed: vue.ref(false), ensureSceneCompatible: async () => true,
     comparisonIndex, pendingQuickEdits, newComparison: vue.ref({ finish() {
@@ -514,6 +623,10 @@ test('saving an older revision keeps later edits and retries using the created s
   assert.equal(await pending, false)
   assert.equal(navigations, 0)
   assert.equal(quickChanges.dirty.value, true)
+  assert.equal(savePermission.value, 'list:update')
+  assert.equal(await save(), false)
+  assert.equal(edits, 0)
+  updateAllowed.value = true
   assert.equal(await save(), false)
   assert.equal(quickChanges.dirty.value, true)
   assert.equal(await save(), true)
@@ -524,7 +637,7 @@ test('saving an older revision keeps later edits and retries using the created s
 test('both editors keep the last confirmed modification time and reject stale drafts', async () => {
   const savedModifyTime = vue.ref(7), messages = [], sent = []
   const { ensureSceneCompatible, persistCanonicalDraft } = sfcBindings('index.vue', ['ensureSceneCompatible', 'persistCanonicalDraft'], {
-    form: { id: 'scene' }, savedModifyTime, t: key => key, onlyMessage: key => messages.push(key),
+    form: { id: 'scene' }, savedModifyTime, canSave: vue.ref(true), lockedTriggerRoot: vue.ref(''), t: key => key, onlyMessage: key => messages.push(key),
     getSceneDetail: async () => ({ result: { modifyTime: 10 } }),
     updateSceneLinkage: async (_, body) => {
       sent.push(body.modifyTime)

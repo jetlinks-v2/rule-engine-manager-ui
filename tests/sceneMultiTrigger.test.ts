@@ -112,3 +112,47 @@ test('multi-trigger entry follows agreed types and registered providers, retaini
   })
   scope.stop()
 })
+
+test('组合卡片编辑后再增删使用最新的叶子，取消选择不改动原配置', () => {
+  const form = reactive(defaultForm())
+  Object.assign(form, { triggerKind: 'property', propertyId: 'A', productId: 'p', deviceIds: ['d'] })
+  const editor = useMultiSceneTrigger(form, ref(['multi', 'device', 'timer']), () => {}, () => false, () => {})
+  editor.addMultiTrigger()
+  editor.cancelTriggerPicker()
+  assert.equal(editor.isMulti.value, false)
+  editor.addMultiTrigger()
+  assert.ok(editor.selectTrigger('interval'))
+  const first = form.multiTriggers![0]
+  first.propertyId = 'C'
+  editor.addMultiTrigger()
+  assert.ok(editor.selectTrigger('date'))
+  assert.equal(form.multiTriggers![0].propertyId, 'C')
+  editor.removeMultiTrigger(1)
+  assert.equal(form.multiTriggers![0].clientId, first.clientId)
+  assert.equal(form.multiTriggers![0].propertyId, 'C')
+  editor.removeMultiTrigger(1)
+  assert.equal(editor.isMulti.value, false)
+  assert.equal(form.propertyId, 'C')
+})
+
+test('已保存的单触发不能转换为组合，已保存的组合只剩一张卡片仍保留组合根', () => {
+  const form = reactive(defaultForm())
+  form.triggerKind = 'interval'
+  const editor = useMultiSceneTrigger(form, ref(['multi', 'timer']), () => {}, () => true, () => {})
+  assert.equal(editor.showMultiTriggerControl.value, false)
+  editor.addMultiTrigger()
+  editor.cancelTriggerPicker()
+  assert.equal(editor.selectTrigger('interval'), false)
+  assert.equal(form.multiTriggers, undefined)
+  form.multiTriggers = [defaultMultiTriggerForm(), defaultMultiTriggerForm()]
+  form.multiTriggers[0].triggerKind = 'interval'
+  form.multiTriggers[0].interval = 17
+  editor.removeMultiTrigger(1)
+  assert.equal(editor.isMulti.value, true)
+  assert.equal(form.multiTriggers[0].interval, 17)
+  assert.equal(buildRequest(form).trigger.type, 'multi')
+  editor.addMultiTrigger()
+  editor.cancelTriggerPicker()
+  assert.equal(form.multiTriggers.length, 1)
+  assert.equal(form.multiTriggers[0].interval, 17)
+})

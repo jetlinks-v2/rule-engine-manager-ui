@@ -1,6 +1,6 @@
 import { decodeBranch } from './editor/operations/conditions'
-import { PROCESS_EXECUTOR, AI_EVENT_RESULT_COLUMNS, isManualTimeRangeGate } from './utils'
-import { cloneDeep } from 'lodash-es'
+import { PROCESS_EXECUTOR, isManualTimeRangeGate, quickTriggerTerm, quickWindow, toForm, toLeafForm } from './utils'
+import { cloneDeep, isEqual } from 'lodash-es'
 import { resolveInitialEditorMode } from './editor/editorMode'
 import { readProcess } from '@jetlinks-web-core/components/ProcessEditor/model'
 export { hasUnsupportedLegacyAlarmAction } from './sceneRule'
@@ -34,15 +34,24 @@ const isTimeTerm = (term: SceneRecord) => {
   return children.length > 0 && children.every(isTimeTerm)
 }
 
-const isSupportedTerm = (term: SceneRecord) => {
-  const column = String(term.column || '')
-  return column.startsWith('properties.')
-    || column.startsWith('event.data.')
-    // 视觉事件编辑器使用这些字段保存检测结果条件，需与 utils.ts 的转换逻辑保持一致。
-    || AI_EVENT_RESULT_COLUMNS.includes(column as typeof AI_EVENT_RESULT_COLUMNS[number])
-    || column === 'deviceState'
-    || column === 'bizId'
-    || isTimeTerm(term)
+// 快捷触发项只能编辑一个判断。时段属于场景分支，不能从触发项迁到全局。
+function supportsQuickGate(source: SceneRecord, terms: SceneRecord[], leaf = false) {
+  const limit = leaf ? source.shakeLimit : source.branches[0].shakeLimit
+  const filters = terms.filter(term => !isTimeTerm(term))
+  if (filters.length > 1 || (leaf && filters.length !== terms.length)) return false
+  if (!filters.length && !limit?.enabled) return true
+  // 根条件和分支条件只合并计数，回读必须保留原位置，避免误判为可无损保存。
+  const form = leaf ? toLeafForm(source) : toForm(source)
+  const [term] = filters
+  if (term) {
+    const expected = quickTriggerTerm(form)
+    if (!expected || term.terms?.length || term.type === 'or'
+      || term.column !== expected.column || (term.termType || 'eq') !== expected.termType) return false
+    // 旧版快捷表单用 0 表示离线，回写时沿用已有的 -1 迁移。
+    const value = term.column === 'deviceState' && String(term.value) === '0' ? '-1' : term.value
+    if (term.termType !== 'notnull' && !isEqual(value, expected.value)) return false
+  }
+  return !limit?.enabled || Object.entries(quickWindow(form)).every(([key, value]) => (limit[key] ?? false) === value)
 }
 
 /**
@@ -95,10 +104,10 @@ function validateTrigger(trigger: SceneRecord): SceneCompatibilityResult {
   if (type === 'multi') {
     const triggers = asArray(trigger.multi?.triggers)
     if (!triggers.length || triggers.some(item => !isRecord(item.trigger)
-      || item.trigger.type === 'collector' || item.trigger.type === 'metric'
+      || ['collector', 'metric', 'multi'].includes(item.trigger.type)
       || !validateTrigger(item.trigger).supported
       || (item.condition != null && !validLeafCondition(item))
-      || asArray(item.terms).some(term => !isSupportedTerm(term)))) {
+      || !supportsQuickGate(item, asArray(item.terms), true))) {
       return unsupported('IotSceneLinkage.message.unsupportedTrigger')
     }
   }
@@ -155,9 +164,10 @@ export function getSceneCompatibility(scene: unknown): SceneCompatibilityResult 
   if (asArray(scene.actions).length) return unsupported('IotSceneLinkage.message.unsupportedBranch')
   if (branches.length !== 1) return unsupported('IotSceneLinkage.message.unsupportedBranch')
   const decoded = decodeBranch(branches[0])
+  const terms = [...asArray(scene.terms), ...asArray(branches[0].when)]
   if (!decoded || (decoded.reading && (!['reportProperty', 'reportEvent'].includes(scene.trigger.device?.operation?.operator)
-    || asArray(branches[0].when).some(term => !isTimeTerm(term))))
-    || asArray(branches[0].when).some(term => !isSupportedTerm(term))) {
+    || terms.some(term => !isTimeTerm(term))))
+    || !supportsQuickGate(scene, terms)) {
     return unsupported('IotSceneLinkage.message.unsupportedCondition')
   }
   return validateActions(branches[0])
