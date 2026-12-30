@@ -14,9 +14,10 @@
     <div class="binding-card__result" @click="inspect($event)">
       <button type="button" class="binding-card__body" :aria-label="card.title || t('title')" :disabled="!canInspect" aria-haspopup="dialog" @click="inspect()" />
       <span v-if="card.failed || card.unavailable" class="binding-card__unavailable">—<small>{{ t(card.unavailable ? 'unavailable' : 'failed') }}</small></span>
-      <MetricCardContent v-else-if="card.config && card.template && card.output" :context="sourceContext" :configuration="card.config" :template="card.template" :output="card.output" :value="card.value" :result-facts="card.resultFacts" :device-detail="context.cardPresentation === 'device-detail'" :runtime="card.runtime" :history="history">
+      <MetricCardContent v-else-if="card.config && card.template && card.output" :workspace="workspace" :context="sourceContext" :configuration="card.config" :template="card.template" :output="card.output" :value="card.value" :result-facts="card.resultFacts" :device-detail="context.cardPresentation === 'device-detail'" :runtime="card.runtime" :history="history">
         <template #result-action><MetricCardResultButton :action="resultAction" :output-name="card.output?.label" /></template>
       </MetricCardContent>
+      <MetricReadingSkeleton v-else-if="workspace" />
       <a-skeleton v-else active :title="false" :paragraph="{rows:3}" />
       <span v-if="!card.unavailable && !card.failed" class="binding-card__source">{{ t('from',{name:card.source || t('sourceObject')}) }}<AIcon type="RightOutlined" /></span>
     </div>
@@ -26,6 +27,7 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import {useI18n} from 'vue-i18n'
+import MetricReadingSkeleton from '../workspace/MetricReadingSkeleton.vue'
 import MetricCardShell from '../MetricCardShell.vue'
 import MetricCardContent from '../extensions/MetricCardContent.vue'
 import MetricBindingActions from './MetricBindingActions.vue'
@@ -38,7 +40,7 @@ import type {MetricHistoryState} from '../useMetricTrends'
 import {bindingMessages} from './messages'
 import {bindingLocation,bindingSourceContext,type MetricBindingCard} from './useMetricBindingResults'
 import type {MetricContext,MetricObjectBinding,MetricObjectBindingView,MetricWorkspaceSelection} from '../types'
-const props=defineProps<{card:MetricBindingCard;context:MetricContext;managing?:boolean;busy?:boolean;history?:MetricHistoryState}>()
+const props=defineProps<{workspace?:boolean;card:MetricBindingCard;context:MetricContext;managing?:boolean;busy?:boolean;history?:MetricHistoryState}>()
 const emit=defineEmits<{(event:'inspect',reference:MetricObjectBinding):void;(event:'remove',id:string):void;(event:'manageLocation',value:MetricWorkspaceSelection):void}>()
 const {t,locale}=useI18n({useScope:'local',messages:bindingMessages})
 const isLocal=(link:MetricObjectBindingView)=>{const location=bindingLocation(link);return location?.type===props.context.ownerType && location.id===props.context.ownerId}

@@ -6,7 +6,7 @@
         <slot name="object-heading"><strong v-if="showObjectLabel">{{ context.label }}</strong></slot><slot name="object-actions" />
         <MetricScopeViewSwitch v-if="summaryScopes.length" :mode="mode" @change="setMode" />
       </template>
-      <template v-if="canAdd && !inlineToolbar" #actions>
+      <template v-if="canAdd" #actions>
         <slot name="batch-actions" />
         <MetricScopeAddMenu v-model:open="addOpen" :loading="bindings.busy.value" :allow-existing="!!pickSource" @choose="addMetric" />
       </template>
@@ -18,7 +18,7 @@
         <a-input-search v-model:value="keyword" class="metric-panel__search" allow-clear :placeholder="common('searchMetrics')" :aria-label="common('searchMetrics')" />
         <a-tooltip v-if="context.readScopes?.some(scope=>scope.tree)" :title="t('linkedDescendantsHint')"><a-checkbox v-model:checked="bindings.includeDescendants.value" class="metric-scope-panel__range">{{ t('linkedDescendants') }}</a-checkbox></a-tooltip>
       </template>
-      <template v-if="canAdd && (inlineToolbar || compactToolbar)" #toolbar-end>
+      <template v-if="canAdd && compactToolbar" #toolbar-end>
         <slot v-if="inlineToolbar" name="batch-actions" />
         <MetricScopeAddMenu v-model:open="addOpen" :loading="bindings.busy.value" :allow-existing="!!pickSource" @choose="addMetric" />
       </template>
@@ -33,7 +33,7 @@
           <a-button v-if="context.editable" type="primary" :disabled="bindings.busy.value" @click="addMetric('new')"><AIcon type="PlusOutlined" />{{ t('newMetric') }}</a-button>
         </CloudEmpty>
       </template>
-      <template #default="{references,matchedCount,loading}"><MetricObjectBindings :context="context" :state="bindings" :exclude="references" :search="{keyword,hasResults:matchedCount>0,loading}" @manage-location="$emit('openObject',$event)" /></template>
+      <template #default="{references,matchedCount,loading}"><MetricObjectBindings :workspace="inlineToolbar" :context="context" :state="bindings" :exclude="references" :search="{keyword,hasResults:matchedCount>0,loading}" @manage-location="$emit('openObject',$event)" /></template>
     </MetricPanel>
     <template v-if="mode==='overview' && !summaryReady">
       <div v-if="compactToolbar && summaryScopes.length"><MetricScopeViewSwitch :mode="mode" @change="setMode" /></div>

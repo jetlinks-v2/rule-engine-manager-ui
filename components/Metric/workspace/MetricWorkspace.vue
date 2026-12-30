@@ -1,22 +1,36 @@
 <template>
   <FullPage flex transparent-background :padding="0" class="metric-workspace">
     <a-alert v-if="resources.issues.length" type="error" show-icon :message="t('moduleAssemblyFailed')" />
-    <a-skeleton v-if="discoveryLoading" active :paragraph="{rows:6}" />
-    <MetricRequestFailure v-else-if="discoveryError" :message="t('objectTypesFailed')" :description="discoveryError"><template #action><a-button type="link" size="small" @click="reloadDimensions">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+    <MetricRequestFailure v-if="discoveryError" :message="t('objectTypesFailed')" :description="discoveryError"><template #action><a-button type="link" size="small" @click="reloadDimensions">{{ t('retry') }}</a-button></template></MetricRequestFailure>
     <a-alert v-if="unavailable" type="warning" show-icon :message="t('dimensionUnavailable')" />
     <MetricRequestFailure v-if="creationError" :message="creationError" />
-    <template v-if="!discoveryLoading && !discoveryError">
-      <MetricWorkspaceNavigation :dimensions="resources.dimensions" :selection="selection" @overview="chooseOverview" @dimension="chooseDimension" />
-      <MetricOverview v-if="!selection" :dimensions="resources.dimensions" :scope-key="scopeKey" :query="overviewQuery" @query="emit('update:overviewQuery',$event)" @object="value=>emit('navigate',value,undefined)" @open="(value,reference)=>emit('navigate',value,reference)" @template="emit('template',$event)" @configuration="emit('configuration',$event.configuration)" />
-      <ResponsiveSplitter v-else ref="splitter" class="metric-workspace__columns" :default-size="280" :gutter="0" :min="200" :max="360" :end-min="420" collapse-on-drag :panel-title="t('selectObject')">
+    <template v-if="!discoveryError">
+      <MetricWorkspaceNavigation :loading="discoveryLoading" :dimensions="resources.dimensions" :selection="selection" @overview="chooseOverview" @dimension="chooseDimension" />
+      <MetricOverview v-if="!selection" :discovering="discoveryLoading" :dimensions="resources.dimensions" :scope-key="scopeKey" :query="overviewQuery" @query="emit('update:overviewQuery',$event)" @object="value=>emit('navigate',value,undefined)" @open="(value,reference)=>emit('navigate',value,reference)" @template="emit('template',$event)" @configuration="emit('configuration',$event.configuration)" />
+      <ResponsiveSplitter v-else ref="splitter" class="metric-workspace__columns" :aria-busy="discoveryLoading" :inert="discoveryLoading || undefined" :default-size="280" :gutter="0" :min="200" :max="360" :end-min="420" collapse-on-drag :panel-title="t('selectObject')">
         <template #start="{compact}"><section ref="navigation" class="metric-workspace__navigation"><div class="metric-workspace__objects">
-          <component :is="dimension.provider.navigator" v-if="dimension" :key="JSON.stringify([scopeKey,dimension.moduleId,dimension.provider.ownerType])" :selected-id="selection?.ownerId || undefined" @select="selectObject">
+          <div v-if="discoveryLoading" class="metric-workspace__directory-loading" aria-hidden="true">
+            <SkeletonText width="100%" :height="32" />
+            <SkeletonText v-for="width in [64, 48, 72, 56, 60, 44]" :key="width" :width="width + '%'" />
+          </div>
+          <component :is="dimension.provider.navigator" v-else-if="dimension" :key="JSON.stringify([scopeKey,dimension.moduleId,dimension.provider.ownerType])" :selected-id="selection?.ownerId || undefined" @select="selectObject">
             <template #actions><PanelCollapseButton v-if="!compact" :collapsed="false" :aria-controls="splitter?.startId" @toggle="splitter?.toggle()" /></template>
             <template #after-search><button type="button" class="metric-workspace__all" :aria-pressed="!selection?.ownerId" @click="selectObject()"><AIcon type="AppstoreOutlined" /><span class="metric-workspace__all-label">{{ t('allObjects', { type: currentTypeLabel }) }}</span><AIcon v-if="!selection?.ownerId" type="CheckOutlined" /></button><a-alert v-if="createForType===selection?.ownerType" type="info" show-icon closable :message="t('metricCreation.chooseOneHint',{type:currentTypeLabel})" @close="createForType=undefined" /></template>
           </component>
         </div></section></template>
         <template #end="{collapsed,toggle,startId,compact}"><main ref="results" class="metric-workspace__results" tabindex="-1">
-          <MetricTypePanel v-if="!selection?.ownerId && dimension" ref="typePanel" :key="JSON.stringify([scopeKey,dimension.provider.ownerType])" :types="objectTypes || []" :provider="dimension.provider" :providers="resources.dimensions.map(item=>item.provider)" :editable="editable" :scope-key="scopeKey" :initial-template="initialTemplate" @apply-started="emit('applyStarted')" @choose-object="chooseCreationObject" @open-object="openMetricObject">
+          <div v-if="discoveryLoading || (selection.ownerId && dimension && !context)" class="metric-workspace__results-loading" aria-busy="true">
+            <div class="metric-workspace__heading-loading">
+              <PanelCollapseButton v-if="!discoveryLoading && (compact || collapsed)" :collapsed="collapsed" :aria-controls="startId" :label="t('selectObject')" @toggle="toggle" />
+              <SkeletonText :width="148" :height="20" />
+            </div>
+            <div class="metric-workspace__tools-loading">
+              <SkeletonText width="min(100%, 280px)" :height="32" />
+              <SkeletonText :width="160" :height="28" />
+            </div>
+            <MetricCardsSkeleton />
+          </div>
+          <MetricTypePanel v-else-if="!selection?.ownerId && dimension" ref="typePanel" :key="JSON.stringify([scopeKey,dimension.provider.ownerType])" :types="objectTypes || []" :provider="dimension.provider" :providers="resources.dimensions.map(item=>item.provider)" :editable="editable" :scope-key="scopeKey" :initial-template="initialTemplate" @apply-started="emit('applyStarted')" @choose-object="chooseCreationObject" @open-object="openMetricObject">
             <template #object-heading><PanelCollapseButton v-if="compact || collapsed" :collapsed="collapsed" :aria-controls="startId" :label="t('selectObject')" @toggle="toggle" /></template>
           </MetricTypePanel>
           <MetricWorkspaceScope v-else-if="context && dimension" ref="resultScope" :key="JSON.stringify([scopeKey,dimension.moduleId,context.ownerType,context.ownerId])" :provider="dimension.provider" :context="context" :initial-reference="initialReference" :initial-template="committedSelection ? initialTemplate : undefined" :detail-link-label="businessRoute ? t('openBusiness') : undefined" @apply-started="emit('applyStarted')" @open-object="openMetricObject" @open-detail-link="(reference:MetricReference)=>businessRoute && emit('toBusiness',businessRoute,reference)">
@@ -30,6 +44,8 @@
   </FullPage>
 </template>
 <script setup lang="ts">
+import SkeletonText from '@jetlinks-web-core/components/SkeletonText'
+import MetricCardsSkeleton from './MetricCardsSkeleton.vue'
 import MetricRequestFailure from '../MetricRequestFailure.vue'
 import { computed, ref, toRef, onActivated, nextTick, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -104,7 +120,65 @@ async function openMetricObject(value:MetricWorkspaceSelection){
   emit('navigate',value,undefined)
 }
 </script>
-<style scoped>
+<style scoped lang="less">
+.metric-workspace__directory-loading,
+.metric-workspace__results-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  overflow: hidden;
+}
+.metric-workspace__results-loading {
+  container-type: inline-size;
+  padding-block: var(--space-3);
+  gap: var(--space-4);
+  flex: 1;
+
+  > * {
+    margin-inline: var(--space-4);
+  }
+}
+.metric-workspace__heading-loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+}
+.metric-workspace__tools-loading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  justify-content: space-between;
+  flex: none;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+@container (max-width: 820px) {
+  .metric-workspace__tools-loading > :first-child {
+    flex-basis: 100%;
+  }
+}
+
+.metric-workspace {
+  --metric-workspace-card-height: 248px;
+}
+.metric-workspace__results :deep(.metric-type-results__grid > .metric-card-shell),
+.metric-workspace__results :deep(.metric-bindings__grid > .metric-card-shell),
+.metric-workspace__results :deep(.metric-panel.is-fill > .metric-panel__data > .metric-panel__grid > .metric-card-shell) {
+  min-height: var(--metric-workspace-card-height);
+  background: var(--bg);
+  align-self: stretch;
+}
+.metric-workspace__results :deep(.metric-card-shell__icon) {
+  width: 32px;
+  height: 32px;
+  background: var(--color-link-soft);
+  color: var(--color-link);
+}
+.metric-workspace__results :deep(.metric-panel-header.is-inset) { min-height: 48px; }
+.metric-workspace__results :deep(.metric-panel__tools.is-inline-toolbar .metric-panel__filters) { flex: 1; }
+.metric-workspace__results :deep(.metric-panel__tools.is-inline-toolbar .metric-panel__search) { margin-inline-end: auto; }
 .metric-workspace{display:flex;flex:1 1 auto;flex-direction:column;min-width:0;min-height:0;overflow:hidden;box-sizing:border-box;border-radius:inherit}
 .metric-workspace__columns{flex:1;min-height:0}.metric-workspace__results{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:hidden}
 .metric-workspace__object-heading{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}.metric-workspace__object-heading h3{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:600;color:var(--ink-1)}.metric-workspace__object-heading :deep(.ant-btn),.metric-workspace__object-icon{flex:none;color:var(--ink-3)}

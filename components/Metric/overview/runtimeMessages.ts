@@ -1,5 +1,6 @@
 export const runtimeMessages={
   zh:{
+    returnedRows:'已获取 {count} 项',showAllRows:'查看全部',groupCount:'{count} 个分组',lastRead:'最近读取',configurationCountHint:'按配置统计',targetCountHint:'按目标统计',
     failureDetails:'最近执行失败',failureBatchHint:'展示当前运行实例内存中保留的最近失败线索；重启、停用或换代后重置。',
     failureReadFailed:'暂时无法读取失败记录',failureUnknown:'此范围的观测不完整，暂时无法确认失败情况',
     failureEvidenceHint:'这里只保留了最近失败的分类与身份，不包含当时的输入、异常原文或完整执行过程。可按对象、步骤与时间进一步检查服务日志。',
@@ -29,6 +30,7 @@ export const runtimeMessages={
     unknown:'未识别指标',retry:'重试',targets:'目标',configuration:'配置',unavailable:'暂时无法读取统计，请稍后重试',
   },
   en:{
+    returnedRows:'{count} results',showAllRows:'View all',groupCount:'{count} groups',lastRead:'Last read',configurationCountHint:'Configurations',targetCountHint:'Targets',
     failureDetails:'Recent execution failures',failureBatchHint:'Recent diagnostic references retained in memory by current runtime instances. Restarting, disabling or replacing an instance resets them.',
     failureReadFailed:'Failed records are temporarily unavailable',failureUnknown:'Some runtime observations are unavailable; recent failures cannot yet be determined',
     failureEvidenceHint:'Only the latest failure category and identity were retained, without inputs, raw exception text or the full execution process. Check service logs by object, step and time.',
@@ -58,6 +60,7 @@ export const runtimeMessages={
     unknown:'Unidentified metric',retry:'Retry',targets:'Targets',configuration:'Configuration',unavailable:'Statistics are temporarily unavailable. Please try again.',
   },
   ja:{
+    returnedRows:'取得済み {count} 件',showAllRows:'すべて表示',groupCount:'{count} グループ',lastRead:'最終取得',configurationCountHint:'設定数',targetCountHint:'対象数',
     failureDetails:'最近の実行失敗',failureBatchHint:'現在の実行インスタンスがメモリに保持している直近の診断情報です。再起動・無効化・更新時にリセットされます。',
     failureReadFailed:'失敗記録を一時的に取得できません',failureUnknown:'一部の実行観測を取得できないため、直近の失敗状況を確認できません',
     failureEvidenceHint:'直近の失敗の分類と識別情報のみを保持しています。当時の入力・例外原文・実行過程の全体は含みません。対象・処理・時刻でサービスログを確認できます。',

@@ -7,7 +7,8 @@
     <a-tooltip v-else-if="deviceDetail && configuration.state !== 'disabled' && observedTime && observedTime > 0" :title="timeHint"><time>{{ t(timeLabel) }} {{ shortTime }}</time></a-tooltip>
   </div>
   <MetricOutputLabel v-if="overview && !hideOverviewLabel" class="metric-card-content__overview-label" :label="readingName" :hint="reading.hint" focusable />
-  <a-skeleton v-if="showReadingSkeleton" class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2, width: ['45%', '70%'] }" />
+  <div v-if="workspace && showReadingSkeleton" class="metric-card-content__pending-value" aria-busy="true"><SkeletonText width="28%" :height="26" /></div>
+  <a-skeleton v-else-if="showReadingSkeleton" class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2, width: ['45%', '70%'] }" />
   <div v-else-if="deviceDetail && (configuration.state === 'disabled' || !stateFirst && !value && (!runtime || runtime.state === 'loaded'))" class="metric-card-content__reading-state">
     <span>{{ t(configuration.state === 'disabled' ? 'disabled' : 'waiting') }}</span>
     <slot name="result-action" />
@@ -29,19 +30,26 @@
   <div v-if="inputTrend && showInputTrend" class="metric-card-content__trend">
     <MetricOutputLabel class="metric-card-content__trend-label" :label="metricOutputName(inputTrend, template) || t('unnamedOutput')" />
     <span v-if="inputHistory.error" class="metric-card-content__error">{{ t('historyFailed') }}</span>
-    <a-skeleton v-else-if="inputHistory.loading && !inputHistory.values.length" class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2 }" />
+    <template v-else-if="inputHistory.loading && !inputHistory.values.length">
+      <SkeletonText v-if="workspace" width="100%" :height="72" aria-busy="true" />
+      <a-skeleton v-else class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2 }" />
+    </template>
     <MetricTrend v-else-if="hasInputHistory" :values="inputHistory.values" :output="inputTrend" :bounds="history?.bounds" :unit="inputTrend.unit" :limited="inputHistory.limited" compact />
     <span v-else class="metric-card-content__empty-trend">{{ t('noHistory') }}</span>
   </div>
   <div v-else-if="!inputTrend && showRecordedChart" class="metric-card-content__trend">
     <MetricOutputLabel v-if="trendOutput !== output" class="metric-card-content__trend-label" :label="metricOutputName(trendOutput, template) || t('unnamedOutput')" />
     <span v-if="history?.error && !history.retrying" class="metric-card-content__error">{{ t('historyFailed') }}</span>
-    <a-skeleton v-else-if="!history || history.loading && !history.values.length" class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2 }" />
+    <template v-else-if="!history || history.loading && !history.values.length">
+      <SkeletonText v-if="workspace" width="100%" :height="72" aria-busy="true" />
+      <a-skeleton v-else class="metric-card-content__skeleton" active :title="false" :paragraph="{ rows: 2 }" />
+    </template>
     <MetricStateHistory v-else-if="trendIntervals" :labels="trendLabels" :values="historyValues" :current="trendValue" :bounds="history.bounds" compact :preview="trendOnly" />
     <MetricTrend v-else :template="template" :values="historyValues" :current="trendValue" :output="trendOutput" :sample-interval="metricSampleInterval(template,trendOutput.metricId)" :state-output="trendPresentation.history === 'state' || trendIntervals" :bounds="history.bounds" :unit="trendOutput.unit" :limited="history.values.length >= 200" :labels="trendLabels" compact />
   </div>
   <footer v-if="!overview && !trendOnly && (!deviceDetail || configuration.state !== 'disabled' && metricInputDiagnostics(value).total)" class="metric-card-content__footer">
-    <a-tooltip v-if="!deviceDetail && observedTime && observedTime > 0" :title="timeHint" :trigger="['hover', 'click']"><time @click.stop>{{ t(timeLabel) }} {{ shortTime }}</time></a-tooltip><span v-else-if="!deviceDetail && configuration.state !== 'disabled' && (!runtime || runtime.state === 'loaded')">{{ t('waiting') }}</span>
+    <SkeletonText v-if="workspace && showReadingSkeleton" :width="108" :height="12" />
+    <a-tooltip v-else-if="!deviceDetail && observedTime && observedTime > 0" :title="timeHint" :trigger="['hover', 'click']"><time @click.stop>{{ t(timeLabel) }} {{ shortTime }}</time></a-tooltip><span v-else-if="!deviceDetail && configuration.state !== 'disabled' && (!runtime || runtime.state === 'loaded')">{{ t('waiting') }}</span>
     <span v-if="configuration.state !== 'disabled' && metricInputDiagnostics(value).total" class="metric-card-content__inspect">{{ t('issueDetails') }}<AIcon type="RightOutlined" /></span>
   </footer>
   <MetricRuntimeFeedback v-if="!overview && runtime && runtime.state !== 'loaded'" :runtime="runtime" :has-value="!!value" :disabled="configuration.state === 'disabled'" compact />
@@ -49,6 +57,7 @@
   </div>
 </template>
 <script setup lang="ts">
+import SkeletonText from '@jetlinks-web-core/components/SkeletonText'
 import { computed, inject, ref, toRef, watch } from 'vue'
 import { useCurrentMetricValue, useMetricClock } from '../useMetricClock'
 import { useI18n } from 'vue-i18n'
@@ -74,7 +83,7 @@ import { metricDataTarget } from '../resultService'
 import { metricHistoryKey, type MetricHistoryState } from '../useMetricTrends'
 import type { MetricConfig, MetricContext, MetricRuntime, MetricTemplate, MetricTemplateOutput, MetricValue } from '../types'
 // 与现有 SFC 一样内联宏结构，兼容 setup-name-support 的匿名预编译；领域类型仍复用共享契约。
-const props = defineProps<{ context: MetricContext; configuration: MetricConfig; template: MetricTemplate; output: MetricTemplateOutput; value?: MetricValue; relatedResults?: Record<string, MetricValue>; resultFacts?: MetricValue; runtime?: MetricRuntime; deviceDetail?: boolean; overview?: boolean; hideOverviewLabel?: boolean; wrapReading?: boolean; trendOnly?: boolean; hideTrend?:boolean; hideEmptyTrend?:boolean; history?:MetricHistoryState }>()
+const props = defineProps<{ context: MetricContext; configuration: MetricConfig; template: MetricTemplate; output: MetricTemplateOutput; value?: MetricValue; relatedResults?: Record<string, MetricValue>; resultFacts?: MetricValue; runtime?: MetricRuntime; workspace?: boolean; deviceDetail?: boolean; overview?: boolean; hideOverviewLabel?: boolean; wrapReading?: boolean; trendOnly?: boolean; hideTrend?:boolean; hideEmptyTrend?:boolean; history?:MetricHistoryState }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
 const { provider, missing, settings } = useMetricPresentation(toRef(props, 'template'), toRef(props, 'configuration'))
 const failed = ref(false)
@@ -136,7 +145,7 @@ const timeLabel = computed(() => props.value?.state?.readView ? 'readAt' : evalu
 const timeHint = computed(() => `${fullTime.value} · ${t(`${timeLabel.value}Hint`)} · ${t(state.value.key)}`)
 </script>
 <style scoped>
-.metric-card-empty,.metric-card-content__reading-state { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2,8px); min-height:46px }
+.metric-card-content__pending-value,.metric-card-empty,.metric-card-content__reading-state { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2,8px); min-height:46px }
 .metric-card-empty strong { font-size:var(--fs-32,32px) }
 .metric-card-content { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; gap:var(--space-1,4px) }
 .metric-card-content :deep(.metric-value--summary .metric-value__main) { min-height:46px }

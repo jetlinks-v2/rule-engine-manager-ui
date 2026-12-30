@@ -23,7 +23,10 @@
     </div>
     <div ref="viewport" class="metric-panel__data">
     <MetricRequestFailure v-if="actionError" :message="t('actionFailed')" :description="actionError" />
-    <a-skeleton v-if="loading && !configurations.length" active :paragraph="{rows:4}" />
+    <template v-if="loading && !configurations.length">
+      <MetricCardsSkeleton v-if="inlineToolbar" />
+      <a-skeleton v-else active :paragraph="{rows:4}" />
+    </template>
     <template v-else>
       <template v-if="!configurations.length && !error && !suppressEmpty"><slot name="empty">
         <a-empty class="metric-panel__empty" :image="hideAdd ? Empty.PRESENTED_IMAGE_SIMPLE : undefined" :description="t('noMetrics')">
@@ -57,7 +60,10 @@
         </template>
         <slot name="card-context" :configuration="card.config" />
         <slot v-if="scopeDefinition(card.config)" name="scope-content" :configuration="card.config" :template="templates[card.reference.configId]"><MetricScopeSummary :ref="element => setScopeElement(card.reference.configId, element)" :state="scopeOverview.state(card.config)" @refresh="scopeOverview.refresh" @inspect="emit('inspectScope', { memberType:card.config.targetType || context.inheritance?.targetType || '', templateId:card.config.templateId, group:$event })" /></slot>
-        <div v-else-if="!templates[card.reference.configId]" class="metric-panel__placeholder" aria-busy="true"><a-skeleton active :title="false" :paragraph="{ rows: 3 }" /></div>
+        <div v-else-if="!templates[card.reference.configId]" class="metric-panel__placeholder" aria-busy="true">
+          <MetricReadingSkeleton v-if="inlineToolbar" />
+          <a-skeleton v-else active :title="false" :paragraph="{ rows: 3 }" />
+        </div>
         <div v-else class="metric-panel__primary" :class="{ 'is-stopped': card.config.state === 'disabled' }" @click="inspectCard(card.reference, $event)">
           <button type="button"
             :ref="element => setPrimaryElement(card.reference, element)"
@@ -70,7 +76,7 @@
             <strong>—</strong><a-tag>{{ t(error || latestErrors[card.reference.configId] ? 'readFailed' : 'noAccess') }}</a-tag>
             <small v-if="latestErrors[card.reference.configId]">{{ latestErrors[card.reference.configId] }}</small>
           </div>
-          <MetricCardContent v-else :context="configurationContext ? configurationContext(card.config) : context" :configuration="card.config" :template="templates[card.reference.configId]" :output="card.output" :device-detail="context.cardPresentation === 'device-detail'" :value="outputs[card.reference.configId]?.[card.reference.outputId]" :runtime="runtimes[card.reference.configId]" :related-results="outputs[card.reference.configId]" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])">
+          <MetricCardContent v-else :workspace="inlineToolbar" :context="configurationContext ? configurationContext(card.config) : context" :configuration="card.config" :template="templates[card.reference.configId]" :output="card.output" :device-detail="context.cardPresentation === 'device-detail'" :value="outputs[card.reference.configId]?.[card.reference.outputId]" :runtime="runtimes[card.reference.configId]" :related-results="outputs[card.reference.configId]" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])">
             <template #result-action><MetricCardResultButton :action="resultAction(card.reference)" :output-name="metricOutputName(card.output, templates[card.reference.configId])" /></template>
           </MetricCardContent>
         </div>
@@ -135,6 +141,8 @@ import MetricOutputLabel from './MetricOutputLabel.vue'
 import { resolveMetricCardResultAction } from './cardResultAction'
 import MetricTimeRange from './MetricTimeRange.vue'
 import MetricPanelHeader from './MetricPanelHeader.vue'
+import MetricReadingSkeleton from './workspace/MetricReadingSkeleton.vue'
+import MetricCardsSkeleton from './workspace/MetricCardsSkeleton.vue'
 import MetricStreamTail from './MetricStreamTail.vue'
 import MetricConfigActions from './MetricConfigActions.vue'
 import MetricCardContent from './extensions/MetricCardContent.vue'

@@ -533,6 +533,173 @@ test('聚合卡片切换只保存浏览器偏好，恢复需符合输出允许�
   } finally {view.close();globalThis.localStorage=previousStorage}
 })
 
+test('概览在目录和统计分批返回时保留布局，空态和零值仅在对应请求完成后显示', async () => {
+  defaults(); moduleRegistry.clear()
+  const previous = discoverObjectTypes
+  const overview = componentStubs[resolve(sourceRoot, 'components/Metric/overview/api.ts')]
+  const previousCurrent = overview.queryCurrent
+  let releaseTypes, releaseCurrent
+  discoverObjectTypes = () => new Promise(resolve => { releaseTypes = resolve })
+  overview.queryCurrent = () => new Promise(resolve => { releaseCurrent = resolve })
+  const view = mount(Workspace, { scopeKey: 'overview-pending' })
+  const blocks = () => walk(view.root, node => node.props.class === 'overview-block')
+  const busy = () => blocks().map(node => node.props['aria-busy'])
+  try {
+    await flush()
+    assert.equal(releaseCurrent, undefined)
+    assert.deepEqual(busy(), [true, true, true, true])
+    assert.equal(nodes(view.root, 'a-empty').length, 0)
+    assert.equal(nodes(view.root, 'a-skeleton').length, 0)
+    assert.equal(nodes(blocks()[0], 'strong').map(textContent).join(''), '')
+    const summary = blocks()[0]
+    releaseTypes([{ id: 'device' }]); await flush()
+    assert.equal(blocks()[0], summary)
+    assert.deepEqual(busy(), [true, true, false, false])
+    releaseCurrent({ complete: true, rows: [], summaryComplete: true, summary: [{ state: '*', configurations: '0' }] })
+    await flush()
+    assert.deepEqual(busy(), [false, false, false, false])
+    assert.equal(textContent(nodes(summary, 'strong')[0]), '0')
+  } finally {
+    view.close(); discoverObjectTypes = previous; overview.queryCurrent = previousCurrent; moduleRegistry.clear()
+  }
+})
+
+test('概览保留配置和目标两种口径，状态筛选可复原，抽屉可定位预览之外的对象', async () => {
+  defaults(); moduleRegistry.clear()
+  const transport = componentStubs[resolve(sourceRoot, 'components/Metric/overview/api.ts')]
+  const previous = transport.queryCurrent
+  const rows = Array.from({length: 7}, (_, index) => ({
+    objectId: String(index), objectType: 'device', state: index < 3 ? 'failed' : 'expired',
+  }))
+  transport.queryCurrent = async () => ({
+    complete: true, summaryComplete: true, rows,
+    summary: [{state: '*', configurations: '2'}, {state: 'failed', targets: '3'}, {state: 'expired', targets: '4'}],
+  })
+  const selected = []
+  const Overview = load('components/Metric/overview/MetricOverview.vue').default
+  const view = mount(Overview, {
+    scopeKey: 'test', dimensions: [{provider: {ownerType: 'device', label: 'Device'}}],
+    query: {ownerType: '', phase: 'evaluation', keyword: '', window: '24h'}, onObject: owner => selected.push(owner),
+  })
+  const items = () => walk(view.root, node => node.props.class === 'metric-overview__item')
+  try {
+    await flush()
+    const summary = walk(view.root, node => node.props.class === 'metric-overview__status-summary')[0]
+    const filters = nodes(summary, 'button')
+    assert.equal(textContent(nodes(summary, 'strong')[0]), '2')
+    assert.deepEqual(nodes(summary, 'b').map(textContent), ['3', '0', '4'])
+    assert.equal(items().length, 5)
+    await click(filters[1])
+    assert.equal(items().length, 3)
+    assert.equal(findText(view.root, 'a-button', 'showAllRows'), undefined)
+    await click(filters[0])
+    assert.equal(items().length, 5)
+    await click(findText(view.root, 'a-button', 'showAllRows'))
+    assert.equal(items().length, 12)
+    await click(items().at(-1))
+    assert.equal(items().length, 5)
+    assert.deepEqual(selected, [{ownerType: 'device', ownerId: '6'}])
+  } finally { view.close(); transport.queryCurrent = previous; moduleRegistry.clear() }
+})
+
+test('工作区读数先于趋势返回时保留零值并仅占位尚未返回的部分', async () => {
+  defaults(); moduleRegistry.clear()
+  const Card = load('components/Metric/extensions/MetricCardContent.vue').default
+  const props = reactive({workspace: true, context: {}, configuration: config, template, output: template.outputs[0],
+    history: {loading: true, latestLoading: true, values: []}})
+  const view = mount(Card, props)
+  const pending = () => walk(view.root, node => node.props.class === 'metric-card-content__pending-value')
+  try {
+    await flush()
+    assert.equal(pending().length, 1)
+    assert.equal(nodes(view.root, 'a-skeleton').length, 0)
+    assert.doesNotMatch(textContent(view.root), /waiting/)
+    props.value = {...value, value: 0}
+    props.history.latestLoading = false
+    await flush()
+    assert.equal(pending().length, 0)
+    assert.match(textContent(view.root), /0/)
+    assert.equal(walk(view.root, node => node.props['aria-busy'] === 'true').length, 1)
+    props.history.loading = false
+    await flush()
+    assert.equal(walk(view.root, node => node.props['aria-busy'] === 'true').length, 0)
+  } finally { view.close(); moduleRegistry.clear() }
+})
+
+test('全部对象首批只显示卡片占位，目录耗尽后显示空态', async () => {
+  defaults(); moduleRegistry.clear()
+  const transport = componentStubs['@jetlinks-web/core'].request
+  const previous = transport.post
+  let release
+  transport.post = () => new Promise(resolve => { release = resolve })
+  const Results = load('components/Metric/workspace/MetricTypeResults.vue').default
+  const view = mount(Results, { scopeKey: 'pending-results', type: 'line' })
+  const count = name => walk(view.root, node => node.props.class === name).length
+  try {
+    await flush()
+    assert.equal(count('metric-cards-loading'), 1)
+    assert.equal(count('metric-panel__stream'), 0)
+    assert.equal(nodes(view.root, 'a-empty').length, 0)
+    release({ status: 200, result: { data: [], total: 0 } })
+    await flush(); await flush()
+    assert.equal(count('metric-cards-loading'), 0)
+    assert.equal(count('metric-panel__stream'), 1)
+    assert.equal(nodes(view.root, 'a-empty').length, 1)
+  } finally {
+    view.close(); transport.post = previous; moduleRegistry.clear()
+  }
+})
+
+test('自身和关联指标并发读取时共用一组首屏骨架，关联返回后再确认空态', async () => {
+  defaults(); moduleRegistry.clear()
+  const previous = api.objectBindings
+  let finishOwn, finishLinked
+  api.byOwner = () => new Promise(resolve => { finishOwn = resolve })
+  api.objectBindings = () => new Promise(resolve => { finishLinked = resolve })
+  const Scope = load('components/Metric/collection/MetricScopePanel.vue').default
+  const view = mount(Scope, { fill: true, inlineToolbar: true, context: {ownerType: 'line', ownerId: 'a'} })
+  const cards = () => walk(view.root, node => node.props.class === 'metric-cards-loading__card')
+  try {
+    await flush()
+    assert.equal(cards().length, 6)
+    assert.equal(nodes(view.root, 'a-skeleton').length, 0)
+    finishOwn([]); await flush()
+    assert.equal(cards().length, 6)
+    assert.equal(nodes(view.root, 'a-skeleton').length, 0)
+    finishLinked({items: []}); await flush()
+    assert.equal(cards().length, 0)
+  } finally { view.close(); api.objectBindings = previous; moduleRegistry.clear() }
+})
+
+test('直达对象时等待导航确认，窄栏仍可展开目录，指标返回后移除占位', async () => {
+  defaults(); moduleRegistry.clear()
+  const previous = navigationCompact.value
+  navigationCompact.value = true
+  let select, finish
+  api.byOwner = () => new Promise(resolve => { finish = resolve })
+  moduleRegistry.register('direct', { metricDimensions: { line: {
+    ownerType: 'line', label: 'Line',
+    navigator: defineComponent({ setup(_, { emit }) {
+      select = () => emit('select', { ownerId: 'a', label: 'Line A' }, 'validation')
+      return () => h('navigator')
+    } }),
+  } } })
+  const view = mount(Workspace, { scopeKey: 'pending-object', selection: { ownerType: 'line', ownerId: 'a' } })
+  const cards = () => walk(view.root, node => node.props.class === 'metric-cards-loading')
+  try {
+    await flush()
+    assert.equal(finish, undefined)
+    assert.equal(cards().length, 1)
+    assert.ok(findText(view.root, 'a-button', 'selectObject'))
+    select(); await flush()
+    assert.equal(cards().length, 1)
+    finish([]); await flush()
+    assert.equal(cards().length, 0)
+  } finally {
+    view.close(); navigationCompact.value = previous; moduleRegistry.clear()
+  }
+})
+
 test('真实工作区在目录待定或缺少路由类型时不装配该对象，也不发送指标请求',async()=>{
   defaults();moduleRegistry.clear()
   const previous=discoverObjectTypes
@@ -547,6 +714,9 @@ test('真实工作区在目录待定或缺少路由类型时不装配该对象�
   const view=mount(Workspace,{scopeKey:'missing-backend',selection:{ownerType:'space',ownerId:'west-gate'}})
   try{
     await flush();assert.equal(navigationMounts,0);assert.equal(pickerMounts,0);assert.equal(queries,0)
+    assert.equal(nodes(view.root, 'splitter-layout').length, 1)
+    assert.equal(walk(view.root, node => node.props.class === 'metric-cards-loading').length, 1)
+    assert.equal(nodes(view.root, 'a-empty').length, 0)
     release([{id:'device'}]);await flush()
     const typeSelect=nodes(view.root,'slanted-tabs').find(node=>node.props.options.some(item=>item.key==='device'))
     assert.deepEqual(typeSelect.props.options.map(item=>item.key),['','device'])
