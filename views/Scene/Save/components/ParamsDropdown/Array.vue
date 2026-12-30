@@ -63,11 +63,13 @@
                         <template
                             v-else-if="item.key === 'upper' && item.component === 'tree'"
                         >
-                            <a-tree
+                            <AutoTree
                                 v-model:selectedKeys="myValue"
                                 v-model:expandedKeys="treeOpenKeys"
                                 :treeData="metricOptions"
                                 :virtual="true"
+                                :show-line="{ showLeafIcon: false }"
+                                density="compact"
                                 multiple
                                 :fieldNames="{ key: treeKey }"
                                 style="height: 350px;overflow: auto"
@@ -84,7 +86,7 @@
                                     </div>
                                     </a-space>
                                 </template>
-                            </a-tree>
+                            </AutoTree>
                         </template>
                         
                     </a-tab-pane>

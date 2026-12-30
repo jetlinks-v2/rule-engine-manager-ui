@@ -75,6 +75,10 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
   const hasOwnerBuiltins = computed(()=>!!objectId.value && !currentMember.value)
   const ownerBuiltin = computed(()=>category.value === 'builtin' && hasOwnerBuiltins.value)
   const suggestedSources = computed(()=>request.value?.hint?.sources || [])
+  const restoredBusinessKind = computed(()=>mappingSourceKind(request.value?.mapping))
+  const needsFullBusinessCatalog = computed(()=>restoredBusinessKind.value === 'businessEvent'
+    || restoredBusinessKind.value === 'businessQuery'
+      && (request.value?.mapping?.providerSource?.sourceType !== 'property' || !suggestedSources.value.includes('property')))
   const businessObject = computed(()=>{
     if (relation.value) {
       const {endpoint} = editRelation(relation.value.objectType, relation.value)
@@ -82,10 +86,13 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     }
     return currentMember.value && request.value ? {type:request.value.context.ownerType,id:request.value.context.scope === 'type' ? '' : request.value.context.ownerId,name:object.value.name} : object.value
   })
-  const queriesVisible = computed(()=>request.value?.purpose !== 'reference' && (!!relation.value || recipeActive.value || showAllSources.value || !suggestedSources.value.length || suggestedSources.value.some(kind=>['businessQuery','businessEvent'].includes(kind)) || ['businessQuery','businessEvent'].includes(category.value)))
+  const queriesVisible = computed(()=>request.value?.purpose !== 'reference' && (!!relation.value || recipeActive.value || showAllSources.value || needsFullBusinessCatalog.value || !suggestedSources.value.length || suggestedSources.value.some(kind=>['businessQuery','businessEvent'].includes(kind))))
   const needsTarget = computed(()=>recipeActive.value && (relation.value ? businessObject.value.type !== defaultRecipe.value?.objectType
     : currentMember.value && request.value?.context.scope==='children' && defaultRecipe.value?.objectType!==request.value.context.ownerType))
-  const business = useBusinessSources(request,businessObject,computed(()=>queriesVisible.value && !needsTarget.value),relation)
+  const declaredPropertiesOnly = computed(()=>!queriesVisible.value && suggestedSources.value.includes('property'))
+  const business = useBusinessSources(request,businessObject,
+    computed(()=>request.value?.purpose !== 'reference' && (queriesVisible.value || declaredPropertiesOnly.value) && !needsTarget.value),
+    relation,declaredPropertiesOnly)
   const metricSources = useMetricOutputSources(request,deviceId,computed(()=>open.value && !choosingObject.value && !relation.value && !inherited.value),object)
   const statistics = useMetricMemberStatistics(request,builtinScope,includeChildren,finish)
   const methods = computed<SourceMethod[]>(()=>(relation.value ? business.methods.value : [
@@ -292,7 +299,7 @@ export function useMetricSourcePicker(locale:Ref<string> = ref('zh')) {
     selectedKey.value = nextKey
     methodKey.value = item.key; category.value = item.kind; propertyId.value = item.id
     valuePath.value = restoring ? [...(request.value?.mapping?.valuePath || [])] : previousPath
-    if ((item.kind === 'businessEvent' || item.kind === 'businessQuery') && (restoring || !sameMethod)) business.select(item,restoring)
+    if ((item.kind === 'businessEvent' || item.kind === 'businessQuery') && (restoring || !sameMethod || business.selected.value?.key !== item.key)) business.select(item,restoring)
     if (request.value?.purpose !== 'declaration' && item.kind === 'builtin' && builtins.value.find(value=>value.id === item.id)?.configurationRequired && !restoring) statistics.open()
   }
   /** 简单来源一次选择即完成；需要参数、字段或读取方式时才保留确认步骤。 */

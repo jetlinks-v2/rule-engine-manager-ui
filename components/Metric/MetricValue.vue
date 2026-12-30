@@ -27,7 +27,7 @@
       <slot name="result-action" />
     </div>
     <template v-if="!hideFeedback && !iconFeedback">
-      <p v-if="!disabled && (summary && issueCaption || explainErrors && state.tone==='error')" class="metric-value__issue" :title="issueCaption"><AIcon type="ExclamationCircleOutlined" />{{ explainErrors ? feedbackHint : issueCaption }}</p>
+      <p v-if="!disabled && ((summary || explainErrors) && issueCaption || explainErrors && state.tone==='error')" class="metric-value__issue" :title="issueCaption"><AIcon type="ExclamationCircleOutlined" />{{ explainErrors ? feedbackHint : issueCaption }}</p>
       <a-tag v-else-if="!inline && (!hideQuality || !['valid', 'unknownQuality'].includes(state.key))" :color="state.tone === 'default' ? undefined : state.tone" :title="!issueCaption && partialCoverage !== undefined ? t('coveragePartialHint') : undefined">{{ !disabled && issueCaption || feedback }}</a-tag>
     </template>
     <p v-if="!overview && annotation?.detail" class="metric-value__annotation" :title="wrapReading ? undefined : annotation.fullDetail || annotation.detail">{{ wrapReading ? annotation.fullDetail || annotation.detail : annotation.detail }}</p>
@@ -43,7 +43,7 @@
       <span v-if="hasTime(value.inputTimeStart) && hasTime(value.inputTimeEnd)">
         {{ t('inputRange') }} {{ time(value.inputTimeStart) }} — {{ time(value.inputTimeEnd) }}
       </span>
-      <span v-if="value.quality?.coverage != null">{{ t('coverage') }} {{ percentage(value.quality.coverage) }}</span>
+      <span v-if="coverage != null">{{ t('coverage') }} {{ coverage }}</span>
     </div>
   </div>
 </template>
@@ -52,8 +52,9 @@ import { computed, toRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useValueUnit } from '@jetlinks-web-core/hooks/useValueUnit'
 import { metricInputDisplayUnit, metricStatisticUnit, metricStatisticSigned, statisticMessages } from './statisticPresentation'
+import { useCurrentMetricValue } from './useMetricClock'
 import { useMetricSourceTemplate } from './useMetricSourceTemplate'
-import { metricDurationText, metricState, resultTime } from './presentation'
+import { metricDurationText, metricReadingCoverageText, metricState, resultTime } from './presentation'
 import { formatMetricValue } from './extensions/presentationSettings'
 import type { MetricConfig, MetricContext, MetricStateLabel, MetricTemplate, MetricTemplateOutput, MetricValue } from './types'
 import { metricIssueCaption } from './sourceDiagnostics'
@@ -66,7 +67,8 @@ import { canColorMetricState, stateAppearance, stateLabel } from './stateInterva
 import { canShowEstimatedCardReading, metricResultSummary } from './resultSummary'
 const props = defineProps<{ value?: MetricValue; cardDetail?: string; cardDetailColor?: string; cardDetailHint?: string; cardPrimaryState?: { text:string; color?:string; showValue:boolean }; cardObservation?: { label:string; value:number; unit?:string }; resultFacts?: MetricValue; template?:MetricTemplate; output?:MetricTemplateOutput; unit?: string; currentSource?: { context:MetricContext; configuration:MetricConfig }; disabled?: boolean; compact?: boolean; inline?: boolean; summary?: boolean; overview?: boolean; wrapReading?: boolean; hideQuality?: boolean; hideFeedback?:boolean; explainErrors?:boolean; settings?: Record<string, unknown>; labels?:MetricStateLabel[]; meaning?:{ schema?:ValueSchema; labels?:MetricStateLabel[] } }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: statisticMessages })
-const state = computed(() => props.disabled ? { key: 'disabled', tone: 'default' } : metricState(props.value))
+const current = useCurrentMetricValue(() => props.value, () => !!props.currentSource && !props.disabled)
+const state = computed(() => props.disabled ? { key: 'disabled', tone: 'default' } : metricState(current.value))
 const issueCaption = computed(()=>metricIssueCaption(props.value,props.template,t))
 const iconFeedback = computed(() => !props.disabled && !(props.explainErrors && state.value.tone==='error') && (props.inline
   ? !['valid', 'unknownQuality', 'waiting', 'noValue'].includes(state.value.key)
@@ -91,20 +93,20 @@ const duration = computed(() => renderable.value ? metricDurationText(props.valu
 const text = computed(() => !renderable.value ? (props.summary || props.explainErrors) && !props.disabled && state.value.tone === 'error' ? t('issueNoResult') : '—' : props.meaning || ['date','enum','object','array'].includes(String(schema.value?.type)) ? semanticValueText(props.value?.value,{ schema:schema.value,labels:labels.value,locale:String(locale.value), unit:displayUnit.value },t)
   : labels.value.some(item=>item.value===props.value?.value) ? stateLabel(props.value?.value,labels.value,String(locale.value))
     : duration.value ?? (typeof props.value?.value === 'boolean' ? t(props.value.value ? 'conditionTrue' : 'conditionFalse') : metricStatisticSigned(formatMetricValue(props.value?.value, props.settings, props.output),props.value?.value,props.output)))
-const annotation = computed(() => renderable.value ? metricResultSummary(props.output, props.value, props.resultFacts, String(locale.value), t, props.inline || props.compact, !!props.cardDetail, props.template) : undefined)
+const annotation = computed(() => renderable.value ? metricResultSummary(props.output, current.value, props.resultFacts, String(locale.value), t, props.inline || props.compact, !!props.cardDetail, props.template) : undefined)
 // Business color is separate from quality. A retained or estimated state must not look current.
-const canShowStateColor = computed(() => !props.disabled && (canColorMetricState(props.value)
-  || props.summary && !props.inline && canShowEstimatedCardReading(props.value, props.output)))
+const canShowStateColor = computed(() => !props.disabled && (canColorMetricState(current.value)
+  || props.summary && !props.inline && canShowEstimatedCardReading(current.value, props.output)))
 const readingColor = computed(() => canShowStateColor.value ? appearance.value.explicitColor : undefined)
-const detailColor = computed(() => props.disabled ? undefined : props.cardDetailColor)
+const detailColor = computed(() => props.disabled || current.value?.quality?.stale ? undefined : props.cardDetailColor)
 const displayText = computed(() => annotation.value?.text ?? text.value)
 const evaluated = computed(() => props.value && resultTime(props.value))
 // 后端原始时间字段为 long；0 表示尚无来源事实，不能反显为 epoch 日期。
 const hasTime = (value?: number): value is number => value !== undefined && Number.isFinite(value) && value > 0
-const percentage = (value: number) => new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 }).format(value)
 // 只展示服务端已有覆盖率，不把未知时段补为正常，也不覆盖具体来源诊断。
-const partialCoverage = computed(()=>{ const coverage=props.value?.quality?.coverage;return state.value.key === 'optionalInputMissing' && typeof coverage === 'number' && Number.isFinite(coverage) && coverage >= 0 && coverage < 1 ? coverage : undefined })
-const feedback = computed(()=>partialCoverage.value !== undefined ? `${t('coverage')} ${percentage(partialCoverage.value)}` : t(state.value.key))
+const coverage = computed(() => metricReadingCoverageText(current.value, String(locale.value)))
+const partialCoverage = computed(() => state.value.key === 'optionalInputMissing' ? coverage.value : undefined)
+const feedback = computed(()=>partialCoverage.value !== undefined ? `${t('coverage')} ${partialCoverage.value}` : t(state.value.key))
 const feedbackHint = computed(() => issueCaption.value || (props.explainErrors && state.value.tone==='error' ? feedback.value+' · '+t('issueHistoricalCauseMissing') : partialCoverage.value !== undefined ? `${feedback.value} · ${t('coveragePartialHint')}` : feedback.value))
 </script>
 <style scoped>

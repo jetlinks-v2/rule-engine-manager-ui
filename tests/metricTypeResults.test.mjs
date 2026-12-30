@@ -10,7 +10,7 @@ const load=createMetricLoader({
   [resolve(sourceRoot,'components/Metric/extensions/registry.ts')]:{collectMetricResources:()=>({dimensions:[]})},
 })
 const {loadTypeResults}=load('components/Metric/workspace/typeResultApi.ts')
-const {useMetricResultCards,metricCardHistoryKey}=load('components/Metric/useMetricResultCards.ts')
+const {useMetricResultCards,metricCardHistoryKey,metricCardRelatedResults}=load('components/Metric/useMetricResultCards.ts')
 const template={id:'t',name:'通信质量',definitions:[],inputDefinitions:[],parameterDefinitions:[],outputs:[{metricId:'quality',label:'质量'}]}
 const entry=(targetId,configId='shared',targetType='asset')=>({configId,name:'通信质量',targetType,targetId,template,outputs:['quality']})
 const source=targetId=>({id:targetId,name:`对象${targetId}`,reference:{configId:'shared',outputId:'quality',targetType:'asset',targetId}})
@@ -123,4 +123,34 @@ test('结果刷新保留已加载批次和卡片，切换类型取消旧刷新�
     oldFinish({items:[source('stale')],hasMore:false});await stale;await flush()
     assert.deepEqual(feed.items.value.map(item=>item.id),['spaceA'])
   }finally{scope.stop()}
+})
+
+
+test('整类与单对象卡片都展示同轮持续超限；不同轮次、目标、版本和撤权的输出不混入', async()=>{
+  const {metricCardReading}=load('components/Metric/resultSummary.ts')
+  const condition={metricId:'condition',label:'当前工况',valueType:'enum',options:{cardReading:{levelOutput:'risk',levelIndicator:false}}}
+  const risk={metricId:'risk',label:'持续超限状态',valueType:'enum'}
+  const spec={...template,outputs:[condition,risk],definitions:[{id:'risk',resultType:{type:'enum',elements:[{value:1,text:'持续超限'}]}}]}
+  const sourceOf=(target,outputId)=>({...source(target),id:`${target}:${outputId}`,reference:{...source(target).reference,outputId}})
+  const group=[sourceOf('A','condition'),sourceOf('A','risk')], other=sourceOf('B','risk')
+  const fixture=mount(ref([...group,other]),{watchResults:()=>()=>{},getResultConfig:async()=>config,resultTemplate:async()=>spec})
+  const main={...value('A',2),metricId:'condition',quality:{valid:true}}, sustained={...main,metricId:'risk',value:1}
+  const detail=outputs=>metricCardReading(condition,main,undefined,spec,outputs,'zh').detail
+  const batch=outputs=>fixture.state.receiveResult(metricCardHistoryKey(group[0]),{kind:'latest',latest:{configId:'shared',outputs}})
+  try{
+    await flush()
+    batch({condition:main,risk:{...sustained,evaluationTime:99}})
+    const visible=()=>metricCardRelatedResults(fixture.state.cards.value)
+    assert.equal(detail(visible()),undefined)
+    batch({risk:{...sustained,thingId:'B'}})
+    batch({risk:{...sustained,dataVersion:'old'}})
+    assert.equal(detail(visible()),undefined)
+    batch({risk:sustained})
+    assert.equal(detail({condition:main,risk:sustained}),'持续超限','单对象使用本次读数的关联输出')
+    assert.equal(detail(visible()),'持续超限','整类使用同配置、实际目标的授权输出')
+    const cards=fixture.state.cards.value
+    assert.equal(detail(metricCardRelatedResults([cards[0],{...cards[1],unavailable:true}])),undefined)
+    fixture.state.receiveResult(metricCardHistoryKey(group[0]),{kind:'inaccessible'})
+    assert.equal(detail(visible()),undefined)
+  }finally{fixture.close()}
 })

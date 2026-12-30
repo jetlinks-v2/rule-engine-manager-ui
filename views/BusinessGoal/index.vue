@@ -4,7 +4,7 @@
       <header class="toolbar">
         <h2>{{ t('title') }}</h2>
         <a-space v-if="!editing" wrap>
-          <GoalFulfilment :capabilities="capabilities" :editable="editable" @refresh="load(selected?.id)" :items="items" :selected="selected?.id" :disabled="busy" @denied="stale(true)" />
+          <GoalFulfilment ref="portfolio" :capabilities="capabilities" :editable="editable" @refresh="load(selected?.id)" :items="items" :selected="selected?.id" :disabled="busy" @denied="stale(true)" />
           <a-button v-for="key in filterKeys" :key="key" :type="filters[key] ? 'primary' : 'default'"
                     :aria-pressed="filters[key]" :disabled="busy" @click="toggle(key)">{{ t(key) }}</a-button>
           <a-select :value="filters.attention" allow-clear :placeholder="t('focus')" :disabled="busy"
@@ -84,10 +84,12 @@
             <header class="heading">
               <h3>{{ selected.definition.name }}</h3>
               <a-space wrap>
-                <GoalReviews :trace-enabled="capabilities.includes('deviationTrace')" :goal="selected" :missing="items.find(item => item.id === selected?.id)?.attention?.missingPeriod"
-                             :editable="editable" :busy="busy" @denied="stale(true)" @refresh="load(selected?.id)" />
-                <GoalClosure v-if="capabilities.includes('closurePreview')" :id="selected.id" :revision="selected.revision"
-                             :goal="selected" :editable="editable" :disabled="busy" @refresh="load(selected?.id)" @denied="stale(true)" />
+                <GoalReviews ref="reviews" :follow-enabled="capabilities.includes('actionFollowUp') && capabilities.includes('periodComparison')"
+                             @follow="portfolio?.follow($event)" :trace-enabled="capabilities.includes('deviationTrace')" :goal="selected" :missing="items.find(item => item.id === selected?.id)?.attention?.missingPeriod"
+                             :editable="editable" :busy="busy" @denied="stale(true)" @refresh="refreshReport" />
+                <GoalClosure v-if="capabilities.includes('closurePreview')" :full-enabled="capabilities.includes('fullClosure')"
+                             :follow-enabled="capabilities.includes('actionFollowUp') && capabilities.includes('periodComparison')" @follow="portfolio?.follow($event)" :id="selected.id" :revision="selected.revision"
+                             :goal="selected" :editable="editable" :disabled="busy" @refresh="refreshReport" @denied="stale(true)" />
                 <template v-if="editable && configuration">
                   <a-button v-if="selected.enabled && configuration?.metric?.source" :disabled="busy" @click="reuse">
                     {{ t('sameScope') }}
@@ -138,6 +140,8 @@
 </template>
 
 <script setup lang="ts">
+import { nextTick, ref } from 'vue'
+import type { ReviewReturn } from './reviews'
 import { colors, outcome, focusReasons } from './model'
 import GoalEditor from './GoalEditor.vue'
 import GoalHandover from './GoalHandover.vue'
@@ -148,6 +152,13 @@ import GoalReviews from './GoalReviews.vue'
 import GoalAttribution from './GoalAttribution.vue'
 import { useBusinessGoals } from './useBusinessGoals'
 
+const portfolio = ref<InstanceType<typeof GoalFulfilment>>()
+const reviews = ref<InstanceType<typeof GoalReviews>>()
+async function refreshReport(location?: ReviewReturn) {
+  await load(selected.value?.id)
+  await nextTick()
+  if (location && selected.value?.id === location.goalId) await reviews.value?.resume(location)
+}
 const filterKeys = ['mine'] as const
 function deadline(value?: string | number) {
   filters.dueBefore = value ? Number(value) : undefined

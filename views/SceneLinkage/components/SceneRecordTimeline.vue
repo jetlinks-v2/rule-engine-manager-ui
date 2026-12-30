@@ -85,8 +85,22 @@
                           :status="recordState(detail).status"
                           :text="$t(recordState(detail).text)"
                         />
+                        <a-button
+                          v-if="detail.hasError && detail.errorDetail"
+                          type="link"
+                          size="small"
+                          :aria-expanded="expandedErrorIds.has(detail.id)"
+                          @click="toggleErrorLog(detail.id)"
+                        >
+                          {{ expandedErrorIds.has(detail.id) ? $t('IotSceneLinkage.action.hideErrorLog') : $t('IotSceneLinkage.action.viewErrorLog') }}
+                        </a-button>
                       </header>
-                      <p v-if="detail.errorDetail" class="scene-record-timeline__node-result">{{ detail.errorDetail }}</p>
+                      <div
+                        v-if="detail.hasError && detail.errorDetail && expandedErrorIds.has(detail.id)"
+                        class="scene-record-timeline__error-log"
+                      >
+                        <CodeBlock variant="light" :content="detail.errorDetail" />
+                      </div>
                     </div>
                   </section>
                   <a-button
@@ -112,7 +126,7 @@
 </template>
 
 <script setup lang="ts">
-import type { PropType } from 'vue'
+import { ref, watch, type PropType } from 'vue'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useI18n } from 'vue-i18n'
 import { canRefreshResult, formatSceneExecutionDuration, formatSceneExecutionTime, isProcessRecord, recordState, type SceneExecutionRecord, type SceneExecutionRecordRange, type SceneExecutionRecordState } from '../hooks/useSceneExecutionRecords'
@@ -123,7 +137,7 @@ interface SceneInfo {
   name?: string
 }
 
-defineProps({
+const props = defineProps({
   open: {
     type: Boolean,
     required: true,
@@ -152,6 +166,16 @@ const emit = defineEmits<{
 }>()
 
 const { t: $t } = useI18n()
+const expandedErrorIds = ref(new Set<string>())
+
+watch([() => props.open, () => props.scene.id, () => props.state.expandedContextId], () => {
+  expandedErrorIds.value.clear()
+})
+
+function toggleErrorLog(id: string) {
+  const expanded = expandedErrorIds.value
+  if (!expanded.delete(id)) expanded.add(id)
+}
 
 function formatAction(value: SceneExecutionRecord['action']) {
   if ((typeof value === 'string' ? value : value?.value) === 'execute') return $t('IotSceneLinkage.action.execute')
@@ -280,24 +304,22 @@ function onRangeChange(value: [Dayjs, Dayjs] | [string, string] | null) {
 
 .scene-record-timeline__node > div {
   display: grid;
+  flex: 1;
   gap: 6px;
   min-width: 0;
 }
 
 .scene-record-timeline__node header {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
 
-.scene-record-timeline__node-result {
-  width: max-content;
-  max-width: 640px;
-  padding: 6px 8px;
-  margin: 0;
-  overflow-wrap: anywhere;
-  background: #f7f8fa;
-  border-radius: 4px;
+.scene-record-timeline__error-log {
+  min-width: 0;
+  max-height: 15rem;
+  overflow: auto;
 }
 
 .scene-record-timeline__more {

@@ -14,7 +14,7 @@
       <a-button type="link" size="small" @click="emit('retry-tree')">{{ $t('IotSceneLinkage.scope.retry') }}</a-button>
     </div>
     <a-spin v-else :spinning="loading" class="device-scope-tree__body">
-      <a-tree v-if="filteredNodes.length" block-node :show-line="{ showLeafIcon: false }"
+      <AutoTree v-if="filteredNodes.length" block-node :show-line="checkable ? false : { showLeafIcon: false }"
         :tree-data="filteredNodes" :selected-keys="checkable ? [] : selectedKeys"
         :checkable="checkable" check-strictly :checked-keys="checkedKeys" :expanded-keys="visibleExpandedKeys"
         @select="select" @check="check" @expand="expand">
@@ -28,7 +28,7 @@
             </a-tooltip>
           </span>
         </template>
-      </a-tree>
+      </AutoTree>
       <CloudEmpty v-else-if="!loading" :description="$t('IotSceneLinkage.scope.noTreeMatches')" />
     </a-spin>
   </section>
@@ -81,7 +81,5 @@ function check(_keys: unknown, info: { node: { key: string | number }; checked: 
 .device-scope-tree :deep(.ant-tree) { margin-top: var(--space-1, 4px); background: transparent; }
 .device-scope-tree.is-error { outline: 1px solid var(--jet-theme-error, #ff4d4f); border-radius: var(--radius-jet-sm, 8px); }
 .device-scope-tree__error { display: flex; gap: 4px; align-items: center; color: var(--jet-theme-error, #ff4d4f); font-size: 12px; }
-.device-scope-tree :deep(.ant-tree-treenode) { width: 100%; border-radius: 4px; }
-.device-scope-tree :deep(.ant-tree-treenode:has(.ant-tree-node-selected)) { background: var(--ant-color-primary-bg, #e6f4ff); }
-.device-scope-tree :deep(.ant-tree-node-content-wrapper.ant-tree-node-selected) { background: transparent; }
+.device-scope-tree :deep(.ant-tree-treenode) { width: 100%; }
 </style>

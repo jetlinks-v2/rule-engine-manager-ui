@@ -1391,3 +1391,116 @@ test('a stale trace refreshes its parent on close while revocation clears the se
   assert.deepEqual(events, ['refresh', 'denied'])
   scope.stop()
 })
+
+test('return from a historical occurrence consumes the location once and never carries a handling token', async () => {
+  const { api, useGoalReviews, shallowRef, effectScope } = reviews
+  const scope = effectScope()
+  const updates = []
+  const view = scope.run(() => useGoalReviews(shallowRef(reviewGoal), shallowRef(false),
+    () => updates.push('denied'), location => updates.push(location)))
+  const subject = { type: 'finding', id: 'same' }
+  const event = { subject, change: 'opened', observedAt: 15, fact: { startedAt: 11 } }
+  let reads = 0
+  api.report = async () => due
+  api.occurrences = async () => ({ items: [{ id: 'proof-' + ++reads, episode: 'first', event }] })
+  api.names = async () => new Map()
+  view.eventLinks.canOpen = () => true
+  view.eventLinks.openReference = async (target, valid) => valid() && target.id === subject.id
+  await view.openReport(due.id)
+  await view.occurrences(true)
+  await view.openEvent(view.events.value.items[0])
+  view.returned()
+  view.returned()
+  assert.equal(reads, 2)
+  assert.equal(view.selected.value, undefined)
+  assert.equal(view.events.value, undefined)
+  assert.deepEqual(encode(updates), [{ goalId: reviewGoal.id, report: due.id, start: due.progress.periodStart,
+    end: due.progress.periodEnd, subject, episode: 'first', startedAt: 11, observedAt: 15, change: 'opened' }])
+  api.periods = async () => ({ items: [{ start: due.progress.periodStart, end: due.progress.periodEnd,
+    parts: [{ reviewId: 'new', effectiveReviewId: 'new' }] }] })
+  await view.resume(updates[0])
+  assert.equal(view.error.value, 'originalChanged')
+  assert.equal(view.selected.value, undefined)
+  assert.equal(reads, 2)
+  scope.stop()
+})
+
+test('action comparison requires the selected original report echo and clears stale results after revocation', async () => {
+  const scope = portfolio.effectScope()
+  const events = []
+  const panel = scope.run(() => portfolio.useGoalFulfilment({ items: [{ id: 'g' }], selected: 'g',
+    capabilities: ['periodComparison', 'actionFollowUp'], editable: true }, event => events.push(event)))
+  const page = { complete: true, items: [{ goalId: 'g', parts: [] }] }
+  let sent, followUp
+  portfolio.api.fulfilment = async input => {
+    sent = encode(input)
+    return input.compare ? { ...page, comparison: { pairs: [], followUp } } : page
+  }
+  panel.show()
+  await panel.load()
+  const { from: start, until: end } = panel.query.value
+  const selection = { reviewId: 'first', subject: { type: 'finding', id: 'f' }, startedAt: start }
+  const action = { goalId: 'g', start, end, selection }
+  await panel.follow(action)
+  assert.deepEqual(sent.followUp, selection)
+  assert.equal(panel.error.value, 'actionUnavailable')
+  followUp = { reviewId: 'other', windows: [] }
+  await panel.follow(action)
+  assert.equal(panel.comparison.value, undefined)
+  followUp = { reviewId: 'first', windows: [{ start, end, window: 'mixed' }] }
+  await panel.follow(action)
+  assert.equal(panel.comparison.value.comparison.followUp, followUp)
+  portfolio.api.fulfilment = async () => { throw { status: 403 } }
+  await panel.follow(action)
+  assert.equal(panel.comparison.value, undefined)
+  assert.equal(panel.page.value, undefined)
+  assert.deepEqual(events, ['denied'])
+  scope.stop()
+})
+
+test('a full-period read can never act as a disable preview', () => {
+  const result = { full: true, complete: true, applicable: true, state: 'settled', restrictions: [], revision: 9,
+    impact: { referenced: false, impactVersion: 'invalid' } }
+  assert.equal(reviews.disableProof(result, 9), undefined)
+  assert.equal(reviews.closureLabel(result), 'settled')
+  assert.equal(reviews.closureLabel({ ...result, complete: false }), 'closureUnknown')
+})
+
+test('return matches a single observation across recovery and recurrence without reusing its action token', async () => {
+  const { api, useGoalReviews, shallowRef, effectScope } = reviews
+  const scope = effectScope()
+  const updates = []
+  const view = scope.run(() => useGoalReviews(shallowRef(reviewGoal), shallowRef(true),
+    () => updates.push('denied'), location => updates.push(location)))
+  const subject = { type: 'device', id: 'a' }
+  const opened = { id: 'initial', episode: 'one', event: { subject, observedAt: 1, change: 'opened' } }
+  const recovered = { id: 'done', episode: 'one', event: { subject, observedAt: 2, change: 'recovered' } }
+  const next = { id: 'again', episode: 'two', event: { subject, observedAt: 3, change: 'opened' } }
+  let rows = [opened]
+  let visits = 0
+  api.occurrences = async () => ({ items: rows })
+  api.names = async () => new Map()
+  view.eventLinks.canOpen = () => true
+  view.eventLinks.openReference = async () => { visits++; return true }
+  await view.openDeviations()
+  await view.openEvent(opened)
+  view.returned()
+  const fresh = { ...opened, id: 'fresh' }
+  rows = [next, recovered, fresh]
+  await view.resume(updates[0])
+  assert.equal(view.error.value, '')
+  assert.equal(view.originalEvent.value, fresh)
+  assert.equal(view.targeted(fresh).occurrenceId, 'fresh')
+  assert.equal(view.targeted(opened), undefined)
+  for (rows of [[next, recovered], [fresh, { ...fresh, id: 'duplicate' }], [{ ...fresh, episode: 'two' }]]) {
+    await view.resume(updates[0])
+    assert.equal(view.originalEvent.value, undefined)
+    assert.equal(view.error.value, 'originalChanged')
+  }
+  rows = [fresh, { ...fresh, id: 'duplicate' }]
+  await view.openDeviations()
+  await view.openEvent(fresh)
+  assert.equal(visits, 1)
+  assert.equal(view.events.value, undefined)
+  scope.stop()
+})

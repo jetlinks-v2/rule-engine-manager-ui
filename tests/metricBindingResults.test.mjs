@@ -71,3 +71,26 @@ test('same-source refresh retains cards while waiting and ignores older snapshot
     assert.equal(fixture.state.cards.value[0].unavailable,true);assert.equal(fixture.state.cards.value[0].value,undefined)
   }finally{fixture.close()}
 })
+
+test('已授权关联等量换绑只加载新目标，配置变化和撤权仍生效',async()=>{
+  const reads=[],links=ref([link('1','a','d1'),link('2','a','d2')])
+  const fixture=mount(links,{
+    watchResults:()=>()=>{},
+    getResultConfig:async(id,target)=>{reads.push(target.targetId);return {id,state:'enabled'}},
+    resultTemplate:async()=>template,
+  })
+  try{
+    await flush()
+    links.value=[link('1','a','d1'),link('2','a','d3')]
+    await flush()
+    assert.deepEqual(reads,['d1','d2','d3'])
+    assert.deepEqual(fixture.state.cards.value.map(c=>c.links[0].reference.targetId),['d1','d3'])
+    links.value=[{id:'1',unavailable:true},link('2','a','d3')]
+    await flush()
+    assert.equal(fixture.state.cards.value.find(c=>c.links[0].id==='1').config,undefined)
+    assert.equal(reads.length,3)
+    fixture.state.receiveResult('scope',{kind:'changed'})
+    await flush()
+    assert.deepEqual(reads,['d1','d2','d3','d3'])
+  }finally{fixture.close()}
+})

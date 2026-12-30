@@ -16,10 +16,15 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import dayjs, { type Dayjs } from 'dayjs'
 import { metricMessages } from './messages'
-const props = defineProps<{ range: number; customRange?: [number, number]; compact?:boolean; hideLabel?:boolean; presetsOnly?:boolean; extended?:boolean }>()
+type TimeRangePreset = 'hour' | 'day' | 'week' | 'month' | 'year'
+const presetValues: Record<TimeRangePreset, number> = { hour: 3600000, day: 86400000, week: 7 * 86400000, month: 30 * 86400000, year: 365 * 86400000 }
+const props = defineProps<{ range: number; customRange?: [number, number]; compact?:boolean; hideLabel?:boolean; presetsOnly?:boolean; extended?:boolean; presets?:TimeRangePreset[] }>()
 const emit = defineEmits<{ (event: 'update:range', value: number): void; (event: 'update:customRange', value: [number, number] | undefined): void }>()
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
-const options = computed(()=>[{value:3600000,label:'hour'},{value:86400000,label:'day'},...(props.extended ? [{value:7*86400000,label:'week'},{value:30*86400000,label:'month'},{value:365*86400000,label:'year'}] : [])])
+const options = computed(() => {
+  const presets = props.presets || (props.extended ? ['hour', 'day', 'week', 'month', 'year'] : ['hour', 'day'])
+  return presets.map(label => ({ value: presetValues[label], label }))
+})
 const open = ref(false)
 const rangeError=ref(false)
 const dates = computed<[Dayjs, Dayjs] | undefined>(() => props.customRange ? [dayjs(props.customRange[0]), dayjs(props.customRange[1])] : undefined)
@@ -40,7 +45,8 @@ function setDates(value: [string, string] | [Dayjs, Dayjs] | null) {
 .metric-time-range button { display:inline-flex; align-items:center; justify-content:center; height:24px; min-width:24px; border:0; background:transparent; color:var(--ink-2); border-radius:4px; padding:2px 8px; font:inherit; font-size:var(--fs-12,12px); line-height:20px; cursor:pointer; white-space:nowrap }
 .metric-time-range button[aria-pressed=true] { color:var(--accent); background:var(--panel-background) }
 .metric-time-range button:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
-.metric-time-range__short { display:none }
+.metric-time-range.is-compact .metric-time-range__full { display:var(--metric-time-range-full-display,inline) }
+.metric-time-range__short { display:var(--metric-time-range-short-display,none) }
 .metric-time-range__error { color:var(--jet-theme-error,#ff4d4f);font-size:12px;margin:4px 0 0 }
 @media(max-width:600px) { .metric-time-range__label { display:none } }
 @media(max-width:600px) { .metric-time-range.is-compact .metric-time-range__full { display:none }.metric-time-range.is-compact .metric-time-range__short { display:inline } }

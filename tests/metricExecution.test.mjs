@@ -222,3 +222,15 @@ test('公共数值投影保留显式无效点，稳定节奏长缺口断线；�
   assert.equal(metricSampleInterval({definitions:[{id:'score',window:{emitPolicy:'onSchedule',emitInterval:'PT1M'}}]},'score'),60000)
   assert.equal(metricSampleInterval({definitions:[{id:'score',window:{emitPolicy:'onEvent',emitInterval:'PT1M'}}]},'score'),undefined)
 })
+
+test('数值趋势按前一条结果的有效期断线，边界相等、无声明的稀疏旧值不变', () => {
+  const values = rows([1000,2000,9000,30000])
+  values[0].quality.attributes = { validUntil: 2000 }
+  values[1].quality.attributes = { validUntil: 8999 }
+  const reversed = values.slice().reverse()
+  const points = metricChartPoints(reversed)
+  assert.deepEqual(points, [[1000,0],[2000,1],[5500,null],[9000,2],[30000,3]])
+  assert.equal((metricSparkline(points).path.match(/M/g) || []).length, 2)
+  assert.deepEqual(reversed.map(item => item.evaluationTime), [30000,9000,2000,1000])
+  assert.equal(metricChartPoints(values.slice(1,3), 1000).length, 3, '同一处断档只插入一个空点')
+})

@@ -3,9 +3,10 @@ import test from 'node:test'
 import { effectScope, ref } from 'vue'
 import { createMetricLoader, flush } from './helpers/metricRuntime.mjs'
 
-const load = createMetricLoader()
+const load = createMetricLoader({ './api': { metricApi: {} } })
 const { metricSourceTemplate, semanticValueText } = load('components/Metric/valueSemantics.ts')
 const { useMetricSourceTemplate } = load('components/Metric/useMetricSourceTemplate.ts')
+const { useMetricSourceConfiguration } = load('components/Metric/useMetricSourceConfiguration.ts')
 const { evidenceValue } = load('components/Metric/evidence.ts')
 const { executionFormula } = load('components/Metric/template/formula/execution.ts')
 const t = key => key
@@ -62,4 +63,81 @@ test('详情来源元数据仅在打开时读取，实时结果/同身份配置�
     pending[2].reject(new Error('unavailable')); await flush()
     assert.equal(view.value.inputDefinitions[0].valueType.type,'long')
   } finally {scope.stop()}
+})
+
+
+test('结果配置隐藏来源映射时，详情按目标补读完整配置；不把缺失映射误显示为未绑定', async () => {
+  const scope = effectScope(), calls = []
+  const reference = ref({ configId:'c', outputId:'value', targetType:'device', targetId:'one' })
+  const raw = ref(template())
+  const resultConfiguration = ref({ id:'c', inputMappings:{} })
+  const full = input => ({ id:'c', inputMappings:Object.fromEntries(raw.value.inputDefinitions.map(item => [item.id, { kind:'property', thingId:input, id:item.id }])) })
+  const view = scope.run(() => useMetricSourceConfiguration(reference, raw, resultConfiguration, {
+    getConfig: async (id, target) => { calls.push([id, target]); return full(target.targetId) },
+  }))
+  try {
+    await flush()
+    assert.equal(calls.length, 1)
+    assert.deepEqual(calls[0], ['c', { targetType:'device', targetId:'one' }])
+    assert.equal(view.configuration.value.inputMappings.at.thingId, 'one')
+    reference.value = { ...reference.value, targetId:'two' }
+    await flush()
+    assert.equal(calls.length, 2)
+    assert.equal(view.configuration.value.inputMappings.at.thingId, 'two')
+  } finally { scope.stop() }
+})
+
+test('完整配置读取失败时来源详情进入不可用状态，不回退为未绑定', async () => {
+  const scope = effectScope(), raw = ref(template())
+  const view = scope.run(() => useMetricSourceConfiguration(
+    ref({ configId:'c', outputId:'value' }), raw, ref({ id:'c', inputMappings:{} }), { getConfig: async () => { throw new Error('denied') } },
+  ))
+  try {
+    await flush()
+    assert.equal(view.configuration.value, undefined)
+    assert.equal(view.unavailable.value, true)
+  } finally { scope.stop() }
+})
+
+
+test('改绑只按数据版本重读，丢弃迟到或版本不匹配的映射并支持重试', async () => {
+  const scope = effectScope(), pending = []
+  const raw = ref(template()), result = ref({ id:'c', dataVersion:'v1', inputMappings:{} })
+  const reference = ref({configId:'c', outputId:'value', targetType:'device', targetId:'one'})
+  const active = ref(true)
+  const full = (version, source) => ({ id:'c', dataVersion:version, inputMappings:Object.fromEntries(raw.value.inputDefinitions.map(item=>[item.id,{kind:'property',id:source}])) })
+  const view = scope.run(()=>useMetricSourceConfiguration(reference,raw,result,
+    {getConfig:()=>new Promise((resolve,reject)=>pending.push({resolve,reject}))},active))
+  try {
+    pending[0].resolve(full('v1','old')); await flush()
+    assert.equal(view.configuration.value.inputMappings.at.id,'old')
+    result.value={...result.value,revision:2}; reference.value={...reference.value,outputId:'another'}; await flush()
+    assert.equal(pending.length,1,'普通修订及切换同一模板的输出不重读映射')
+    result.value={...result.value,dataVersion:'v2'}; await flush()
+    assert.equal(view.configuration.value,undefined); assert.equal(view.loading.value,true)
+    result.value={...result.value,dataVersion:'v3'}; await flush()
+    pending[1].resolve(full('v2','late')); await flush()
+    assert.equal(view.configuration.value,undefined); assert.equal(view.loading.value,true)
+    pending[2].resolve(full('v2','cached')); await flush()
+    assert.equal(view.unavailable.value,true)
+    const retry = view.retry(); pending[3].reject(new Error('denied')); await retry
+    assert.equal(view.unavailable.value,true); assert.equal(view.loading.value,false)
+    const recover = view.retry(); pending[4].resolve(full('v3','new')); await recover
+    assert.equal(view.configuration.value.inputMappings.at.id,'new'); assert.equal(view.unavailable.value,false)
+    result.value={...result.value,dataVersion:'v4'}; await flush()
+    active.value=false; await flush(); pending[5].resolve(full('v4','hidden')); await flush()
+    assert.equal(view.configuration.value,undefined); assert.equal(view.loading.value,false)
+  } finally { scope.stop() }
+})
+
+test('无输入时不补读；完整配置允许可选来源未绑定', async () => {
+  const scope = effectScope(), raw = ref({...template(),inputDefinitions:[]}); let reads = 0
+  const result = ref({ id:'c', inputMappings:{} })
+  const view = scope.run(()=>useMetricSourceConfiguration(ref({configId:'c',outputId:'value'}),raw,result,
+    {getConfig:async()=>{reads++; return {id:'c',inputMappings:{}}}}))
+  try {
+    await flush(); assert.equal(reads,0); assert.equal(view.unavailable.value,false)
+    raw.value={...raw.value,inputDefinitions:[{id:'optional',presence:'optional'}]}; await flush()
+    assert.equal(reads,1); assert.deepEqual(view.configuration.value.inputMappings,{}); assert.equal(view.unavailable.value,false)
+  } finally { scope.stop() }
 })

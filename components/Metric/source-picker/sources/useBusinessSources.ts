@@ -12,7 +12,7 @@ function copySource(source:MetricSourceReference):MetricSourceReference {
 }
 
 /** 来源只消费指标管理返回的桥接声明；元数据发现不执行查询。 */
-export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>, object:Ref<{type:string;id:string;name:string}>, visible:Ref<boolean>, relation:Ref<MetricRelation | undefined> = ref()) {
+export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>, object:Ref<{type:string;id:string;name:string}>, visible:Ref<boolean>, relation:Ref<MetricRelation | undefined> = ref(), propertiesOnly:Readonly<Ref<boolean>> = ref(false)) {
   const methods = ref<SourceMethod[]>([]), loading = ref(false), failed = ref(false)
   const selected = ref<SourceMethod>(), parameters = ref<Record<string,unknown>>({})
   let generation = 0
@@ -69,7 +69,8 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
     loading.value = !!request.value && (relationScope.value || request.value.context.scope !== 'children' && (!!target.id || typeScope.value)) && visible.value
     if (!loading.value) return
     try {
-      const capabilities = await (typeScope.value || relationScope.value ? loadTypeSourceCapabilities(target.type) : loadObjectSourceCapabilities(target.type,target.id))
+      const declared = await (typeScope.value || relationScope.value ? loadTypeSourceCapabilities(target.type) : loadObjectSourceCapabilities(target.type,target.id))
+      const capabilities = propertiesOnly.value ? declared.filter(item=>item.kind === 'property') : declared
       const found:SourceMethod[] = []
       for (let index=0; index<capabilities.length && token === generation; index+=4) {
         const batch = await Promise.allSettled(capabilities.slice(index,index+4).map(capability=>describe(capability,target)))
@@ -114,7 +115,7 @@ export function useBusinessSources(request:Ref<MetricSourceRequest | undefined>,
       providerSource:{...config,...(subject ? {subject} : member ? {subject:{type:object.value.type,id:object.value.id}} : {})}},
       label:`${object.value.name} / ${method.name}`,declaration:{id:method.id,name:method.name,unit:method.unit,valueType:method.valueType,semantics:metricSourceSemantics(method.expands),defaultSource:{objectType:object.value.type,source:recipeSource}}}
   }
-  watch([()=>request.value,()=>object.value.type,()=>object.value.id,relationScope,visible],()=>{void load()},{immediate:true})
+  watch([()=>request.value,()=>object.value.type,()=>object.value.id,relationScope,visible,propertiesOnly],()=>{void load()},{immediate:true})
   onScopeDispose(()=>{generation++})
   return {methods,loading,failed,selected,parameters,canConfirm,load,select,selection,relation}
 }

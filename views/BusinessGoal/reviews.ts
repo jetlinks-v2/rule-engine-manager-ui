@@ -24,6 +24,12 @@ export type PeriodPart = {
 }
 export const openReasons = ['missing', 'evidence', 'handling', 'recheck', 'confirm'] as const
 export type OpenReason = typeof openReasons[number]
+// 导航返回只携带定位，不保留原证据、游标或办理凭据。
+export type ReviewReturn = {
+  goalId: string; report?: string; start?: number; end?: number
+  subject?: ObjectId; episode?: string; startedAt?: number; observedAt?: number; change?: Occurrence['event']['change']
+}
+
 export type OriginalPeriod = Pick<PeriodPart, 'revision' | 'sourceRevision' | 'from' | 'until' | 'reviewId'> &
   { start: number; end: number }
 
@@ -35,7 +41,12 @@ export function originalPart(page: PeriodPage, original: OriginalPeriod) {
 }
 
 export type HistoryMode = 'openPeriods' | 'currentOwner' | 'originalOwner'
+export type ActionSelection = { reviewId: string; subject: ObjectId; startedAt?: number }
+export type ActionReview = { goalId: string; start: number; end: number; selection: ActionSelection }
+type ActionObservation = { start: number; window: 'before' | 'mixed' | 'after'; achievedRun?: number }
+export type ActionResult = { reviewId: string; fulfilledAt?: number; late?: boolean; reason?: string; windows: ActionObservation[] }
 export type FulfilmentQuery = {
+  followUp?: ActionSelection
   selection?: HistoryMode; responsible?: ObjectId; fullSelection?: boolean
   verifyUnit?: boolean; attention?: OpenReason; compare?: boolean
   from: number; until: number; cursor?: string; goalIds?: string[]; role?: 'scope' | 'assessed'
@@ -60,7 +71,7 @@ export function comparisonRequest(query: FulfilmentQuery, goalId: string): Fulfi
 }
 
 export type FulfilmentPage = {
-  comparison?: { asOf: number; limited: boolean; pairs: ComparisonPair[] }
+  comparison?: { asOf: number; limited: boolean; pairs: ComparisonPair[]; followUp?: ActionResult }
   summary?: { expected: number; evaluated: number; settled: number; unsettled: number; split: number
     reasons: Record<string, number>; verdicts: Record<string, number> }
   selection: HistoryMode | 'selected' | 'historicalScope' | 'currentScope' | 'recordedGroups'; complete: boolean; expected?: number; evaluated?: number; next?: string
@@ -88,6 +99,7 @@ export type PeriodPage = {
   next?: string; complete: boolean; expected?: number; evaluated?: number
 }
 export type Closure = {
+  full?: boolean
   stage?: Lifecycle['stage']
   revision: number; activeRevision: number; asOf: number; through: number
   state?: 'open' | 'settled' | 'unknown'; applicable?: boolean; complete: boolean
@@ -102,7 +114,7 @@ export function closureLabel(value: Closure) {
   return value.state === 'settled' && value.applicable === true ? 'settled' : 'closureUnknown'
 }
 export function disableProof(value: Closure | undefined, revision: number) {
-  return value?.revision === revision && value.impact?.referenced === false ? value.impact.impactVersion : undefined
+  return value?.revision === revision && !value.full && value.impact?.referenced === false ? value.impact.impactVersion : undefined
 }
 
 export type Impact = {

@@ -3,9 +3,9 @@ import { goalsApi } from '../../api/business-goals'
 import { accessChanged } from './goalAccess'
 import { useGoalObjectLinks } from './useGoalResults'
 import type { Goal, ObjectId, Occurrence } from './model'
-import { originalPart, type OriginalPeriod, type TracePage, reviewRequest, type Review, type ReviewRequest, type ReviewSubjects, type Changes, type Impact, type PeriodPage, type PeriodPart } from './reviews'
+import { originalPart, type OriginalPeriod, type ReviewReturn, type TracePage, reviewRequest, type Review, type ReviewRequest, type ReviewSubjects, type Changes, type Impact, type PeriodPage, type PeriodPart } from './reviews'
 
-export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: () => void, refresh: () => void) {
+export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: () => void, refresh: (location?: ReviewReturn) => void) {
   const calendar = shallowRef<PeriodPage>()
   const selectedPart = shallowRef<PeriodPart>()
   const impact = shallowRef<Impact>()
@@ -22,17 +22,22 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
   const namesError = ref(false)
   const periods = shallowRef<Awaited<ReturnType<typeof goalsApi.pendingPeriods>>>()
   const events = shallowRef<{ items: Occurrence[]; next?: string }>()
+  const originalEvent = shallowRef<Occurrence>()
   const eventQuery = shallowRef<{ resultVersion?: string; reviewId?: string; cursor?: string }>()
   const trace = shallowRef<{ id: string; page: TracePage }>()
   const eventNames = shallowRef(new Map<string, string>())
   const eventLinks = useGoalObjectLinks(() => eventNames.value)
   function clearEvents() {
+    originalEvent.value = undefined
     trace.value = undefined
     events.value = eventQuery.value = undefined
     eventNames.value = new Map()
   }
   const { canOpen, openReference } = useGoalObjectLinks(() => names.value)
+  let away: ReviewReturn | undefined
+  let returnPending = false
   watch(selected, () => {
+    if (!returnPending) away = undefined
     clearEvents()
     impact.value = selectedPart.value = undefined
     changes.value = subjects.value = undefined
@@ -48,7 +53,10 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
   let reload = false
   let active: AbortController | undefined
 
+
   function reset() {
+    away = undefined
+    returnPending = false
     periods.value = calendar.value = range.value = impact.value = selectedPart.value = undefined
     clearEvents()
     active?.abort()
@@ -97,7 +105,10 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
         error.value = write ? 'saveError' : 'refreshResults'
       }
     } finally {
-      if (!signal.aborted) busy.value = saving.value = false
+      if (!signal.aborted) {
+        busy.value = saving.value = false
+        if (returnPending) returned()
+      }
     }
   }
 
@@ -331,15 +342,81 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
     })
   }
 
+  // 同一轮可有出现、变化和恢复多条记录。只记原观察位置，办理凭据随查询重新签发。
+  function observation({ episode, event }: Occurrence) {
+    return { subject: event.subject, episode, startedAt: event.fact?.startedAt, observedAt: event.observedAt, change: event.change }
+  }
+
+  function findEvent(rows: Occurrence[], at: Omit<ReviewReturn, 'goalId'>) {
+    const matches = rows.filter(({ episode, event }) => episode === at.episode && event.subject.type === at.subject?.type &&
+      event.subject.id === at.subject.id && event.observedAt === at.observedAt && event.change === at.change &&
+      event.fact?.startedAt === at.startedAt)
+    return matches.length === 1 ? matches[0] : undefined
+  }
+
+  function leave(report: Review | undefined, subject: ObjectId, event?: Occurrence) {
+    away = { goalId: goal.value.id, report: report?.id, start: report?.progress.periodStart, end: report?.progress.periodEnd,
+      ...(event ? observation(event) : { subject }) }
+  }
+
+  function returned() {
+    if (!away) return
+    if (saving.value) { returnPending = true; return }
+    const location = away
+    reset()
+    refresh(location)
+  }
+
+  async function resume(location: ReviewReturn) {
+    if (location.goalId !== goal.value.id) return
+    const { start, end, report } = location
+    if (!report || start == null || end == null) {
+      if (report) await openReport(report)
+      else await openDeviations()
+      return restoreSubject(location)
+    }
+    open.value = true
+    await byPeriod([start, end])
+    if (!open.value || !calendar.value || location.goalId !== goal.value.id ||
+        range.value?.[0] !== start || range.value[1] !== end) return
+    const parts = calendar.value.items.filter(row => row.start === start && row.end === end)
+      .flatMap(row => row.parts).filter(part => part.effectiveReviewId === report && part.reviewId === report)
+    // 更正、换期或分段后留在原日历供重新选择，不能用最新轮次替代原事项。
+    if (parts.length !== 1) error.value = 'originalChanged'
+    else {
+      await openPart(parts[0], report)
+      await restoreSubject(location)
+    }
+  }
+
+  async function restoreSubject(location: ReviewReturn) {
+    const { subject, report, episode } = location
+    const current = () => open.value && location.goalId === goal.value.id && !error.value && selected.value?.id === report
+    if (!subject || !current()) return
+    const matches = (value: ObjectId) => value.type === subject.type && value.id === subject.id
+    if (episode != null) {
+      if (report) await occurrences(true)
+      if (current() && events.value) {
+        originalEvent.value = findEvent(events.value.items, location)
+        if (!originalEvent.value) error.value = 'originalChanged'
+      }
+    } else if (report) {
+      await showSubjects('first')
+      if (current() && subjects.value && subjects.value.items.filter(row => matches(row.subject)).length !== 1)
+        error.value = 'originalChanged'
+    }
+  }
+
   function openEvent(item: Occurrence) {
     const query = eventQuery.value
-    if (!query || !eventLinks.canOpen(item.event.subject)) return
+    if (!query || !events.value?.items.includes(item) || !eventLinks.canOpen(item.event.subject)) return
     return run(async signal => {
       const page = await goalsApi.occurrences(goal.value.id, query, signal)
-      const match = page.items.find(row => row.episode === item.episode && row.event.observedAt === item.event.observedAt
-        && row.event.subject.type === item.event.subject.type && row.event.subject.id === item.event.subject.id)
-      if (!signal.aborted && match) await eventLinks.openReference(match.event.subject, () => !signal.aborted)
-      else if (!signal.aborted) clearEvents()
+      const match = findEvent(page.items, observation(item))
+      if (match && !signal.aborted) {
+        if (await eventLinks.openReference(match.event.subject, () => !signal.aborted) && !signal.aborted)
+          leave(query.reviewId ? selected.value : undefined, match.event.subject, match)
+      } else if (!signal.aborted) clearEvents()
     })
   }
 
@@ -381,15 +458,16 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
     })
   }
 
-  function openItem(object: ObjectId) {
+  function openItem(object: ObjectId, subject: ObjectId) {
     const row = selected.value
     if (!row || !canOpen(object)) return
     return run(async signal => {
       const page = await goalsApi.reviewSubjects(goal.value.id, row.id, pages.value.at(-1), signal)
-      if (!signal.aborted && page.items.some(item => [item.subject, item.witness, item.assessed, ...item.handling || []]
+      if (!signal.aborted && page.items.some(item => item.subject.type === subject.type && item.subject.id === subject.id &&
+        [item.subject, item.witness, item.assessed, ...item.handling || []]
         .some(ref => ref?.type === object.type && ref.id === object.id))) {
-        await openReference(object, () => !signal.aborted)
-      }
+        if (await openReference(object, () => !signal.aborted) && !signal.aborted) leave(row, subject)
+      } else if (!signal.aborted) throw new Error('Original report changed')
     })
   }
 
@@ -427,6 +505,6 @@ export function useGoalReviews(goal: Ref<Goal>, editable: Ref<boolean>, denied: 
     })
   }
 
-  return { canPreview, openDeviations, openOriginal, openReport, calendar, range, byPeriod, selectedPart, openPart, fill, impact, previewChange, open, show, close, periods, pendingPeriods, openPeriod, events, eventQuery, eventNames, eventLinks, occurrences, trace, showTrace, targeted, recheck, openEvent, busy, saving, error, selected, previous, select, items, next, writable, request,
+  return { returned, resume, canPreview, openDeviations, openOriginal, openReport, calendar, range, byPeriod, selectedPart, openPart, fill, impact, previewChange, open, show, close, periods, pendingPeriods, openPeriod, events, originalEvent, eventQuery, eventNames, eventLinks, occurrences, trace, showTrace, targeted, recheck, openEvent, busy, saving, error, selected, previous, select, items, next, writable, request,
     correcting, reason, save, compare, changes, compareChanges, download, subjects, pages, names, namesError, showSubjects, canOpen, openItem }
 }

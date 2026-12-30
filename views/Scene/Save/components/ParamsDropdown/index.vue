@@ -74,11 +74,13 @@
                   v-if="(item.key === 'upper' ? metricOptions : options).length"
                 >
 <!--                  <j-scrollbar height="200">-->
-                    <a-tree
+                    <AutoTree
                       v-model:expandedKeys="treeOpenKeys"
                       :selectedKeys="myValue ? [myValue] : []"
                       :treeData="item.key === 'upper' ? metricOptions : options"
                       :virtual="true"
+                      :show-line="{ showLeafIcon: false }"
+                      density="compact"
                       :fieldNames="{ key: treeKey }"
                       style="width: auto;height: 350px;overflow: auto"
                       @select="treeSelect"
@@ -94,7 +96,7 @@
                           </div>
                         </a-space>
                       </template>
-                    </a-tree>
+                    </AutoTree>
 <!--                  </j-scrollbar>-->
                 </div>
                 <div class="scene-select-empty" v-else>

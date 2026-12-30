@@ -543,3 +543,22 @@ test('only the three requested chart headings show help and each time selector r
   assert.deepEqual(charts.map(range=>range.props.value),['yesterday','7d','today'])
   assert.equal(state.calls.length,0)
 })
+
+test('quick start panel styles use shell tokens without legacy gradients, hex colors, or transition all', async () => {
+  const source = await readFile(resolve(root, 'visDashboard/AlarmCenter/components/AlarmQuickStartPanel.vue'), 'utf8')
+  const style = source.slice(source.indexOf('<style'), source.lastIndexOf('</style>'))
+  assert(style.startsWith('<style scoped lang="less">'))
+  for (const token of ['--shell-surface-subtle', '--shell-accent-sky-bg', '--shell-accent-sky-ink', '--shell-input-focus-border']) {
+    assert(style.includes(`var(${token})`), token)
+  }
+  assert.equal(style.includes('linear-gradient('), false)
+  assert.equal(style.includes('--jet-theme-'), false)
+  assert.equal(/transition\s*:\s*all\b/.test(style), false)
+  assert.equal(/#[0-9a-fA-F]{3,8}\b/.test(style), false)
+  assert(style.includes('.alarm-quick-action:last-child:nth-child(odd)'))
+  assert(style.includes('grid-column: 1 / -1'))
+  assert(style.includes('@container alarm-widget (max-width: 480px)'))
+  const template = source.slice(source.indexOf('<template'), source.indexOf('</template>')).replace(/\s+/g, ' ')
+  assert(template.includes('<button type="button" class="alarm-quick-navigation"'))
+  assert.equal(/<a-button\b[^>]*alarm-quick-navigation/.test(template), false)
+})

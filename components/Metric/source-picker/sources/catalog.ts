@@ -82,12 +82,12 @@ export function sourceItems(methods:SourceMethod[]):SourceItem[] {
   return [...groups.values()]
 }
 
-/** 搜索跨分组，建议范围只过滤展示；已有选择始终保留在目录中。 */
+/** 建议范围只过滤展示；显式对象属性沿属性语义推荐，仍保留原业务查询映射。已有选择始终保留。 */
 export function sourceGroups(items:SourceItem[], keyword:string, suggestions:string[], all:boolean, selectedKey:string) {
   const groups = new Map<string,SourceItem[]>()
   const search = keyword.trim().toLocaleLowerCase()
   for (const item of items) {
-    if (!all && suggestions.length && item.key !== selectedKey && !item.methods.some(method=>suggestions.includes(method.kind))) continue
+    if (!all && suggestions.length && item.key !== selectedKey && !item.methods.some(method=>suggestions.includes(method.kind) || method.capability?.kind === 'property' && suggestions.includes('property'))) continue
     if (search && !`${item.name} ${item.group || ''} ${item.methods.map(method=>`${method.id} ${method.description || ''}`).join(' ')}`.toLocaleLowerCase().includes(search)) continue
     const key = item.group || ''
     if (!groups.has(key)) groups.set(key,[])

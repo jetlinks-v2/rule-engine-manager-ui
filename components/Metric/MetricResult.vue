@@ -27,12 +27,16 @@
       </template>
       </a-spin>
       </MetricHistoryView>
-      <section v-if="configuration && sourceTemplate && output" class="metric-result__process">
-        <MetricExecutionProcess :template="sourceTemplate" :output="output" :value="processValue" :observation="execution">
+      <section v-if="configuration && output && (sourceTemplate || template)" class="metric-result__process">
+        <MetricExecutionProcess :template="sourceTemplate || template!" :output="output" :value="processValue" :observation="execution">
           <template #selection><strong>{{ t('executionProcess') }}</strong><time v-if="processValue">{{ t('evidenceComputedAt') }} {{ time(resultTime(processValue)) }}</time><small v-else>{{ t('executionSelectRecord') }}</small><a-button v-if="pinned" type="text" size="small" @click="followLatest"><AIcon type="UndoOutlined" />{{ t('executionFollowLatest') }}</a-button></template>
         </MetricExecutionProcess>
-        <MetricSourceIssues :value="processValue" :template="sourceTemplate" :configuration="configuration" :disabled="configuration.state === 'disabled'" :editable="canEdit" @edit-source="emit('editSource',$event)" />
-        <MetricLineage definitions-only :configuration="configuration" :template="sourceTemplate" :output="output" :context="context" :value="processValue" />
+        <MetricSourceIssues v-if="processValue" :value="processValue" :template="sourceTemplate || template" :configuration="matchingSourceConfiguration" :disabled="configuration.state === 'disabled'" :editable="canEdit" @edit-source="emit('editSource',$event)" />
+        <MetricLineage v-if="matchingSourceConfiguration || (configuration && !template?.inputDefinitions.length)" definitions-only :configuration="matchingSourceConfiguration || configuration!" :template="sourceTemplate || template!" :output="output" :context="context" :value="processValue" />
+        <a-skeleton v-if="showSourceStatus && sourceLoading && !matchingSourceConfiguration" active :title="false" :paragraph="{ rows:1 }" />
+        <div v-else-if="showSourceStatus && sourceUnavailable" class="metric-result__source-unavailable">
+          <small>{{ t('sourceDetailUnavailable') }}</small><a-button type="link" size="small" @click="retrySource">{{ t('retry') }}</a-button>
+        </div>
       </section>
       <MetricDisclosure v-if="processValue && !intervals && !recordHistory" :title="t('dataDetails')" icon="DatabaseOutlined"><MetricValueView :value="processValue" :output="output" :unit="output?.unit" :settings="settings" :labels="labels" /></MetricDisclosure>
       <MetricDisclosure :title="t('runtimeDiagnostics')" icon="DashboardOutlined"><MetricRuntimeFeedback :runtime="runtime" :has-value="!!current" :disabled="configuration?.state === 'disabled'" /></MetricDisclosure>
@@ -64,6 +68,7 @@ import { metricHistoryKey } from './useMetricTrends'
 import { useMetricResult } from './useMetricResult'
 import { useMetricExecution } from './useMetricExecution'
 import { useMetricSourceTemplate } from './useMetricSourceTemplate'
+import { useMetricSourceConfiguration } from './useMetricSourceConfiguration'
 import { metricInputDisplayUnit, statisticMessages } from './statisticPresentation'
 import { metricCardReading, metricResultFacts } from './resultSummary'
 import { metricOutputWithStorage, metricStorageMode } from './outputStorage'
@@ -108,7 +113,16 @@ function selectHistory(entry:HistoryEntry|undefined, fixed:boolean) {
 }
 function followLatest() { pinned.value = false; selection.value = undefined; selectionReset.value++ }
 watch(historyQueryKey,followLatest)
-const sourceTemplate = useMetricSourceTemplate(toRef(props,'template'),configuration,toRef(props,'context'),computed(()=>!inaccessible.value))
+const sourceActive = computed(() => !inaccessible.value)
+const { configuration: sourceConfiguration, unavailable: sourceUnavailable, loading: sourceLoading, retry: retrySource } = useMetricSourceConfiguration(toRef(props,'reference'),toRef(props,'template'),configuration,undefined,sourceActive)
+// 历史快照仍可查看；不能拿改绑后的映射解释旧记录。无版本的已选历史点也不借用当前映射。
+const showSourceStatus = computed(() => {
+  const version = processValue.value?.dataVersion
+  return version ? version === configuration.value?.dataVersion : !pinned.value
+})
+const sameDataVersion = (left?: string, right?: string) => (left || '') === (right || '')
+const matchingSourceConfiguration = computed(() => showSourceStatus.value && sameDataVersion(sourceConfiguration.value?.dataVersion, configuration.value?.dataVersion) ? sourceConfiguration.value : undefined)
+const sourceTemplate = useMetricSourceTemplate(toRef(props,'template'),matchingSourceConfiguration,toRef(props,'context'),sourceActive)
 const readingUnit = computed(() => props.output?.unit || (!pinned.value && (!processValue.value?.dataVersion || processValue.value.dataVersion === configuration.value?.dataVersion)
   ? metricInputDisplayUnit(props.output,sourceTemplate.value,t) : undefined))
 watch(provider, () => { extensionFailed.value = false })
@@ -130,4 +144,5 @@ watch(provider, () => { extensionFailed.value = false })
 .metric-result__process { border-top:1px solid var(--line); padding-top:6px; display:grid; gap:6px; min-width:0 }
 .metric-result__process strong { font-size:13px; font-weight:500; color:var(--ink-2) }
 .metric-result__history-loading { min-height:240px; padding:16px 0 }
+.metric-result__source-unavailable { display:flex; align-items:center; flex-wrap:wrap; gap:4px; color:var(--ink-3); font-size:var(--fs-12,12px); line-height:1.7 }
 </style>

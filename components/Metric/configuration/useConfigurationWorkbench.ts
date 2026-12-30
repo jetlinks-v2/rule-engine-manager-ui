@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, ref, shallowRef, watch, type Ref } from 'vue'
 import { metricApi } from '../api'
+import { createUuid } from '@jetlinks-web-core/utils/uuid'
 import { copy, editableParameters, errorText } from '../service'
 import { effectiveParameterValue } from '../parameterPresentation'
 import { configurationApi, type ConfigurationCell, type ConfigurationPage, type ConfigurationRow, type ObjectConfigurationPage } from './api'
@@ -93,7 +94,7 @@ export function useConfigurationWorkbench(types:Ref<MetricObjectType[]>, editabl
     try { template = await metricApi.configTemplate(source.id!) }
     catch(cause) { if(token===generation)error.value = errorText(cause); return }
     if(token!==generation || detail.value?.row.id !== row.id)return
-    const draft = {...copy(source),id:undefined,ownerType:type.value,ownerId:row.id,targetType:type.value,targetId:row.id,scope:'single' as const,revision:0,state:'disabled' as const,slot:crypto.randomUUID()}
+    const draft = {...copy(source),id:undefined,ownerType:type.value,ownerId:row.id,targetType:type.value,targetId:row.id,scope:'single' as const,revision:0,state:'disabled' as const,slot:createUuid()}
     delete draft.applicationKey; delete draft.dataVersion; delete draft.enabledAt
     editor.value = {context:{ownerType:type.value,ownerId:row.id,label:row.name,targetType:type.value,targetId:row.id,editable:true,preferenceScope:preferenceScope.value},configuration:draft,template,
       ...(source.applicationKey ? {adjustment:{id:source.id!,revision:source.revision}} : {})}

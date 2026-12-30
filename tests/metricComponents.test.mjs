@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { defineComponent, effectScope, h, inject, provide, onUnmounted, reactive, ref, nextTick, toRaw } from 'vue'
-import { useEventListener, onClickOutside, useIntervalFn } from '@vueuse/core'
+import { useEventListener, onClickOutside, useIntervalFn, createSharedComposable, useTimestamp } from '@vueuse/core'
 import { theme, Empty } from 'ant-design-vue'
 import { resolve } from 'node:path'
 import { reportRegistryLogs, createMetricLoader, createMetricRenderer, flush, walk, textContent, sourceRoot } from './helpers/metricRuntime.mjs'
@@ -51,7 +51,7 @@ const componentStubs = {
         'aria-label': props.label || 'collapsePanel', onClick: () => emit('toggle') }),
     }),
   },
-  '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, useIntersectionObserver:(_element,callback)=>{endObservers.push(callback);return{stop(){}}}, useDocumentVisibility:()=>ref('visible'), useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
+  '@vueuse/core': { useEventListener, onClickOutside, useIntervalFn, createSharedComposable, useTimestamp, useIntersectionObserver:(_element,callback)=>{endObservers.push(callback);return{stop(){}}}, useDocumentVisibility:()=>ref('visible'), useMediaQuery: () => editorNarrow, useElementSize: () => ({ width:workspaceWidth, height:ref(800) }) },
   '@jetlinks-web-core/utils/consts': { isSubApp: false },
   'vue-i18n': { useI18n: () => ({ t: (key, values) => key === 'confirmDeleteTemplateVersion' ? `${key}:${values.name}:${values.version}` : key, locale: ref('zh'), mergeLocaleMessage() {} }) },
   'ant-design-vue': { theme, Empty, Modal: { confirm: value => { confirmations.push(value);return { destroy() {} } } }, notification: { error: value => notifications.push(value) } },
@@ -1110,6 +1110,72 @@ test('来源详情仅展示当前输出实际引用的输入与计算，不夹�
   } finally { view.close() }
 })
 
+test('详情只用版本匹配的完整配置展示来源血缘，历史选点不会借用当前映射',async()=>{
+  defaults();moduleRegistry.clear()
+  const Result=load('components/Metric/MetricResult.vue').default
+  const model={...template,inputDefinitions:[{id:'cpu',name:'CPU'}],definitions:[{id:'score',name:'Score',type:'composite',expression:'cpu',dependsOn:['cpu']}],outputs:[{metricId:'score',label:'Score',publish:true}]}
+  const output=model.outputs[0],current={...value,metricId:'score',value:10,resultId:'v1',dataVersion:'v1',evaluationTime:Date.now()-1000}
+  const historical={...current,value:8,resultId:'v0',dataVersion:'v0',evaluationTime:Date.now()-2000}
+  const projection={...config,dataVersion:'v1',templateVersion:'1'}
+  const full={...projection,inputMappings:{cpu:{kind:'property',thingType:'device',thingId:'device-a',id:'cpuSystemUsage'}}}
+  const original=api.getConfig;let reads=0
+  api.getConfig=async()=>++reads===1?projection:full
+  api.latest=async()=>[{configId:'c',outputs:{score:current}}]
+  api.history=async()=>[current,historical]
+  const view=mount(Result,{reference:{configId:'c',outputId:'score',targetType:'device',targetId:'device-a'},latest:{configId:'c',outputs:{score:current}},output,template:model})
+  const process=()=>walk(view.root,node=>node.props.class==='metric-result__process')[0]
+  try{
+    await flush();await flush()
+    assert.equal(reads,2,'result projection is followed by one complete source configuration read')
+    assert.match(textContent(process()),/cpuSystemUsage/)
+    assert.doesNotMatch(textContent(process()),/notBound/)
+    const chart=nodes(view.root,'chart')[0]
+    assert.ok(chart)
+    const index=chart.props.option.series[0].data.findIndex(point=>point[0]===historical.evaluationTime)
+    assert.notEqual(index,-1)
+    chart.props.events.click({seriesIndex:0,dataIndex:index});await flush();await flush()
+    assert.doesNotMatch(textContent(process()),/cpuSystemUsage/,'historical v0 cannot borrow the current v1 mapping')
+  }finally{view.close();api.getConfig=original;moduleRegistry.clear()}
+})
+
+test('详情补读来源配置失败时显示重试且无输入模板时不补读',async()=>{
+  defaults();moduleRegistry.clear()
+  const Result=load('components/Metric/MetricResult.vue').default
+  const model={...template,inputDefinitions:[{id:'cpu',name:'CPU'}],definitions:[{id:'score',name:'Score',type:'composite',expression:'cpu',dependsOn:['cpu']}],outputs:[{metricId:'score',label:'Score'}]}
+  const output=model.outputs[0],sample={...value,metricId:'score',value:0,status:'invalid',resultId:'failed',dataVersion:'v1',quality:{valid:false,attributes:{inputIssues:[{inputId:'cpu',reason:'inputInvalid',required:true}]}}}
+  const projection={...config,dataVersion:'v1'}
+  const original=api.getConfig;let reads=0
+  api.getConfig=async()=>{reads++;if(reads===1)return projection;throw Error('403')}
+  api.latest=async()=>[{configId:'c',outputs:{score:sample}}]
+  const view=mount(Result,{reference:{configId:'c',outputId:'score',targetType:'device',targetId:'device-a'},latest:{configId:'c',outputs:{score:sample}},output,template:model})
+  try{
+    await flush();await flush()
+    assert.equal(reads,2)
+    assert.ok(nodes(view.root,'a-button').some(node=>textContent(node).includes('retry')))
+    assert.ok(textContent(view.root).includes('sourceDetailUnavailable'))
+    const processText=textContent(walk(view.root,node=>node.props.class==='metric-result__process')[0])
+    assert.match(processText,/issueUnavailable/,'MetricSourceIssues displays the diagnostic')
+    assert.doesNotMatch(processText,/notBound/)
+    const summaryValue=walk(view.root,node=>String(node.props.class).split(' ').includes('metric-value--summary'))[0]
+    assert.ok(summaryValue)
+    assert.doesNotMatch(textContent(summaryValue),/issueUnavailable/,'the top summary does not duplicate the source diagnostic')
+    const sourceRetry=nodes(view.root,'a-button').find(node=>textContent(node).includes('retry'))
+    await click(sourceRetry);assert.equal(reads,3)
+  }finally{view.close();api.getConfig=original;moduleRegistry.clear()}
+
+  defaults();moduleRegistry.clear();let noInputReads=0
+  const originalNoInput=api.getConfig
+  api.getConfig=async(...args)=>{noInputReads++;return originalNoInput(...args)}
+  const noInputModel={...template,definitions:[{id:'value',name:'Value',type:'composite',expression:'1'}]}
+  const noInput=mount(Result,{reference:{configId:'c',outputId:'value'},latest:{configId:'c',outputs:{value}},output:noInputModel.outputs[0],template:noInputModel})
+  try{
+    await flush();await flush()
+    assert.equal(noInputReads,1,'only the normal result configuration read occurs')
+    assert.ok(walk(noInput.root,node=>node.props.class==='metric-result__process').length)
+    assert.doesNotMatch(textContent(walk(noInput.root,node=>node.props.class==='metric-result__process')[0]),/notBound/)
+  }finally{noInput.close();api.getConfig=originalNoInput;moduleRegistry.clear()}
+})
+
 test('结果解释展示执行快照、输入时间与默认值，当前参数变化不替换历史依据', async () => {
   const spec = { ...template, parameters:{ limit:999 }, parameterDefinitions:[{ id:'limit',name:'Threshold',valueType:{type:'int'} }],
     inputDefinitions:[{ id:'cpu',name:'CPU' }], definitions:[{id:'score',inputs:[{id:'reading',metricId:'cpu'}]}] }
@@ -2090,10 +2156,10 @@ test('聚合、成员和本级视图共享一个公共导航入口并保留对�
   try{
     await flush();navigators.get('line')({ownerId:'a',label:'Line A'});await flush()
     assert.equal(findText(view.root,'a-button','viewCurrent'),undefined,'results are the initial task')
-    await openNavigation();nodes(view.root,'a-menu').find(node=>node.props.class==='metric-scope-panel__view-menu').props.onClick({key:'overview'});await ready;await flush()
+    await openNavigation();nodes(view.root,'a-segmented').find(node=>node.props.class==='metric-scope-panel__view-switch').props.onChange('overview');await ready;await flush()
     assert.ok(findText(view.root,'a-button','viewCurrent'));await openNavigation()
-    nodes(view.root,'a-menu').find(node=>node.props.class==='metric-scope-panel__view-menu').props.onClick({key:'metrics'});await flush();await openNavigation()
-    nodes(view.root,'a-menu').find(node=>node.props.class==='metric-scope-panel__view-menu').props.onClick({key:'overview'});await flush()
+    nodes(view.root,'a-segmented').find(node=>node.props.class==='metric-scope-panel__view-switch').props.onChange('metrics');await flush();await openNavigation()
+    nodes(view.root,'a-segmented').find(node=>node.props.class==='metric-scope-panel__view-switch').props.onChange('overview');await flush()
     await click(findText(view.root,'a-button','viewCurrent'));await openNavigation()
     assert.ok(findText(view.root,'a-button','backOverview'))
     navigationCollapsed.value=false;await flush()
@@ -3257,6 +3323,38 @@ test('指标数值编辑去除补齐零但保留输入文本和元数据精度�
   } finally { view.close() }
 })
 
+test('缺值时详情和历史优先解释输入，部分结果保留不足覆盖和零读数', async () => {
+  const reading=reactive({metricId:'value',value:null,status:'invalid',reason:'noValue',quality:{valid:false,coverage:1,
+    attributes:{inputIssues:[{inputId:'sensor',reason:'optionalInputMissing'}]}}})
+  const source={...template,inputDefinitions:[{id:'sensor',name:'参考测点'}]}
+  const detail=mount(load('components/Metric/MetricValue.vue').default,{value:reading,template:source})
+  const record=mount(load('components/Metric/history/MetricHistoryRecord.vue').default,{
+    entry:{kind:'record',key:'a',value:reading,time:1000},template:source,label:'结果',missing:false,count:1,position:0,
+  })
+  try {
+    await flush()
+    for (const view of [detail,record]) {
+      assert.match(textContent(view.root),/参考测点：issueMissing/)
+      assert.doesNotMatch(textContent(view.root),/100%/)
+    }
+    Object.assign(reading,{value:0,status:'partial',reason:'optionalInputMissing'})
+    reading.quality.valid=true
+    await flush()
+    for (const view of [detail,record]) assert.doesNotMatch(textContent(view.root),/100%/)
+    for (const [coverage, expected] of [[2879/2880, '>99.9%'], [1/2880, '<0.1%'], [0, '0%']]) {
+      reading.quality.coverage=coverage
+      await flush()
+      for (const view of [detail,record]) assert.ok(textContent(view.root).includes('coverage ' + expected))
+    }
+    reading.quality.coverage=.4
+    await flush()
+    for (const view of [detail,record]) assert.match(textContent(view.root),/40%/)
+    Object.assign(reading,{status:'success',reason:null,quality:{valid:true,coverage:1}})
+    await flush()
+    for (const view of [detail,record]) assert.match(textContent(view.root),/100%/)
+  } finally { record.close(); detail.close() }
+})
+
 test('真实值组件格式覆盖与共享质量/实际区间不被专用内容遮蔽', async () => {
   const Value = load('components/Metric/MetricValue.vue').default
   const props = reactive({ value: { ...value, inputTimeStart: 100, inputTimeEnd: 200, evaluationTime: 300, quality: { valid: true, coverage: 0 } }, unit: 'kW', settings: { decimals: 2 }, compact: true, disabled: false })
@@ -3453,7 +3551,7 @@ test('真实Panel轮询展示服务端过期与独立装载反馈，旧值和真
   defaults(); moduleRegistry.clear()
   const props = reactive({ context: { ownerType: 'line', ownerId: 'a', editable: true } })
   let runtime = { nodeId: 'node-a', state: 'loaded', lastSuccessTime: 100 }
-  let observed = { ...value, quality: { valid: true, attributes: { validUntil: 2000 } } }
+  let observed = { ...value, quality: { valid: true, attributes: { validUntil: Date.now() + 60000 } } }
   let empty = false
   const saved = []
   api.latest = async ids => ids.map(configId => ({ configId, outputs: empty ? {} : { value: observed }, ...(runtime ? { runtime } : {}) }))
@@ -3683,4 +3781,50 @@ test('紧凑质量反馈使用带完整说明的图标，详情和错误仍保�
     assert.equal(icons().length, 0); assert.ok(textContent(view.root).includes('issueNoResult'))
     props.disabled = true; await flush(); assert.equal(icons().length, 0)
   } finally { view.close() }
+})
+
+test('实时读数越过有效期后时间提示、状态色和状态优先概览同步降级', async () => {
+  const now = ref(1000)
+  const local = createMetricLoader({
+    ...componentStubs,
+    '@vueuse/core': { ...componentStubs['@vueuse/core'], useTimestamp: () => now },
+  })
+  const Card = local('components/Metric/extensions/MetricCardContent.vue').default
+  const output = {metricId:'state',label:'状态',valueType:'enum',persist:false}
+  const level = {...output,metricId:'level'}
+  const model = {...template,outputs:[output,level],definitions:[output,level].map(item=>({
+    id:item.metricId,resultType:{type:'enum',elements:[{value:2,text:'运行中',icon:'color:#00ee77'}]}
+  }))}
+  const sample = {metricId:'state',value:2,status:'success',evaluationTime:900,quality:{valid:true,attributes:{validUntil:1000}}}
+  const props = {template:model,context:{},configuration:config,output,value:sample,deviceDetail:true}
+  const normal = mount(Card,props)
+  const overview = mount(Card,{...props,overview:true,relatedResults:{level:{...sample,metricId:'level'}},
+    output:{...output,options:{cardReading:{levelFirst:true,levelOutput:'level'}}}})
+  const titles = () => nodes(normal.root,'a-tooltip').map(node=>node.props.title)
+  try {
+    await flush()
+    assert.ok(titles().some(s=>s?.endsWith(' · valid')))
+    assert.ok(nodes(normal.root,'strong').some(n=>n.props.class==='has-state-color'))
+    assert.ok(nodes(overview.root,'strong').some(n=>n.props.class==='metric-value__primary-state'))
+    now.value=1001; await flush()
+    assert.ok(titles().some(s=>s?.endsWith(' · inputExpired')))
+    assert.ok(!nodes(normal.root,'strong').some(n=>n.props.class==='has-state-color'))
+    assert.match(textContent(overview.root),/lastKnownResult/)
+    assert.equal(sample.quality.stale,undefined)
+  } finally { overview.close(); normal.close() }
+})
+
+test('卡片自动恢复时保留曲线并提示连接状态，停止恢复才展示历史失败', () => {
+  const Card = load('components/Metric/extensions/MetricCardContent.vue').default
+  const output = { metricId:'reading', valueType:'double' }
+  const values = [0,1].map((value, i) => ({ metricId:'reading', value, evaluationTime:1100+i*100 }))
+  for (const retrying of [true, false]) {
+    const view = mount(Card, { context:{}, configuration:config, deviceDetail:true, value:values[1],
+      template:{ ...template, outputs:[output] }, output, history:{ bounds:[1000,4000], values, loading:false, error:'offline', retrying } })
+    try {
+      assert.match(textContent(view.root), retrying ? /reconnecting/ : /historyFailed/)
+      assert.doesNotMatch(textContent(view.root), retrying ? /historyFailed/ : /reconnecting/)
+      assert.equal(walk(view.root, node => node.props.class === 'metric-trend-mini__plot').length, Number(retrying))
+    } finally { view.close() }
+  }
 })

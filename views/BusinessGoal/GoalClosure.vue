@@ -26,6 +26,10 @@
           <a-alert v-if="!result.impact.referenced" type="warning" show-icon :message="t('stopEffect')" />
         </template>
         <template v-if="!stopping && goal">
+          <a-button v-if="fullEnabled && !result.full && result.restrictions.includes('more')" :disabled="busy"
+                    @click="load(undefined, true)">{{ t('fullClosure') }}</a-button>
+          <a-button v-if="result.full" :disabled="busy" @click="load()">{{ t('closure') }}</a-button>
+          <strong v-if="result.full && result.complete && result.items.length">{{ t('earliestOpen') }}</strong>
           <div v-for="row in result.items" :key="row.start + '/' + row.end">
             <strong>{{ local(row.start) }} – {{ local(row.end) }}</strong>
             <div v-for="part in row.parts" :key="[part.revision,part.sourceRevision,part.from].join('/')">
@@ -45,7 +49,7 @@
     </template>
   </a-modal>
   <GoalReviews v-if="goal && drill" :key="drill.sequence" :goal="goal" :original="drill.original" :deviations="!drill.original"
-               :busy="false" :editable="editable" @denied="deny" @refresh="refresh" />
+               :busy="false" :editable="editable" :follow-enabled="followEnabled" @follow="follow" @denied="deny" @refresh="refresh" />
 </template>
 
 <script setup lang="ts">
@@ -56,10 +60,11 @@ import { messages } from './messages'
 import { accessChanged } from './goalAccess'
 import { closureLabel, disableProof, type Closure, type OriginalPeriod, type PeriodPage, type PeriodPart } from './reviews'
 import type { Goal } from './model'
+import type { ActionReview, ReviewReturn } from './reviews'
 import GoalReviews from './GoalReviews.vue'
 
-const props = defineProps<{ id: string; revision: number; goal?: Goal; name?: string; editable: boolean; disabled: boolean }>()
-const emit = defineEmits<{ refresh: []; denied: [] }>()
+const props = defineProps<{ id: string; revision: number; goal?: Goal; name?: string; editable: boolean; disabled: boolean; fullEnabled?: boolean; followEnabled?: boolean }>()
+const emit = defineEmits<{ refresh: [location?: ReviewReturn]; denied: []; follow: [action: ActionReview] }>()
 const { t, locale } = useI18n({ useScope: 'local', messages })
 const local = (at: number) => new Date(at).toLocaleString(locale.value)
 const visible = ref(false)
@@ -79,8 +84,9 @@ function close() {
   visible.value = busy.value = error.value = false
 }
 function deny() { close(); emit('denied') }
-function refresh() { close(); emit('refresh') }
-watch(() => [props.id, props.revision, props.editable, props.goal], close)
+function follow(input: ActionReview) { close(); emit('follow', input) }
+function refresh(location?: ReviewReturn) { close(); emit('refresh', location) }
+watch(() => [props.id, props.revision, props.editable, props.goal, props.fullEnabled], close)
 onScopeDispose(close)
 function show(disable: boolean) {
   close()
@@ -88,16 +94,18 @@ function show(disable: boolean) {
   visible.value = true
   return load()
 }
-async function load(cursor?: string) {
+async function load(cursor?: string, full = false) {
+  if (full && (stopping.value || cursor || !props.fullEnabled)) return
   active?.abort()
   const { signal } = active = new AbortController()
   busy.value = true
   error.value = false
   result.value = undefined
   try {
-    const page = await goalsApi.closure(props.id, stopping.value ? 'disable' : 'summary', cursor, signal)
+    const page = await goalsApi.closure(props.id, stopping.value ? 'disable' : 'summary', cursor, signal, full)
     if (signal.aborted) return
     if (page.revision !== props.revision || (stopping.value && !page.impact)) { refresh(); return }
+    if (full !== !!page.full || (full && (page.impact || page.next))) { error.value = true; return }
     result.value = page
   } catch (failure) {
     if (!signal.aborted) {

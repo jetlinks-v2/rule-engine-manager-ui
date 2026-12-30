@@ -18,6 +18,19 @@ export function metricState(value?: MetricValue): { key: string; tone: MetricTon
   if (value.quality?.valid !== true) return { key: 'unknownQuality', tone: 'default' }
   return { key: 'valid', tone: 'success' }
 }
+/** 覆盖率说明参与计算的样本。缺值或部分结果不能用满覆盖暗示数据齐全。 */
+export function metricReadingCoverageText(value: MetricValue | undefined, locale: string): string | undefined {
+  const coverage = value?.quality?.coverage
+  if (value?.value == null || value.status === 'invalid' || value.quality?.valid === false
+    || typeof coverage !== 'number' || !Number.isFinite(coverage) || coverage < 0 || coverage > 1) return
+  if (value.status === 'partial' && coverage === 1) return
+  const percent = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 })
+  // 按 0.1% 展示时，只有实际为空或全满才显示 0% 或 100%。
+  const step = 0.001
+  if (coverage > 0 && coverage < step) return '<' + percent.format(step)
+  if (coverage < 1 && coverage > 1 - step) return '>' + percent.format(1 - step)
+  return percent.format(coverage)
+}
 export function metricValueText(value: unknown): string {
   if (value === null || value === undefined) return '—'
   if (typeof value === 'number') return Number.isFinite(value) ? new Intl.NumberFormat(undefined, { maximumSignificantDigits: 8 }).format(value) : '—'
@@ -59,16 +72,21 @@ export function metricSampleInterval(template:MetricTemplate | undefined,outputI
   const seconds = window?.emitPolicy === 'onSchedule' ? durationSeconds(window.emitInterval) : undefined
   return seconds && seconds > 0 ? seconds * 1000 : undefined
 }
+export function metricValidUntil(value?: MetricValue) {
+  const until = value?.quality?.attributes?.validUntil
+  return typeof until === 'number' && Number.isFinite(until) ? until : undefined
+}
+
 export function metricChartPoints(values: MetricValue[],sampleInterval?:number): Array<[number, number | null]> {
-  const points = values.filter(value => Number.isFinite(resultTime(value)))
-    .map(value => {
-      // 精确 JSON 解析会将高精度小数保留为字符串，仅绘图坐标转换为 number。
-      const reading = typeof value.value === 'number' || typeof value.value === 'string' && value.value.trim() !== ''
-        ? Number(value.value) : NaN
-      return [resultTime(value)!, ['valid', 'unknownQuality', 'estimatedInput', 'optionalInputMissing'].includes(metricState(value).key)
-        && Number.isFinite(reading) ? reading : null] as [number, number | null]
-    })
-    .sort((left, right) => left[0] - right[0])
+  const ordered = values.filter(value => Number.isFinite(resultTime(value)))
+    .sort((left, right) => resultTime(left)! - resultTime(right)!)
+  const points = ordered.map(value => {
+    // 精确 JSON 解析会将高精度小数保留为字符串，仅绘图坐标转换为 number。
+    const reading = typeof value.value === 'number' || typeof value.value === 'string' && value.value.trim() !== ''
+      ? Number(value.value) : NaN
+    return [resultTime(value)!, ['valid', 'unknownQuality', 'estimatedInput', 'optionalInputMissing'].includes(metricState(value).key)
+      && Number.isFinite(reading) ? reading : null] as [number, number | null]
+  })
   const deltas = points.slice(1).map((point,index)=>point[0] - points[index][0]).filter(delta=>delta > 0).sort((a,b)=>a-b)
   const median = deltas[Math.floor(deltas.length / 2)]
   // 至少五个间隔且四分之三接近中位数；稀疏、不规则事件不推断采样周期。
@@ -77,7 +95,12 @@ export function metricChartPoints(values: MetricValue[],sampleInterval?:number):
   const result:Array<[number,number | null]> = []
   points.forEach((point,index)=>{
     const previous = points[index - 1]
-    if (previous && previous[1] !== null && point[1] !== null && point[0] - previous[0] > gap) result.push([previous[0] + (point[0] - previous[0]) / 2,null])
+    if (previous && previous[1] !== null && point[1] !== null) {
+      const until = metricValidUntil(ordered[index - 1])
+      if (point[0] - previous[0] > gap || (until !== undefined && point[0] > until)) {
+        result.push([previous[0] + (point[0] - previous[0]) / 2, null])
+      }
+    }
     result.push(point)
   })
   return result

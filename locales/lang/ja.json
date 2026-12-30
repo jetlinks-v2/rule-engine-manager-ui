@@ -2092,6 +2092,8 @@
   "IotSceneLinkage.action.search": "検索",
   "IotSceneLinkage.action.loadMore": "さらに読み込む",
   "IotSceneLinkage.action.viewDetail": "詳細を表示",
+  "IotSceneLinkage.action.viewErrorLog": "エラーログを表示",
+  "IotSceneLinkage.action.hideErrorLog": "エラーログを閉じる",
   "IotSceneLinkage.action.preview": "プレビュー",
   "IotSceneLinkage.action.collapse": "折りたたむ",
   "IotSceneLinkage.title.recordDetail": "実行詳細",

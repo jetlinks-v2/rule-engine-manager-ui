@@ -60,11 +60,11 @@ test('继承owner与显式owner合并；本轮合成父壳也参与ID碰撞检�
   assert.ok(result.issues.some(issue => issue.type === 'id-collision' && issue.sourceCode === 'other-leaf'))
 })
 
-test('只替换旧默认分组名，保留租户自定义分组名及跨owner同code节点', () => {
+test('保留后端返回的分组名称，隔离跨owner同code节点', () => {
   const declaration = { ...parent, options: { previousNames: ['规则引擎', 'Rule Engine'] }, children: [leaf] }
-  const defaults = reconcileAuthorizedMenuLayout([{ ...declaration, name: '规则引擎' }], [declaration])
-  assert.equal(defaults.menus[0].name, parent.name)
-  const custom = reconcileAuthorizedMenuLayout([{ ...declaration, name: 'Tenant title' }], [declaration])
+  const preserved = reconcileAuthorizedMenuLayout([{ ...declaration, name: '规则引擎', options: {} }], [declaration])
+  assert.equal(preserved.menus[0].name, '规则引擎')
+  const custom = reconcileAuthorizedMenuLayout([{ ...declaration, name: 'Tenant title', options: {} }], [declaration])
   assert.equal(custom.menus[0].name, 'Tenant title')
   const result = reconcileAuthorizedMenuLayout([{ ...leaf, options: {} }, { ...parent, id: 'app-parent', owner: 'app', children: [] }], catalog)
   assert.equal((result.menus.find(item => item.owner === 'app').children || []).length, 0)
