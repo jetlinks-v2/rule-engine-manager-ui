@@ -16,7 +16,10 @@ function load(file, mocks = {}) {
   new Function('require', 'exports', code)(id => id in mocks ? mocks[id] : require(id), exports)
   return exports
 }
-const { useProductMetadata } = load('useProductMetadata.ts', { '../../../api/scene-linkage': { getProduct() {} } })
+const { useProductMetadata } = load('useProductMetadata.ts', {
+  '../../../api/scene-linkage': { getProduct() {} },
+  '@jetlinks-web-core/utils/json': { parseJsonWithPrecision: JSON.parse },
+})
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => { resolve=a; reject=b }); return {promise, resolve, reject} }
 
 test('product changes clear capabilities immediately and late responses cannot replace the current model', async () => {
@@ -78,7 +81,7 @@ const t = key => key
 for (const file of ['index.vue', 'components/MultiTriggerCard.vue']) {
   test(file + ': no-model triggers hide property and event, keeping state triggers available', () => {
     const propertyOptions=ref([]), eventOptions=ref([])
-    const kinds=expression(file,'deviceTriggerKinds',{computed,t,propertyOptions,eventOptions})
+    const kinds=expression(file,'deviceTriggerKinds',{computed,t,propertyOptions,eventOptions,deviceKinds:load('deviceTrigger.ts').deviceKinds})
     assert.deepEqual(kinds.value.map(item=>item.value), ['online','offline','state'])
     propertyOptions.value=[{value:'temp'}]
     assert.deepEqual(kinds.value.map(item=>item.value), ['property','online','offline','state'])
@@ -106,4 +109,20 @@ test('device action starts unselected and never exposes an unsupported internal 
   metadataLoading.value=false; config.value.message.messageType=''; assert.equal(selected.value,undefined)
   readableProperties.value=[{value:'temperature'}]; writableProperties.value=[{value:'target'}]
   assert.deepEqual(options.value.map(item=>item.value),['READ_PROPERTY','WRITE_PROPERTY','INVOKE_FUNCTION'])
+})
+
+test('changing a device trigger clears only the previous source and preserves the scope and state settings', () => {
+  const { isDeviceKind, deviceKinds, resetDeviceFields } = load('deviceTrigger.ts')
+  assert.equal(isDeviceKind('constructor'), false)
+  assert.equal(isDeviceKind('alarm'), false)
+  assert.deepEqual(deviceKinds(0, 1).map(row => row.value), ['event', 'online', 'offline', 'state'])
+  const original = { triggerKind: 'event', deviceIds: ['d'], eventId: 'power', eventOutputId: 'v',
+    triggerReading: { id: 'v' }, eventTermValue: 12, propertyId: 'old', termValue: 4, deviceStateSustainedTime: 40 }
+  const draft = { ...original, ...resetDeviceFields('property') }
+  assert.equal(original.triggerReading.id, 'v')
+  assert.equal(draft.triggerKind, 'property')
+  assert.equal(draft.deviceStateSustainedTime, 40)
+  assert.deepEqual(draft.deviceIds, ['d'])
+  for (const key of ['eventId','eventOutputId','triggerReading','eventTermValue','propertyId','termValue'])
+    assert.equal(draft[key], undefined)
 })

@@ -1,3 +1,4 @@
+import utils from './sceneFormUtils.mjs'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -13,10 +14,6 @@ function load(url, mocks) {
   new Function('require', 'exports', code)(id => id in mocks ? mocks[id] : require(id), exports)
   return exports
 }
-let nextId = 0
-const utils = load(new URL('../views/SceneLinkage/utils.ts', import.meta.url), {
-  '@jetlinks-web/utils': { randomNumber: () => ++nextId },
-})
 
 function fixture() {
   const calls = []

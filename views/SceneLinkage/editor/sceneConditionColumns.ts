@@ -1,5 +1,5 @@
 import { parseSceneVariables, querySceneTermColumns } from '../../../api/scene-linkage'
-import { buildRequest, type SceneConditionColumns, type SceneLinkageForm } from '../utils'
+import { buildRequest, isManualTimeRangeGate, type SceneConditionColumns, type SceneLinkageForm } from '../utils'
 
 type SceneVariable = {
   id?: string
@@ -23,7 +23,7 @@ const timeTermType = (variable?: SceneVariable) => variable?.termTypes?.find(ite
 export async function loadQuickActionVariables(form: SceneLinkageForm, index: number) {
   if (!form.triggerKind) return []
   const draft = buildRequest({ ...form, actions: form.actions.slice(0, index) })
-  const action = draft.branches[0].then[0].actions.length
+  const action = draft.branches[0].then?.[0]?.actions.length ?? 0
   try {
     return resultData(await parseSceneVariables(draft, { branch: 0, branchGroup: 0, action }))
   } catch {
@@ -37,12 +37,11 @@ export const resolveSceneConditionColumns = async (form: SceneLinkageForm): Prom
   const draft = buildRequest(form)
   const deviceConditions = form.additionalConditions.filter(condition => condition.type === 'deviceProperty')
   const alarmStateConditions = form.additionalConditions.filter(condition => condition.type === 'alarmState')
-  const actions = draft.branches[0].then[0].actions
+  const actions = draft.branches[0].then?.[0]?.actions ?? []
   // 手动触发的时间条件会插入前置节点，变量序号必须取自最终动作链。
-  const conditionActions = form.additionalConditions.flatMap(condition => {
-    if (condition.type === 'timeRange') return []
-    return [{ type: condition.type, action: actions.findIndex(action => action !== null && typeof action === 'object' && 'actionId' in action && action.actionId === condition.actionId) }]
-  })
+  const offset = isManualTimeRangeGate(actions[0]) ? 1 : 0
+  const conditionActions = form.additionalConditions.filter(item => item.type !== 'timeRange')
+    .map((item, index) => ({ type: item.type, action: offset + index }))
   const [termColumnsResponse, actionVariablesResponse] = await Promise.all([
     querySceneTermColumns(draft),
     // 解析最后一个条件动作即可获得此前所有串行动作输出，避免按条件逐条请求。

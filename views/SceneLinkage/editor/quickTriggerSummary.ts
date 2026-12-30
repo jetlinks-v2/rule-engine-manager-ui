@@ -14,6 +14,17 @@ export function collectorTriggerSummaryParts(collector: SceneRuleRecord, options
   return collector.timer ? [...timerNodeSummaryParts(collector.timer, tags), summaryPlainText('：'), ...parts] : parts
 }
 
+export function metricScopeText(metric: NonNullable<QuickTriggerSummaryForm['metric']>, t: SummaryTranslate) {
+  const { scope, targetType, targetId, ownerType, ownerId, configId } = metric
+  if (!targetType) return configId
+  if (scope === 'type') return t('IotSceneLinkage.metric.allOfType', { type: targetType })
+  if (scope === 'children' && ownerId) {
+    return t('IotSceneLinkage.metric.childrenOf', { owner: [ownerType, ownerId].filter(Boolean).join(' / '), type: targetType })
+  }
+  return targetId && targetId !== '*' ? `${targetType} / ${targetId}` : configId
+}
+
+
 /** 快速模式的单触发卡片、多触发卡片和预览使用相同语句；外部可补充异步解析的资源名称。 */
 export function quickTriggerSummaryParts(form: QuickTriggerSummaryForm, t: SummaryTranslate, labels: TriggerLabels = {}): SummaryPart[] {
   if (form.triggerKind === 'collector') {
@@ -22,12 +33,23 @@ export function quickTriggerSummaryParts(form: QuickTriggerSummaryForm, t: Summa
   const targetParts = labels.targetParts || deviceTriggerTargetParts(form, t, undefined, labels.target)
   const target = targetParts.map(part => part.text).join('')
   const hasValue = (value: unknown) => value !== undefined && value !== null && value !== ''
-  const term = (name: string | undefined, value: unknown) => ['isnull', 'notnull'].includes(name || '')
-    ? [summaryPlainText(t(`IotSceneLinkage.term.${name}`))]
-    : hasValue(value) ? [summaryPlainText(t(`IotSceneLinkage.term.${name || 'eq'}`)), summaryField(value)] : []
+  const comparison = (left: SummaryPart[], name: string | undefined, value: unknown) => {
+    const unary = name === 'isnull' || name === 'notnull'
+    if (!unary && !hasValue(value)) return validSummaryParts(left)
+    const term = t(`IotSceneLinkage.term.${name || 'eq'}`)
+    const parts = localizedSummaryParts(t, 'IotSceneLinkage.sentence.comparison',
+      { left: target, term, right: unary ? '' : value }, { left, term: [summaryPlainText(term)] })
+    return parts.filter((part, index) => index < parts.length - 1 || part.text.trim())
+  }
   if (!form.triggerKind) return []
-  if (form.triggerKind === 'property') return validSummaryParts([...targetParts, summaryPlainText(t('IotSceneLinkage.summary.deviceThingModelConnector')), summaryField(labels.property || form.propertyName || form.propertyId), ...term(form.termType, form.termValue)])
-  if (form.triggerKind === 'event') return validSummaryParts([...targetParts, summaryPlainText(t('IotSceneLinkage.summary.report')), summaryField(labels.event || form.eventName || form.eventId), summaryField(form.eventOutputName || form.eventOutputId), ...term(form.eventTermType, form.eventTermValue)])
+  if (form.triggerKind === 'property' && form.termType === 'notnull') {
+    return localizedSummaryParts(t, 'IotSceneLinkage.sentence.propertyReport',
+      { target, property: labels.property || form.propertyName || form.propertyId }, { target: targetParts })
+  }
+  if (form.triggerKind === 'property') return comparison([...targetParts, summaryPlainText(t('IotSceneLinkage.summary.deviceThingModelConnector')),
+    summaryField(labels.property || form.propertyName || form.propertyId)], form.termType, form.termValue)
+  if (form.triggerKind === 'event') return comparison([...targetParts, summaryPlainText(t('IotSceneLinkage.summary.report')),
+    summaryField(labels.event || form.eventName || form.eventId), summaryField(form.eventOutputName || form.eventOutputId)], form.eventTermType, form.eventTermValue)
   if (form.triggerKind === 'online' || form.triggerKind === 'offline') return [...targetParts, summaryPlainText(t(`IotSceneLinkage.summary.${form.triggerKind}`))]
   if (form.triggerKind === 'state') {
     if (form.deviceState === 'any') return localizedSummaryParts(t, 'IotSceneLinkage.summary.stateAny', { product: target }, { product: targetParts })
@@ -53,6 +75,11 @@ export function quickTriggerSummaryParts(form: QuickTriggerSummaryForm, t: Summa
       ? [options.sceneName, options.taskTargetName, options.deviceName].filter(Boolean).join(' · ')
       : options.deviceName || options.productName || labels.alarmTarget
     return validSummaryParts([...(resource ? [summaryField(resource), summaryPlainText(t('IotSceneLinkage.alarmPhrase.ofAlarm'))] : []), summaryField(labels.alarm || options.alarmConfigName || t('IotSceneLinkage.detail.previewUnconfigured')), summaryPlainText(' '), summaryField(state)])
+  }
+  if (form.triggerKind === 'metric') {
+    return validSummaryParts([summaryField(form.metric?.name || t('IotSceneLinkage.detail.previewUnconfigured')),
+      summaryPlainText(' · '), summaryField(form.metric?.label || t('IotSceneLinkage.metric.output')),
+      ...(form.metric ? [summaryPlainText(' · '), summaryField(metricScopeText(form.metric, t))] : [])])
   }
   if (form.triggerKind === 'ai-event') {
     const event = form.aiEvent

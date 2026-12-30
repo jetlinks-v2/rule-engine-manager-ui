@@ -1,6 +1,6 @@
 // 只忽略编辑器补齐的展示信息；配置和值使用原始内容，避免把名为 key/options 的业务参数漏掉。
 const displayFields = new Set(['key', 'error', 'branches_Index', 'summary', 'summaryTitle', 'editorMode', 'productName', 'deviceNames', 'scopeOptions'])
-const payloadFields = new Set(['configuration', 'config', 'message', 'value', 'inputs', 'properties'])
+const payloadFields = new Set(['configuration', 'process', 'config', 'message', 'value', 'inputs', 'properties'])
 
 function normalize(value: unknown, payload: boolean, detailed: boolean): unknown {
   if (Array.isArray(value)) return value.map(item => normalize(item, payload, detailed))
