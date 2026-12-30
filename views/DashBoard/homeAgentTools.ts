@@ -537,7 +537,7 @@ const readDashboardTool = (
   id: string,
   extraInputs: ClientToolInput[],
   output: ClientToolOutput<any> | ClientToolOutput<any>[],
-  execute: (args: ToolArgs, locale?: string, userMessage?: string) => Promise<unknown>,
+  execute: (args: ToolArgs, locale?: string, userMessage?: string, timeZone?: string) => Promise<unknown>,
   options: {
     capabilities: [string, ...string[]];
     intents?: string[];
@@ -571,7 +571,7 @@ const readDashboardTool = (
     output,
     owner: { module: 'rule-engine-manager-ui', group: 'alarm-dashboard' },
     execute: (args, _context, call) => runDashboardTool(() =>
-      execute(args, call?.executionContext?.locale, call?.executionContext?.userMessage)),
+      execute(args, call?.executionContext?.locale, call?.executionContext?.userMessage, call?.environment?.timeZone)),
   });
   if (options.requireStructuredOutput) {
     tool.routing = { ...tool.routing, evidencePolicy: 'required', validationHints: ['structured-output-exists'] };
@@ -716,7 +716,8 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
         })),
       }),
     ],
-    async (args, locale, userMessage) => {
+    async (args, locale, userMessage, timeZone) => {
+      const queriedAt = Date.now();
       const page = await queryAlarmRecords(args, locale, userMessage);
       const returnedCount = page.items.length;
       const range = page.timeRange;
@@ -724,6 +725,10 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
         requestedRange: range && { start: range.from, end: range.to },
         summary: {
           label: i18n.global.t('alarmDashboard.homeAgent.tool.records.label', {}, { locale }),
+          queriedAt: new Intl.DateTimeFormat('en-CA', {
+            timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hourCycle: 'h23',
+            hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, timeZoneName: 'longOffset',
+          }).format(queriedAt),
           timeColumn: range?.column, filters: page.filters, returned: returnedCount, total: page.total,
         },
       };

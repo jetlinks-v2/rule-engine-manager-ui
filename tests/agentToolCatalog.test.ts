@@ -789,17 +789,22 @@ test('current alarms keep earlier active records without widening a dated query 
     return { success: true, result: { total: data.length, data } };
   } };
   const read = (args: Record<string, unknown>) => records.execute({ targetType: 'device', ...args }, {}, {
-    environment: { turnStartedAt: now }, executionContext: { locale: 'zh' },
+    environment: { turnStartedAt: now, timeZone: 'Asia/Tokyo' }, executionContext: { locale: 'zh' },
   });
   const filters = { terms: [
     { column: 'state', value: 'warning', termType: 'eq' },
     { column: 'targetType', value: 'device', termType: 'eq' },
   ] };
   try {
+    let clock = Date.parse('2026-07-04T17:30:00.000Z');
+    t.mock.method(Date, 'now', () => clock);
     const dated = await read({ timeRange: 'today', state: 'warning' });
     assert.deepEqual(requests[0].terms, [filters, { column: 'alarmTime', termType: 'btw', value: [start, now] }]);
     assert.equal(dated.evidence.cardinality.totalCount, 1);
+    clock += 60000;
     const current = await read({ timeRange: 'current' });
+    assert.match(dated.summary.queriedAt, /02:30:00\.000 GMT\+09:00/);
+    assert.match(current.summary.queriedAt, /02:31:00\.000 GMT\+09:00/);
     assert.deepEqual(requests[1].terms, [filters]);
     assert.equal(current.evidence.cardinality.totalCount, 2);
     assert.equal(current.evidence.requestedRange, undefined);
