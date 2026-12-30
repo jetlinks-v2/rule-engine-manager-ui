@@ -35,7 +35,7 @@
       :header-style="{ display:'none' }" :body-style="{ padding:0, overflow:'hidden' }" @close="requestClose" @after-open-change="restoreFocus">
       <main v-if="draft" class="metric-template-manager__detail" :class="{ 'is-publication':tab === 'publication' }">
         <header class="metric-template-manager__editor-head">
-          <TemplateIdentity v-model:template="draft" :disabled="!canEditIdentity || updates.applying.value" :published="selected?.released" :revision="selected?.revision" :pending="!!selected?.draft" />
+          <TemplateIdentity v-model:template="draft" :disabled="!canEditIdentity || updates.applying.value" :published="selected?.released" :revision="selected?.revision" :pending="!!selected?.draft" :field-errors="identityErrors" @id-committed="validateCommittedId" />
           <span v-if="reference" class="metric-template-manager__reference" :title="t('independentReference')"><AIcon :type="reference.builtin ? 'ExperimentOutlined' : 'CopyOutlined'" /><span>{{ t('referencedFrom', {name:referenceName,version:reference.version}) }}<template v-if="reference.revision"> · {{ t('referenceRevision', {revision:reference.revision}) }}</template></span></span>
           <span v-if="hasChanges" class="metric-template-manager__dirty" role="status">{{ t('unsavedChanges') }}</span>
           <j-permission-button :has-permission="metricEditable" v-if="canCreateMetric" :type="tab === 'design' && canPublish ? 'default' : 'primary'" :disabled="hasChanges || actionsBlocked" @click="createMetric"><AIcon type="LinkOutlined" />{{ t('applyToObject') }}</j-permission-button>
@@ -126,7 +126,7 @@ const props = withDefaults(defineProps<{ editable?: boolean; metricEditable?: bo
 const { t: globalText } = useI18n({ useScope:'global' })
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
 const { discoveredStarters, startersLoading, starterError, loadStarters, categories, categoriesLoading, categoryError, loadCategories, calculators, calculatorError, loadCalculators, aggregations, aggregationError, loadAggregations, entities, selected, draft, mode, format, fullText, simulationText, keepExample,
-  simulationResults, simulationResponse, error, simulationError, loading, saving, simulating, readOnly, hasChanges, load, open, close,
+  simulationResults, simulationResponse, error, simulationError, loading, saving, simulating, readOnly, hasChanges, identityErrors, validateCommittedId, load, open, close,
   switchMode, switchFormat, save, release, newVersion, setAvailable, removeDraft, removePublishedVersion, discardDraft, simulate, invalidateSimulation } = useMetricTemplates(toRef(props, 'editable'), undefined, t, description => {
     notifyMetricError('', metricErrorDescription(description, () => globalText('comm.api.timeout')))
   })

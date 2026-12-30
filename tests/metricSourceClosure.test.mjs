@@ -183,6 +183,23 @@ test('树标题保留推荐标签，说明留在选择后的参数区，不增�
       assert.equal(walk(view.root,node=>node.type === 'button').length,0)
     } finally {app.unmount()}
   }
+  for (const sample of [
+    {name:'系统 CPU 使用率 %',unit:'%',expected:['%']},
+    {name:'温度',unit:'℃',expected:['℃']},
+    {name:'status',unit:'s',expected:['s']},
+  ]) {
+    const view=createMetricRenderer()
+    const app=view.renderer.createApp(row,{item:sourceItems([propertyMethod({...temperature,name:sample.name,unit:sample.unit})])[0],selected:false,unit:sample.unit,capability:'当前值 · 实时上报 · 历史序列'})
+    app.component('AIcon',{render:()=>null})
+    app.component('a-tag',passthrough('a-tag'))
+    app.mount(view.root)
+    try {
+      assert.deepEqual(walk(view.root,node=>node.props.class === 'source-row__unit').map(textContent),sample.expected)
+      assert.equal(textContent(walk(view.root,node=>node.props.class === 'source-row__name')[0]),sample.name.replace(/\s*(?:\(|（)?%\)?$/, '').trim() || sample.name)
+      assert.equal(walk(view.root,node=>node.props.class === 'source-row__icon').length,1)
+      assert.equal(textContent(walk(view.root,node=>node.props.class === 'source-row__meta')[0]),'当前值 · 实时上报 · 历史序列')
+    } finally {app.unmount()}
+  }
 })
 
 test('数值输入选择对象叶子，物理来源不变且重开能恢复路径',async()=>{

@@ -15,6 +15,32 @@ const template={id:'t',name:'通信质量',definitions:[],inputDefinitions:[],pa
 const entry=(targetId,configId='shared',targetType='asset')=>({configId,name:'通信质量',targetType,targetId,template,outputs:['quality']})
 const source=targetId=>({id:targetId,name:`对象${targetId}`,reference:{configId:'shared',outputId:'quality',targetType:'asset',targetId}})
 
+test('产品直接配置的指标按模板输出展示，最后一批不显示加载更多',async()=>{
+  const productTemplate={...template,outputs:[{metricId:'quality',label:'质量'},{metricId:'facts',label:'事实'}]}
+  const page=await loadTypeResults('product','',undefined,new AbortController().signal,{
+    queryObjects:async()=>({data:[{id:'product-1',name:'产品一'}],total:1}),
+    command:async()=>[{items:[{configId:'product-config',name:'通信质量',targetType:'product',targetId:'product-1',template:productTemplate,outputs:['quality']}]}],
+  })
+  assert.deepEqual(page.items.map(item=>item.reference.outputId),['quality'])
+  assert.equal(page.items[0].reference.targetId,'product-1')
+  assert.equal(page.hasMore,false)
+})
+
+test('目录未返回模板时仍保留已声明的产品输出，交给结果查询复核',async()=>{
+  const page=await loadTypeResults('product','',undefined,new AbortController().signal,{
+    queryObjects:async()=>({data:[{id:'product-1'}],total:1}),
+    command:async()=>[{items:[{configId:'product-config',name:'通信质量',targetType:'product',targetId:'product-1',outputs:['quality']}]}],
+  })
+  assert.deepEqual(page.items.map(item=>item.reference.outputId),['quality'])
+})
+test('目录缺少输出数组时按模板可见输出恢复产品指标',async()=>{
+  const page=await loadTypeResults('product','',undefined,new AbortController().signal,{
+    queryObjects:async()=>({data:[{id:'product-1'}],total:1}),
+    command:async()=>[{items:[{configId:'product-config',name:'通信质量',targetType:'product',targetId:'product-1',template}]}],
+  })
+  assert.deepEqual(page.items.map(item=>item.reference.outputId),['quality'])
+  assert.equal(page.hasMore,false)
+})
 test('全部按当前本体类型分页发现实际结果，继承来源不参与前端分支',async()=>{
   const calls=[],signal=new AbortController().signal
   const api={queryObjects:async(type,query,actualSignal)=>{calls.push({type,query});assert.equal(actualSignal,signal);return {data:query.terms.length ? [] : [{id:'A',name:'对象A'},{id:'B',name:'对象B'}]}},
@@ -23,10 +49,10 @@ test('全部按当前本体类型分页发现实际结果，继承来源不参�
   const second=await loadTypeResults('asset','',first.cursor,signal,api)
   assert.deepEqual([first.items[0].reference.targetId,second.items[0].reference.targetId],['A','B'])
   assert.equal(first.items[0].reference.configId,'range-from-zone');assert.equal(second.items[0].reference.configId,'range-from-folder')
-  assert.equal(calls.filter(call=>call.query).length,1,'未全量枚举或重复读取对象页')
+  assert.equal(calls.filter(call=>call.query).length,1,'最后一批对象不足8个时不再重复查询')
   const end=await loadTypeResults('asset','',second.cursor,signal,api)
   assert.equal(end.hasMore,false)
-  assert.deepEqual(calls.at(-1).query.terms,[{column:'id',termType:'gt',value:'B'}])
+  assert.equal(calls.at(-1).object.id,'B','末尾游标保留最后一个对象的结果查询')
   assert.equal(calls[0].type,'asset');assert.equal(calls[0].query.pageSize,8)
 })
 
@@ -39,12 +65,53 @@ test('对象目录游标与实际目标完整保留，过滤虚拟目标和其�
   assert.deepEqual(seen,[undefined,'p:next']);assert.equal(second.items[0].reference.configId,'second')
 })
 
-test('空批次有界且保留继续游标，搜索未穷尽不宣称没有指标',async()=>{
+test('少于一批对象且全部没有指标时不保留加载更多游标',async()=>{
+  let queries=0,commands=0
+  const result=await loadTypeResults('product','',undefined,new AbortController().signal,{
+    queryObjects:async()=>{queries++;return {data:[{id:'1'},{id:'2'},{id:'3'}],total:3}},
+    command:async()=>{commands++;return [{items:[]}]},
+  })
+  assert.equal(queries,1)
+  assert.equal(commands,3)
+  assert.equal(result.items.length,0)
+  assert.equal(result.hasMore,false)
+})
+test('空批次保留游标，继续加载到目录耗尽才显示最终空态',async()=>{
   let objects=0,commands=0
-  const api={queryObjects:async()=>{objects++;return {data:Array.from({length:8},(_,i)=>({id:String(i)}))}},command:async()=>{commands++;return [{items:[entry('A')]}]}}
+  const api={queryObjects:async(_type,query)=>{objects++;return {data:query.terms.length ? [] : Array.from({length:8},(_,i)=>({id:String(i)}))}},command:async()=>{commands++;return [{items:[entry('A')]}]}}
   const result=await loadTypeResults('asset','未匹配',undefined,new AbortController().signal,api)
   assert.equal(objects,1);assert.equal(commands,8);assert.equal(result.items.length,0);assert.equal(result.hasMore,true)
   assert.equal(result.cursor.after,'7')
+  const last=await loadTypeResults('asset','未匹配',result.cursor,new AbortController().signal,api)
+  assert.equal(objects,2);assert.equal(commands,8);assert.equal(last.items.length,0);assert.equal(last.hasMore,false)
+})
+
+test('空批次按需继续加载并返回后续指标',async()=>{
+  let objects=0,commands=0
+  const api={queryObjects:async(_type,query)=>{
+    objects++
+    if(!query.terms.length)return {data:Array.from({length:8},(_,i)=>({id:String(i)}))}
+    if(objects===2)return {data:[{id:'8'}]}
+    return {data:[]}
+  },command:async(object)=>{commands++;return [{items:object.id==='8' ? [entry('8')] : []}]}}
+  const first=await loadTypeResults('asset','',undefined,new AbortController().signal,api)
+  assert.equal(first.hasMore,true);assert.equal(commands,8)
+  const result=await loadTypeResults('asset','',first.cursor,new AbortController().signal,api)
+  assert.deepEqual(result.items.map(item=>item.reference.targetId),['8'])
+  assert.equal(objects,2);assert.equal(commands,9);assert.equal(result.hasMore,false)
+})
+
+test('同一对象多页无匹配也在八次请求后暂停，续查不跳页',async()=>{
+  const cursors=[],signal=new AbortController().signal
+  const api={queryObjects:async()=>({data:[{id:'A'}],total:1}),command:async(object,_provider,_command,input)=>{
+    cursors.push(input.cursor)
+    return [input.cursor==='8' ? {items:[entry(object.id)]} : {items:[],nextCursor:String(cursors.length)}]
+  }}
+  const first=await loadTypeResults('asset','',undefined,signal,api)
+  assert.equal(first.hasMore,true);assert.equal(first.items.length,0);assert.equal(cursors.length,8)
+  const next=await loadTypeResults('asset','',first.cursor,signal,api)
+  assert.deepEqual(cursors,[undefined,'1','2','3','4','5','6','7','8'])
+  assert.equal(next.hasMore,false);assert.equal(next.items[0].reference.targetId,'A')
 })
 
 test('命令错误与停滞游标不能变成无指标，取消不再读取后续对象',async()=>{

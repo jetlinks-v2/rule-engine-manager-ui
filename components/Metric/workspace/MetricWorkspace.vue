@@ -12,7 +12,7 @@
         <template #start="{compact}"><section ref="navigation" class="metric-workspace__navigation"><div class="metric-workspace__objects">
           <component :is="dimension.provider.navigator" v-if="dimension" :key="JSON.stringify([scopeKey,dimension.moduleId,dimension.provider.ownerType])" :selected-id="selection?.ownerId || undefined" @select="selectObject">
             <template #actions><PanelCollapseButton v-if="!compact" :collapsed="false" :aria-controls="splitter?.startId" @toggle="splitter?.toggle()" /></template>
-            <template #after-search><button type="button" class="metric-workspace__all" :aria-pressed="!selection?.ownerId" @click="selectObject()"><AIcon type="AppstoreOutlined" /><span class="metric-workspace__all-label">{{ t('allObjects', { type: currentTypeLabel }) }}</span><AIcon v-if="!selection?.ownerId" type="CheckOutlined" /></button><a-alert v-if="createForType===selection?.ownerType" type="info" show-icon closable :message="t('metricCreation.chooseOneHint',{type:currentTypeLabel})" @close="createForType=undefined" /></template>
+            <template #after-search><button type="button" class="metric-workspace__all" :aria-pressed="!selection?.ownerId" @click="selectObject()"><AIcon type="AppstoreOutlined" class="metric-workspace__all-icon" /><span class="metric-workspace__all-label">{{ t('allObjects', { type: currentTypeLabel }) }}</span><AIcon v-if="!selection?.ownerId" type="CheckOutlined" /></button><a-alert v-if="createForType===selection?.ownerType" type="info" show-icon closable :message="t('metricCreation.chooseOneHint',{type:currentTypeLabel})" @close="createForType=undefined" /></template>
           </component>
         </div></section></template>
         <template #end="{collapsed,toggle,startId,compact}"><main ref="results" class="metric-workspace__results" tabindex="-1">
@@ -109,6 +109,7 @@ async function openMetricObject(value:MetricWorkspaceSelection){
 .metric-workspace__columns{flex:1;min-height:0}.metric-workspace__results{display:flex;flex-direction:column;height:100%;min-height:0;min-width:0;overflow:hidden}
 .metric-workspace__object-heading{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%}.metric-workspace__object-heading h3{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:600;color:var(--ink-1)}.metric-workspace__object-heading :deep(.ant-btn),.metric-workspace__object-icon{flex:none;color:var(--ink-3)}
 .metric-workspace>:deep(.metric-overview){flex:1;height:auto}.metric-workspace__navigation{display:flex;flex-direction:column;height:100%;min-height:0}.metric-workspace__objects{flex:1;min-height:0;overflow:hidden;padding:12px 16px 16px}.metric-workspace__objects>:deep(*){height:100%}
+.metric-workspace__objects :deep(.object-navigator-content .stream-list__viewport){scrollbar-gutter:auto}
 .metric-workspace__all {
   box-sizing: border-box;
   display: flex;
@@ -120,7 +121,7 @@ async function openMetricObject(value:MetricWorkspaceSelection){
   text-align: left;
   border: 0;
   border-radius: var(--r-2, 6px);
-  padding: 0 12px;
+  padding: 0 8px;
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -128,6 +129,13 @@ async function openMetricObject(value:MetricWorkspaceSelection){
   font-weight: 500;
   line-height: 1.35;
   cursor: pointer;
+}
+.metric-workspace__all-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  flex: none;
 }
 .metric-workspace__all-label {
   min-width: 0;

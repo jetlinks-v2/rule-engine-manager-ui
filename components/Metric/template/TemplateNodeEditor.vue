@@ -1,8 +1,8 @@
 <template>
   <div class="node-editor">
     <header class="node-editor__identity">
-      <I18nTextEditable class="node-editor__name" size="small" :value="name" :placeholder="displayName" :field="nameKey" :label="t('label')" :i18n-messages="templateMessages(template)" :disabled="disabled"
-        @update:value="emit('patch', { [node.kind === 'output' ? 'label' : 'name']: $event })" @update:i18n-messages="emit('messages', $event)" />
+      <a-tooltip :title="displayName" :trigger="['hover','focus']" :mouse-enter-delay="0.1"><I18nTextEditable class="node-editor__name" size="small" :value="name" :placeholder="displayName" :field="nameKey" :label="t('label')" :i18n-messages="templateMessages(template)" :i18n-max-length="64" :disabled="disabled"
+        @update:value="emit('patch', { [node.kind === 'output' ? 'label' : 'name']: $event })" @update:i18n-messages="emit('messages', $event)" /></a-tooltip>
       <Editable v-if="node.kind === 'input'" class="node-editor__id" :value="declarationId" :component-props="{ disabled:disabled || published, bordered:false, 'aria-label':t('declarationId') }" @change="changeInputId(String($event ?? '').trim())" />
       <small v-else class="node-editor__id" :title="declarationId" :aria-label="t('declarationId')">{{ declarationId }}</small>
       <p v-if="identityIssue" class="node-editor__identity-error" role="alert">{{ t(identityIssue) }}</p>
