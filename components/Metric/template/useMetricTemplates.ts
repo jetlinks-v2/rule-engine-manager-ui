@@ -292,7 +292,10 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       const idError = templateIdError(template.id)
       if (idError) errors.id = idError
       if (!version) errors.version = 'templateVersionRequired'
-      if (Object.keys(errors).length) return rejectIdentity(errors)
+      if (Object.keys(errors).length) {
+        rejectIdentity(errors)
+        return
+      }
 
       template.name = name
       // 不改写历史标识；但新值及 YAML 中未加引号的数字版本统一为字符串。
@@ -304,7 +307,8 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
       if (current?.released && !sameTarget) throw new Error(t('publishedTemplateIdentityLocked'))
       // 标识和版本共同确定保存目标。新建、复制和改名都不能覆盖目录中的另一份草稿。
       if (entities.value.some(item => item.id !== current?.id && matches(item))) {
-        return rejectIdentity({ version: 'templateVersionExists' })
+        rejectIdentity({ version: 'templateVersionExists' })
+        return
       }
       const entity = await api.saveTemplate(template, sameTarget ? current.editRevision : undefined)
       selected.value = entity

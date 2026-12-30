@@ -627,6 +627,27 @@ test('全部添加入口明确范围，单个对象复用原导航，取消选�
   }finally{view.close();moduleRegistry.clear();discoverObjectTypes=prior}
 })
 
+test('全部指标未查完可以续查，最终空态只使用已提交的关键词',async()=>{
+  defaults()
+  const client=componentStubs['@jetlinks-web/core'].request
+  const original=client.post
+  let queries=0
+  client.post=async url=>({status:200,result:url==='/relation/objects/_query'
+    ? ++queries===1 ? {data:Array.from({length:8},(_,i)=>({id:String(i)})),total:12} : {data:[],total:0}
+    : [{items:[]}]})
+  const view=mount(load('components/Metric/workspace/MetricTypeResults.vue').default,{type:'device',scopeKey:'search'})
+  const empty=()=>nodes(view.root,'external-shell').find(node=>node.props.class==='metric-type-results__empty')
+  const search=()=>nodes(view.root,'a-input-search')[0]
+  try{
+    await flush();assert.equal(queries,1);assert.equal(empty(),undefined)
+    await click(nodes(view.root,'a-button').find(node=>textContent(node)==='loadMore'))
+    assert.equal(queries,2);assert.equal(empty().props.search,'')
+    search().props['onUpdate:value']('  不存在  ');await flush();assert.equal(empty().props.search,'')
+    search().props.onSearch();await flush();assert.equal(empty().props.search,'不存在')
+    search().props['onUpdate:value']('');search().props.onSearch();await flush();assert.equal(empty().props.search,'')
+  }finally{view.close();client.post=original}
+})
+
 test('模板进入全部页仍先选范围，无类型范围能力时只提供单个对象入口',async()=>{
   const TypePanel=load('components/Metric/workspace/MetricTypePanel.vue').default
   for(const supported of [true,false]){

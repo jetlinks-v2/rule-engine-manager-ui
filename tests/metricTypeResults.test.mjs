@@ -76,14 +76,17 @@ test('少于一批对象且全部没有指标时不保留加载更多游标',asy
   assert.equal(result.items.length,0)
   assert.equal(result.hasMore,false)
 })
-test('空批次自动继续查询，全部对象都没有指标时直接返回最终空态',async()=>{
+test('空批次保留游标，继续加载到目录耗尽才显示最终空态',async()=>{
   let objects=0,commands=0
   const api={queryObjects:async(_type,query)=>{objects++;return {data:query.terms.length ? [] : Array.from({length:8},(_,i)=>({id:String(i)}))}},command:async()=>{commands++;return [{items:[entry('A')]}]}}
   const result=await loadTypeResults('asset','未匹配',undefined,new AbortController().signal,api)
-  assert.equal(objects,2);assert.equal(commands,8);assert.equal(result.items.length,0);assert.equal(result.hasMore,false)
+  assert.equal(objects,1);assert.equal(commands,8);assert.equal(result.items.length,0);assert.equal(result.hasMore,true)
+  assert.equal(result.cursor.after,'7')
+  const last=await loadTypeResults('asset','未匹配',result.cursor,new AbortController().signal,api)
+  assert.equal(objects,2);assert.equal(commands,8);assert.equal(last.items.length,0);assert.equal(last.hasMore,false)
 })
 
-test('空批次自动跳到下一批并返回后续指标',async()=>{
+test('空批次按需继续加载并返回后续指标',async()=>{
   let objects=0,commands=0
   const api={queryObjects:async(_type,query)=>{
     objects++
@@ -91,9 +94,24 @@ test('空批次自动跳到下一批并返回后续指标',async()=>{
     if(objects===2)return {data:[{id:'8'}]}
     return {data:[]}
   },command:async(object)=>{commands++;return [{items:object.id==='8' ? [entry('8')] : []}]}}
-  const result=await loadTypeResults('asset','',undefined,new AbortController().signal,api)
+  const first=await loadTypeResults('asset','',undefined,new AbortController().signal,api)
+  assert.equal(first.hasMore,true);assert.equal(commands,8)
+  const result=await loadTypeResults('asset','',first.cursor,new AbortController().signal,api)
   assert.deepEqual(result.items.map(item=>item.reference.targetId),['8'])
   assert.equal(objects,2);assert.equal(commands,9);assert.equal(result.hasMore,false)
+})
+
+test('同一对象多页无匹配也在八次请求后暂停，续查不跳页',async()=>{
+  const cursors=[],signal=new AbortController().signal
+  const api={queryObjects:async()=>({data:[{id:'A'}],total:1}),command:async(object,_provider,_command,input)=>{
+    cursors.push(input.cursor)
+    return [input.cursor==='8' ? {items:[entry(object.id)]} : {items:[],nextCursor:String(cursors.length)}]
+  }}
+  const first=await loadTypeResults('asset','',undefined,signal,api)
+  assert.equal(first.hasMore,true);assert.equal(first.items.length,0);assert.equal(cursors.length,8)
+  const next=await loadTypeResults('asset','',first.cursor,signal,api)
+  assert.deepEqual(cursors,[undefined,'1','2','3','4','5','6','7','8'])
+  assert.equal(next.hasMore,false);assert.equal(next.items[0].reference.targetId,'A')
 })
 
 test('命令错误与停滞游标不能变成无指标，取消不再读取后续对象',async()=>{
