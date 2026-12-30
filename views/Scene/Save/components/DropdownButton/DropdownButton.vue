@@ -42,7 +42,7 @@
                 <AIcon type="SearchOutlined" />
               </template>
             </a-input>
-            <a-tree
+            <AutoTree
               v-if="treeOptions.length"
               v-model:expandedKeys="treeOpenKeys"
               :selectedKeys="selectValue ? [selectValue] : []"
@@ -50,6 +50,8 @@
               style="width: auto;  height: 350px;overflow: auto;"
               :virtual="true"
               :autoExpandParent="true"
+              :show-line="{ showLeafIcon: false }"
+              density="compact"
               :fieldNames="{ key: valueName }"
               @select="treeSelect"
             >
@@ -64,7 +66,7 @@
                   }}</span>
                 </a-space>
               </template>
-            </a-tree>
+            </AutoTree>
             <CloudEmpty v-else style="margin-top: 24px" />
           </div>
         </template>

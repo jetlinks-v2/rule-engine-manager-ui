@@ -12,15 +12,16 @@
       <section class="ai-event-media-target-selector__tree">
         <header><strong>{{ $t('IotSceneLinkage.aiEvent.sourceScope') }}</strong></header>
         <a-input-search v-model:value="deviceKeyword" :placeholder="$t('IotSceneLinkage.placeholder.searchAiEventCamera')" allow-clear />
-        <a-spin :spinning="loadingDevices"><div class="ai-event-media-target-selector__tree-list" @scroll="handleTreeScroll"><a-tree
+        <a-spin :spinning="loadingDevices"><div class="ai-event-media-target-selector__tree-list" @scroll="handleTreeScroll"><AutoTree
           :tree-data="visibleSourceTree" :field-names="{ key: 'key', title: 'name' }" :selected-keys="selectedTreeKeys"
+          :show-line="{ showLeafIcon: false }" :height="0" :virtual="false" density="compact" block-node
           :default-expanded-keys="['__devices__', '__regions__']" :expanded-keys="deviceKeyword.trim() ? expandedTreeKeys : undefined" auto-expand-parent @select="selectTreeNode">
           <template #title="node">
             <a-tooltip :title="node.name || node.id">
               <span class="ai-event-media-target-selector__tree-label">{{ node.name || node.id }}</span>
             </a-tooltip>
           </template>
-        </a-tree></div></a-spin>
+        </AutoTree></div></a-spin>
       </section>
       <section class="ai-event-media-target-selector__channels">
         <header class="ai-event-media-target-selector__section-header"><div><strong>{{ $t('IotSceneLinkage.aiEvent.selectVideoChannel') }}</strong><small>{{ $t('IotSceneLinkage.aiEvent.selectVideoChannelHint') }}</small></div><a-input-search v-model:value="channelKeyword" allow-clear :placeholder="$t('IotSceneLinkage.placeholder.searchAiEventChannel')" /></header>
