@@ -189,6 +189,16 @@ const agentCatalogRuntime = (mountLifecycle = false) => ({
         }`,
       }))
     }
+    buildApi.onResolve({ filter: /^@jetlinks-web-core\/store\/auth$/ }, () => ({
+      path: 'rule-auth',
+      namespace: 'rule-editor-agent-catalog',
+    }))
+    buildApi.onLoad({ filter: /^rule-auth$/, namespace: 'rule-editor-agent-catalog' }, () => ({
+      loader: 'js',
+      contents: `export const useAuthStore = () => ({
+        hasPermission: code => globalThis.__ruleEditorActionsTest?.hasPermission?.(code) === true,
+      })`,
+    }))
     buildApi.onResolve({ filter: /^@jetlinks-web-core\/locales$/ }, () => ({
       path: 'locales',
       namespace: 'rule-editor-agent-catalog',
@@ -197,7 +207,7 @@ const agentCatalogRuntime = (mountLifecycle = false) => ({
       path: 'jetlinks-web-core-request',
       namespace: 'rule-editor-agent-catalog',
     }))
-    buildApi.onResolve({ filter: /^vue$/ }, () => mountLifecycle
+    buildApi.onResolve({ filter: /^vue$/ }, ({ importer }) => mountLifecycle || importer.split(path.sep).includes('node_modules')
       ? { path: realpathSync(path.resolve(packageRoot, '../../node_modules/vue/dist/vue.runtime.esm-bundler.js')) }
       : { path: 'vue', namespace: 'rule-editor-agent-catalog' })
     buildApi.onResolve({ filter: /^vue-demi$/ }, () => ({
