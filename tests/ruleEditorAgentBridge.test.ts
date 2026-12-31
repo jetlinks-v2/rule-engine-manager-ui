@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { computed, createRenderer, defineComponent, markRaw, nextTick, reactive } from 'vue';
+import { computed, createRenderer, defineComponent, markRaw, nextTick, reactive, ref } from 'vue';
 import {
   createAiClientToolRuntime,
   type AiClientToolCall,
@@ -143,7 +143,7 @@ const createBridgeHarness = (testContext: TestContext, options: {
       removeEventListener: (type: string, listener: (event: MessageEvent) => void) => listeners.get(type)?.delete(listener),
     },
   });
-  const ruleId = { value: 'rule-1' };
+  const ruleId = ref('rule-1');
   let bridge!: ReturnType<typeof useRuleEditorAgentBridge>;
   const app = renderer.createApp(defineComponent({
     setup: () => {
@@ -340,7 +340,8 @@ for (const granted of [[], ['view'], ['update'], ['action'], ['import'], ['expor
       return { status: 200 };
     }, action => permissions.has(action));
 
-    assert.equal(actions.canEdit.value, permissions.has('update'));
+    const canUpdate = permissions.has('update');
+    assert.equal(actions.canEdit.value, canUpdate);
     const expectedActions = { save: 'update', deploy: 'action', import: 'import', export: 'export' } as const;
     for (const action of ['save', 'deploy', 'import', 'export'] as const) {
       const allowed = permissions.has(expectedActions[action]);
@@ -356,16 +357,16 @@ for (const granted of [[], ['view'], ['update'], ['action'], ['import'], ['expor
       }
       await pending;
     }
-    await actions.handleRuleRename('Changed rule');
-    await actions.handleRuleDescriptionChange('Changed description');
-    assert.equal(writes.length, permissions.has('update') ? 2 : 0);
-    assert.equal(updates.length, writes.length);
-    if (permissions.has('update')) {
-      assert.equal(writes[0]![0], 'put');
-      assert.equal(writes[0]![1], '/rule-engine/instance/rule-1');
-      assert.deepEqual(writes[0]![2], { id: 'rule-1', name: 'Changed rule' });
-      assert.deepEqual(writes[1]![2], { id: 'rule-1', description: 'Changed description' });
-    }
+    assert.equal(await actions.handleRuleRename('Changed rule'), canUpdate);
+    assert.equal(await actions.handleRuleDescriptionChange('Changed description'), canUpdate);
+    assert.deepEqual(writes, canUpdate ? [
+      ['put', '/rule-engine/instance/rule-1', { name: 'Changed rule' }],
+      ['put', '/rule-engine/instance/rule-1', { description: 'Changed description' }],
+    ] : []);
+    assert.deepEqual(updates, canUpdate ? [
+      { id: 'rule-1', name: 'Changed rule' },
+      { id: 'rule-1', name: 'Changed rule', description: 'Changed description' },
+    ] : []);
 
     const requestCount = harness.requests.length;
     const writeCount = writes.length;
@@ -376,10 +377,11 @@ for (const granted of [[], ['view'], ['update'], ['action'], ['import'], ['expor
       await (action === 'save' || action === 'deploy'
         ? actions.handleEditorAction(action) : actions.handleEditorTransfer(action));
     }
-    await actions.handleRuleRename('Denied rule');
-    await actions.handleRuleDescriptionChange('Denied description');
+    assert.equal(await actions.handleRuleRename('Denied rule'), false);
+    assert.equal(await actions.handleRuleDescriptionChange('Denied description'), false);
     assert.equal(harness.requests.length, requestCount);
     assert.equal(writes.length, writeCount);
+    assert.equal(updates.length, writeCount);
     assert.deepEqual(messages, []);
   });
 }
@@ -488,24 +490,34 @@ test('thumbnail synchronization keeps its own warning without turning a successf
 
 test('inline text saves acknowledge failures and only send the changed field', async (testContext) => {
   const harness = createBridgeHarness(testContext);
-  let fail = false;
+  let response: 'rejected' | 'success' | 'offline' = 'rejected';
   const writes: unknown[] = [];
-  const { actions, currentRule } = createActionHarness(testContext, harness.bridge, async (_method, _url, value) => {
+  const { actions, currentRule, updates } = createActionHarness(testContext, harness.bridge, async (_method, _url, value) => {
     writes.push(value);
-    if (fail) throw new Error('failed');
-    return { status: 200 };
+    if (response === 'offline') throw new Error('failed');
+    return { status: response === 'success' ? 200 : 500 };
   });
   currentRule.modelMeta = 'unsaved canvas'; currentRule.metadata = { icon: 'BranchesOutlined' };
+  assert.equal(await actions.handleRuleRename(' New name '), false);
+  assert.equal(currentRule.name, undefined);
+  assert.deepEqual(updates, []);
+  response = 'success';
   assert.equal(await actions.handleRuleRename(' New name '), true);
-  assert.deepEqual(writes[0], { name: 'New name' });
   assert.equal(currentRule.name, 'New name');
-  fail = true;
+  response = 'offline';
   assert.equal(await actions.handleRuleDescriptionChange('Retry me'), false);
   assert.equal(currentRule.description, undefined);
-  fail = false;
+  assert.equal(updates.length, 1);
+  response = 'success';
   assert.equal(await actions.handleRuleDescriptionChange('Retry me'), true);
-  assert.deepEqual(writes[2], { description: 'Retry me' });
+  assert.deepEqual(writes, [
+    { name: 'New name' }, { name: 'New name' },
+    { description: 'Retry me' }, { description: 'Retry me' },
+  ]);
+  assert.equal(updates.length, 2);
+  assert.equal(currentRule.description, 'Retry me');
   assert.equal(currentRule.modelMeta, 'unsaved canvas');
+  assert.deepEqual(currentRule.metadata, { icon: 'BranchesOutlined' });
 });
 
 test('icon and thumbnail writes serialize and preserve other metadata', async (testContext) => {
