@@ -1,9 +1,10 @@
 <template>
   <article class="metric-card-shell" :class="{'has-footer':!!$slots.footer}">
     <slot name="drag" />
-    <header class="metric-card-shell__head">
+    <header class="metric-card-shell__head" :class="{ 'has-title-action': $slots['title-action'] }">
       <span class="metric-card-shell__icon"><AIcon :type="icon || 'DashboardOutlined'" /></span>
       <span class="metric-card-shell__title" :title="title">{{ title }}</span>
+      <slot name="title-action" />
       <slot name="actions" />
     </header>
     <slot />
@@ -20,6 +21,8 @@ defineProps<{title:string;icon?:string}>()
 .metric-card-shell__head{display:flex;align-items:center;gap:6px;padding:12px 12px 0 16px;min-width:0;min-height:44px}
 .metric-card-shell__icon{display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);width:26px;height:26px;border-radius:6px;flex:none}
 .metric-card-shell__title{min-width:0;flex:1;font-size:var(--fs-14,14px);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.metric-card-shell__head.has-title-action .metric-card-shell__title{flex:0 1 auto}
+.metric-card-shell__head.has-title-action :deep(.metric-result-action){margin-inline-end:auto}
 .metric-card-shell__footer{margin-top:auto;flex:none;min-width:0}
 .metric-card-shell__head :deep(.ant-btn-text){display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;min-width:28px;height:28px;padding:0;border-radius:6px}
 .metric-card-shell__head :deep(.ant-btn-text:not(:disabled)){color:var(--ink-3)}

@@ -1,5 +1,8 @@
 <template>
   <MetricCardShell :title="card.title || t(card.unavailable ? 'unavailable' : card.failed ? 'failed' : 'title')" :icon="metricConfigurationIcon(card.template,card.config)">
+    <template v-if="resultAction" #title-action>
+      <MetricCardResultButton :action="resultAction" :output-name="card.title" button-type="link" />
+    </template>
     <template #actions>
       <MetricStar :featured="metricFeatured(card.config)" />
       <a-dropdown v-if="removable.length || inherited.length" :trigger="['click']">
@@ -14,9 +17,7 @@
     <div class="binding-card__result" @click="inspect($event)">
       <button type="button" class="binding-card__body" :aria-label="card.title || t('title')" :disabled="!canInspect" aria-haspopup="dialog" @click="inspect()" />
       <span v-if="card.failed || card.unavailable" class="binding-card__unavailable">—<small>{{ t(card.unavailable ? 'unavailable' : 'failed') }}</small></span>
-      <MetricCardContent v-else-if="card.config && card.template && card.output" :workspace="workspace" :context="sourceContext" :configuration="card.config" :template="card.template" :output="card.output" :value="card.value" :result-facts="card.resultFacts" :device-detail="context.cardPresentation === 'device-detail'" :runtime="card.runtime" :history="history">
-        <template #result-action><MetricCardResultButton :action="resultAction" :output-name="card.output?.label" /></template>
-      </MetricCardContent>
+      <MetricCardContent v-else-if="card.config && card.template && card.output" :workspace="workspace" :context="sourceContext" :configuration="card.config" :template="card.template" :output="card.output" :value="card.value" :result-facts="card.resultFacts" :device-detail="context.cardPresentation === 'device-detail'" :runtime="card.runtime" :history="history" />
       <MetricReadingSkeleton v-else-if="workspace" />
       <a-skeleton v-else active :title="false" :paragraph="{rows:3}" />
       <span v-if="!card.unavailable && !card.failed" class="binding-card__source">{{ t('from',{name:card.source || t('sourceObject')}) }}<AIcon type="RightOutlined" /></span>

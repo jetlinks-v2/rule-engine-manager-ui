@@ -163,9 +163,10 @@ test('overview shares uncollapsed cards across limits and loads only visible his
     const statusRow = walk(root, node => node.props.class?.startsWith?.('metric-device-overview__reading-row'))[0]
     const primaryReading = walk(statusRow, node => node.props.class?.split?.(' ').includes('metric-device-overview__primary-reading'))[0]
     assert.match(statusRow.props.class, /\bhas-result\b/)
-    assert.equal(walk(primaryReading, node => node.type === 'button')[0], diagnosis()[0])
+    assert.equal(walk(primaryReading, node => node.type === 'button').length, 0)
     for (const action of diagnosis()) assert.equal(action.props.type, 'link', 'recommended diagnostics use the shared link style')
     const rowHeading = walk(statusRow.parent, node => node.props.class === 'metric-device-overview__item-heading')[0]
+    assert.deepEqual(walk(rowHeading, node => node.type === 'button'), [diagnosis()[0]], 'one diagnosis follows the metric title')
     const label = walk(statusRow, node => node.props.class === 'metric-output-label__text')[0]
     assert.equal(walk(rowHeading, node => node.props.class === 'metric-output-label__text').length, 0)
     assert.ok(statusRow.children.indexOf(label.parent) < statusRow.children.indexOf(primaryReading), 'the status label sits directly above the result')
