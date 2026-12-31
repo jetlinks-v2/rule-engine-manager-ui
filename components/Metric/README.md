@@ -87,3 +87,12 @@
 详情的统计口径与单位统一放在图表顶部说明。统计窗口、变化率时间单位和执行频率分别沿后端 resultSemantics 展示；一分钟窗口的斜率仍可按每秒变化率表达，均值使用原量纲，不根据配置名称推断算法或转换结果数值。
 
 core 承载通用公式、画布、图表、对象关系与本体契约及通用选择组件；公式的变量和函数由调用方提供，不请求指标 API。本体业务页面留在本体模块，运行监控、报表等其他 Metric 能力按其业务语义归属。
+
+## 指标模板目录与发布校验
+
+运行时指标模板页 `/rule-engine/metric-templates` 的入口为 `views/MetricTemplate/index.vue`，目录和编辑器由 `components/Metric/template/MetricTemplateManager.vue` 管理。可编辑且有内置示例时默认展示示例，只读用户仅查看项目模板。筛选工具栏沿用统一设备列表的分段选择、条件搜索、主操作和末尾刷新布局。模板分类只在搜索框中选择，工具栏下方直接展示卡片。内置示例和项目模板各自保留筛选条件，保存新草稿后转到项目模板。`TemplateCatalog.vue` 支持整卡点击和键盘打开，移除右上角装饰箭头，保留项目操作菜单和输入、计算、输出之间的流程箭头。
+
+- `useMetricTemplates.ts` 单独记录目录加载错误。加载失败时可重试，保留深链目标。加载成功后打开指定模板或提示目标不存在，仅从地址中移除 `metricTemplateId`，保留其余查询参数及哈希，关闭后刷新不会重复打开。
+- `useTemplateUpdates.ts` 和 `TemplatePublication.vue` 负责引用查询和重试。对有引用查询权限的用户，发布已有发布版本的模板前先检查引用。首次查询期间或查询失败时引用数显示为 `—`，暂时禁止发布，仍可保存草稿。续页失败保留已有记录和选择，重试沿用原游标。新草稿及无查询权限场景沿用既有权限规则。
+
+验证范围包括 `tests/metricCategories.test.mjs`、`tests/metricComponents.test.mjs`、`tests/metricTemplateRevision.test.mjs` 和 `tests/metricTemplateDesigner.test.mjs`。在 `ed57930` 上应用改动后，`node --test` 执行上述用例通过 221/223 项。全部对象空态和草稿版本冲突提示两项失败均在该基线复现。`../../node_modules/.bin/vue-tsc --noEmit -p tsconfig.metric.json` 保留 10 条既有公共组件诊断，模块及宿主无独立 lint 脚本。运行时宿主 `pnpm build` 通过。Chromium 隔离验证覆盖 960 至 3840 像素下的目录、切换与清空分类、抽屉和引用查询重试。真实服务和账号权限尚未联调，可在 `runtime-ui/` 执行 `pnpm dev` 连接测试环境复核。

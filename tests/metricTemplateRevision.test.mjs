@@ -284,8 +284,36 @@ test('引用读取失败不反显为没有引用，重试成功后才确定空�
   const state = setup({ templateRevisions: async () => [], templateReferences: async () => { if (fail) throw new Error('timeout'); return [] } })
   try {
     await state.updates.load()
-    assert.equal(state.updates.referencesLoaded.value, false); assert.match(state.updates.error.value, /timeout/)
+    assert.equal(state.updates.referencesLoaded.value, false); assert.match(state.updates.referenceError.value, /timeout/)
     fail = false; await state.updates.load()
-    assert.equal(state.updates.referencesLoaded.value, true); assert.equal(state.updates.error.value, '')
+    assert.equal(state.updates.referencesLoaded.value, true); assert.equal(state.updates.referenceError.value, '')
+  } finally { state.scope.stop() }
+})
+
+test('引用续页失败保留前页与选择，重试沿用游标且不覆盖历史错误', async () => {
+  const cursors = []
+  const state = setup({
+    templateRevisions: async () => { throw new Error('history') },
+    templateReferences: async (_, cursor) => {
+      cursors.push(cursor)
+      if (!cursor) return Array.from({ length: 32 }, (_, i) => config(String(i)))
+      if (cursors.length === 2) throw new Error('timeout')
+      return [config('32')]
+    },
+  })
+  try {
+    const u = state.updates
+    await u.load()
+    u.selectedIds.value = ['4']
+    await u.loadMore()
+    assert.equal(u.references.value.length, 32)
+    assert.match(u.referenceError.value, /timeout/)
+    await u.loadMore()
+    assert.deepEqual(cursors, [undefined, '31', '31'])
+    assert.deepEqual(u.selectedIds.value, ['4'])
+    assert.equal(u.references.value.length, 33)
+    assert.equal(u.hasMore.value, false)
+    assert.equal(u.referenceError.value, '')
+    assert.match(u.error.value, /history/)
   } finally { state.scope.stop() }
 })

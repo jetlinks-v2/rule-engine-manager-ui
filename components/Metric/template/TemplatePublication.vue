@@ -25,10 +25,13 @@
     </MetricDisclosure>
     <template v-if="entity?.released">
       <div class="template-publication__tools">
-        <h4><AIcon type="LinkOutlined" />{{ t('templateUses') }}<span class="template-publication__count">{{ readable ? updates.references.value.length : '—' }}{{ updates.hasMore.value ? '+' : '' }}</span></h4>
+        <h4><AIcon type="LinkOutlined" />{{ t('templateUses') }}<span class="template-publication__count">{{ referenceCount }}</span></h4>
         <a-tooltip :title="t('revisionApplyHint')"><AIcon type="InfoCircleOutlined" class="template-publication__help" /></a-tooltip>
-        <j-permission-button :has-permission="readable" type="text" size="small" :loading="updates.loading.value" :disabled="updates.applying.value" @click="updates.load"><AIcon type="ReloadOutlined" />{{ t('refresh') }}</j-permission-button>
+        <j-permission-button :has-permission="readable" type="text" size="small" :loading="updates.loading.value" :disabled="updates.applying.value || saving" @click="updates.load"><AIcon type="ReloadOutlined" />{{ t('refresh') }}</j-permission-button>
       </div>
+      <a-alert v-if="updates.referenceError.value" type="warning" show-icon :message="t('referenceQueryFailed')" role="alert">
+        <template #action><j-permission-button :has-permission="readable" size="small" :disabled="updates.applying.value || saving" @click="updates.loadMore">{{ t('retry') }}</j-permission-button></template>
+      </a-alert>
       <MetricRequestFailure v-if="updates.error.value" :description="updates.error.value" />
       <div v-if="updates.targetRevision.value !== entity.revision" class="template-publication__target">
         <AIcon type="HistoryOutlined" />{{ t('publicationTarget', { revision:updates.targetRevision.value }) }}
@@ -58,11 +61,11 @@
           </article>
         </div>
       </a-spin>
-      <a-button v-if="updates.hasMore.value" type="text" :loading="updates.loading.value" :disabled="updates.applying.value" @click="updates.loadMore">{{ t('loadMore') }}</a-button>
+      <a-button v-if="updates.hasMore.value && !updates.referenceError.value" type="text" :loading="updates.loading.value" :disabled="updates.applying.value || saving" @click="updates.loadMore">{{ t('loadMore') }}</a-button>
       <footer class="template-publication__footer">
         <MetricDisclosure :title="t('revisionHistory')" icon="HistoryOutlined">
           <div v-for="revision in updates.revisions.value" :key="revision.revision" class="template-publication__history"><b>r{{ revision.revision }}</b><time>{{ time(revision.publishedAt) }}</time><StatusTag v-if="revision.revision === entity.revision">{{ t('currentRevision') }}</StatusTag><j-permission-button :has-permission="editable" type="link" size="small" :disabled="updates.applying.value || saving || revision.revision === updates.targetRevision.value" @click="chooseRevision(revision.revision)">{{ t('publicationChooseRevision') }}</j-permission-button></div>
-          <a-button v-if="updates.hasMoreRevisions.value" type="text" :loading="updates.loadingRevisions.value" :disabled="updates.applying.value" @click="updates.loadRevisions">{{ t('loadMore') }}</a-button>
+          <a-button v-if="updates.hasMoreRevisions.value" type="text" :loading="updates.loadingRevisions.value" :disabled="updates.applying.value || saving" @click="updates.loadRevisions">{{ t('loadMore') }}</a-button>
         </MetricDisclosure>
         <slot />
       </footer>
@@ -98,6 +101,11 @@ const outputRows = computed(() => props.template.outputs.map(output => {
 }))
 const resources = useMetricResources()
 const dimensions = computed(() => resources.value.dimensions.map(item => item.provider))
+const referenceCount = computed(() => {
+  const { referencesLoaded, references, referenceError, hasMore } = props.updates
+  if (!props.readable || !referencesLoaded.value || referenceError.value) return '—'
+  return String(references.value.length) + (hasMore.value ? '+' : '')
+})
 const ownerName = useTemplateReferenceLabels(computed(() => props.updates.references.value), dimensions)
 const dimension = (config: MetricConfig) => dimensions.value.find(item => item.ownerType === config.ownerType)
 const dimensionLabel = (config: MetricConfig) => { const label = dimension(config)?.label; return typeof label === 'function' ? label() : label || config.ownerType }

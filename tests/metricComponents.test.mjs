@@ -92,7 +92,13 @@ function mount(component, props = {}) {
   globalThis.document = { hidden: false, addEventListener() {}, removeEventListener() {} }
   const { renderer, root } = createMetricRenderer()
   const app = renderer.createApp({ setup: () => () => h(component, props) })
-  for (const name of controls) app.component(name, defineComponent({ inheritAttrs: false, setup: (_props, { attrs, slots }) => () => h(name, attrs, Object.entries(slots).flatMap(([key, slot]) => key === 'option' ? [] : slot?.())) }))
+  for (const name of controls) app.component(name, defineComponent({
+    inheritAttrs: false,
+    setup: (_props, { attrs, slots }) => () => h(name, attrs, Object.entries(slots).flatMap(([key, slot]) => {
+      if (name === 'a-segmented' && key === 'label') return attrs.options.flatMap(option => slot(option))
+      return key === 'option' ? [] : slot?.()
+    })),
+  }))
   app.component('j-permission-button', defineComponent({
     inheritAttrs: false,
     props: { hasPermission: Boolean, disabled: Boolean },
@@ -2380,14 +2386,16 @@ test('模板筛选空集不显示空库引导，编辑后返回保留分类和�
   const cards=()=>nodes(view.root,'button').filter(node=>node.props.class==='template-catalog__item')
   try{
     await flush();assert.equal(cards().length,2)
-    await click(findText(view.root,'button','Health'));assert.equal(cards().length,1)
     const filter=nodes(view.root,'condition-filter')[0]
-    filter.props['onUpdate:modelValue']([{column:'category',termType:'eq',value:'health'},{column:'name',termType:'like',value:'missing'}]);await flush()
+    const health={column:'category',termType:'eq',value:'health'}
+    filter.props['onUpdate:modelValue']([health]);await flush()
+    assert.equal(cards().length,1)
+    filter.props['onUpdate:modelValue']([health,{column:'name',termType:'like',value:'missing'}]);await flush()
     assert.equal(cards().length,0)
     assert.ok(nodes(view.root,'a-empty').some(node=>node.props.description==='noMatchingTemplates'))
     assert.equal(textContent(view.root).includes('startWithScenario'),false)
     await click(findText(view.root,'a-button','clearFilters'));assert.equal(cards().length,2)
-    await click(findText(view.root,'button','Health'))
+    filter.props['onUpdate:modelValue']([health,{column:'name',termType:'like',value:'Run'}]);await flush()
     await click(cards()[0]);assert.equal(nodes(view.root,'a-drawer')[0].props.open,true)
     await click(findText(view.root,'a-button','close'))
     assert.equal(nodes(view.root,'a-drawer')[0].props.open,false)
@@ -2812,7 +2820,8 @@ test('模板卡片打开全屏编辑，关闭保护草稿且保留首页容器�
     await flush()
     const original = gallery()
     assert.equal(drawer().props.open,false)
-    assert.equal(nodes(view.root,'nav').length,1)
+    assert.equal(nodes(view.root,'nav').some(node=>node.props['aria-label']==='templateCategory'),false)
+    assert.ok(nodes(view.root,'condition-filter')[0].props.fields.some(field=>field.dataIndex==='category'))
     await click(findText(original,'button','Power'))
     assert.equal(drawer().props.width,'100%')
     assert.equal(drawer().props.open,true)
@@ -2863,22 +2872,106 @@ test('指标模板列表读取失败显示右上角通知，保留刷新且不�
   } finally { view.close(); defaults(); notifications.length = noticeStart }
 })
 
-test('已有模板时首页只展示模板，空库才显示场景创建引导，只读保留空态', async () => {
+test('模板深链等待目录重试成功再打开，关闭后刷新不重放，缺失目标可以恢复', async () => {
   defaults()
-  const starter = { id:'s', groupId:'energy', group:'Energy', template:{ ...template, name:'Starter' } }
+  const consumed = []
+  let fail = true
+  api.queryTemplates = async () => {
+    if (fail) throw new Error('timeout')
+    return { data: [{ id:'power', template, released:false }] }
+  }
+  const props = reactive({ initialTemplateId:'power', onConsumed:id => consumed.push(id) })
+  const view = mount(Manager, props)
+  const opened = () => nodes(view.root,'a-drawer')[0].props.open
+  try {
+    await flush()
+    assert.deepEqual(consumed, [])
+    fail = false
+    await click(findText(view.root,'a-button','retry'))
+    assert.deepEqual(consumed, ['power'])
+    assert.equal(opened(), true)
+    await click(findText(view.root,'a-button','close'))
+    await click(findText(view.root,'a-button','refresh'))
+    assert.equal(opened(), false)
+    props.initialTemplateId = 'missing'; await flush()
+    assert.ok(textContent(view.root).includes('overviewTemplateMissing'))
+    assert.equal(opened(), false)
+    await click(findText(view.root,'a-button','refresh'))
+    assert.equal(textContent(view.root).includes('overviewTemplateMissing'), false)
+    assert.deepEqual(consumed, ['power','missing'])
+  } finally { view.close(); defaults() }
+})
+
+test('已有发布版本从设计页直接发布时检查引用，失败保留保存入口，重试空集后允许发布', async () => {
+  defaults()
+  const current = { id:'power', released:true, revision:2, template, draft:template, available:true }
+  const calls = []
+  let fail = true
+  api.queryTemplates = async () => ({ data:[current] })
+  api.templateRevisions = async () => []
+  api.templateReferences = async () => {
+    calls.push('references')
+    if (fail) throw new Error('timeout')
+    return []
+  }
+  api.saveTemplate = async () => { calls.push('save'); return current }
+  api.releaseTemplate = async () => { calls.push('release'); return {...current,draft:null,revision:3} }
+  const view = mount(Manager,{ editable:true, metricReadable:true })
+  const publish = () => findText(view.root,'a-button','saveAndPublishTemplate')
+  const count = () => textContent(nodes(view.root,'span').find(node => node.props.class === 'template-publication__count'))
+  try {
+    await flush(); await click(findText(view.root,'button','Power'))
+    await click(publish())
+    assert.deepEqual(calls,['references'])
+    assert.equal(count(),'—')
+    assert.ok(publish().props.disabled)
+    assert.equal(findText(view.root,'a-button','save').props.disabled,false)
+    assert.equal(findText(view.root,'a-button','loadMore'),undefined)
+    fail = false
+    await click(findText(view.root,'a-button','retry'))
+    assert.equal(count(),'0')
+    assert.equal(publish().props.disabled,false)
+    await click(publish())
+    assert.deepEqual(calls,['references','references','save','release','references'])
+  } finally { view.close(); defaults() }
+})
+
+test('内置示例与项目模板各自保留筛选，只读保留项目空态', async () => {
+  defaults()
+  const starter = { id:'s', groupId:'energy', groupName:'Energy', template:{ ...template, name:'Starter' } }
   const props = reactive({ editable:true, starters:[starter] })
   const view = mount(Manager,props)
   const gallery = () => nodes(view.root,'div').find(node=>node.props.class==='metric-template-manager__gallery')
   try {
     await flush()
-    assert.ok(textContent(gallery()).includes('startWithScenario'))
+    const tabs = () => nodes(view.root, 'a-segmented').find(node => node.props.class === 'metric-template-manager__sources')
+    assert.equal(tabs().props.value, 'examples')
+    assert.deepEqual(tabs().props.options.map(({ value, payload }) => [value, payload.count]), [['examples', 1], ['templates', 0]])
+    const filter = () => nodes(view.root, 'condition-filter')[0]
+    assert.equal(nodes(view.root, 'nav').some(node => node.props['aria-label'] === 'templateCategory'), false)
+    assert.equal(filter().props.fields.find(field => field.dataIndex === 'category').search.options[0].value, 'energy')
+    assert.ok(textContent(gallery()).includes('Starter'))
+    assert.equal(filter().props.fields.some(field => field.dataIndex === 'released'), false)
+    filter().props['onUpdate:modelValue']([{ column:'keyword', termType:'like', value:'missing' }, { column:'category', termType:'eq', value:'energy' }])
+    await flush()
+    assert.ok(findText(gallery(), 'a-button', 'clearFilters'))
+    tabs().props.onChange('templates'); await flush()
+    assert.equal(tabs().props.value, 'templates')
+    assert.equal(filter().props.modelValue.length, 0)
     api.queryTemplates = async () => ({ data:[{ id:'t',template,released:false }], total:1 })
     await click(nodes(view.root,'a-button').find(node=>node.props['aria-label']==='refresh'))
     assert.equal(textContent(gallery()).includes('startWithScenario'),false)
     assert.equal(textContent(gallery()).includes('Starter'),false)
+    assert.ok(textContent(gallery()).includes('Power'))
+    tabs().props.onChange('examples'); await flush()
+    assert.equal(filter().props.modelValue[0].value, 'missing')
+    assert.equal(filter().props.modelValue[1].value, 'energy')
+    await click(findText(gallery(), 'a-button', 'clearFilters'))
+    assert.ok(textContent(gallery()).includes('Starter'))
     api.queryTemplates = async () => ({ data:[],total:0 })
     props.editable=false
     await click(nodes(view.root,'a-button').find(node=>node.props['aria-label']==='refresh'))
+    assert.equal(tabs(), undefined)
     assert.equal(nodes(gallery(),'a-empty').length,1)
     assert.equal(nodes(gallery(),'button').length,0)
     assert.equal(nodes(view.root,'a-button').some(node=>node.props['aria-label']==='newTemplate'),false)

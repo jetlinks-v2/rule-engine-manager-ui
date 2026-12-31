@@ -6,7 +6,7 @@ import { createMetricLoader, sourceRoot } from './helpers/metricRuntime.mjs'
 
 const load = createMetricLoader({[resolve(sourceRoot,'components/Metric/api.ts')]:{metricApi:{}}})
 const { useMetricTemplates } = load('components/Metric/template/useMetricTemplates.ts')
-const { templateCatalog, starterCatalog, filterTemplateCatalog, selectCatalogCategory } = load('components/Metric/template/templateCatalog.ts')
+const { templateCatalog, starterCatalog, filterTemplateCatalog } = load('components/Metric/template/templateCatalog.ts')
 const { useTemplateCatalog } = load('components/Metric/template/useTemplateCatalog.ts')
 
 test('目录搜索支持本地化名称、分类与发布状态及分组，清除筛选不改变原始目录',()=>{
@@ -30,16 +30,17 @@ test('目录搜索支持本地化名称、分类与发布状态及分组，清�
   assert.equal(ids([]).length,3)
 })
 
-test('快捷分类和搜索共享条件，保留其他字段；空分类与全部分类可区分',()=>{
-  const terms=[{terms:[{column:'category',termType:'eq',value:'old'},{column:'name',termType:'like',value:'Runtime'}]}, {column:'released',termType:'eq',value:'false'}]
-  const before=JSON.stringify(terms)
-  const selected=selectCatalogCategory(terms,'')
-  assert.deepEqual(selected,[{terms:[{column:'name',termType:'like',value:'Runtime'}]},terms[1],{column:'category',termType:'eq',value:'',type:'and'}])
-  assert.deepEqual(selectCatalogCategory(selected),[{terms:[{column:'name',termType:'like',value:'Runtime'}]},terms[1]])
-  assert.equal(JSON.stringify(terms),before)
-  const directory=useTemplateCatalog(ref([]),key=>key)
-  directory.selectCategory(''); assert.equal(directory.category.value,'')
-  directory.clear(); assert.equal(directory.category.value,undefined)
+test('搜索框提供模板分类，选择未分类和清空筛选分别显示对应结果和全部卡片',()=>{
+  const template={name:'Runtime',inputDefinitions:[],parameterDefinitions:[],definitions:[],outputs:[]}
+  const groups=templateCatalog([{id:'health',template:{...template,options:{category:'health'}}},{id:'other',template}],
+    [{value:'health',label:'维护'}],'zh','未分类')
+  const directory=useTemplateCatalog(ref(groups),key=>key)
+  const field=directory.fields.value.find(field=>field.dataIndex==='category')
+  assert.deepEqual(field.search.options,[{value:'health',label:'维护'},{value:'',label:'未分类'}])
+  directory.terms.value=[{column:'category',termType:'eq',value:''}]
+  assert.deepEqual(directory.visible.value.map(group=>group.id),[''])
+  directory.clear()
+  assert.deepEqual(directory.visible.value.map(group=>group.id),['health',''])
 })
 
 test('用途搜索覆盖说明和输出名称，精确名称条件保持原有含义',()=>{

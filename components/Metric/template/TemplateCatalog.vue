@@ -14,7 +14,11 @@
           >
             <template #title>
               <strong>{{ item.template.name }}</strong>
-              <div v-if="item.template.options?.description">{{ item.template.options.description }}</div>
+              <div v-if="catalogDescription(item)">{{ catalogDescription(item) }}</div>
+              <div v-if="item.kind === 'starter'">
+                {{ item.starter.providerName || t('builtinExamples') }}
+                <span v-for="industry in item.starter.industries" :key="industry.id"> · {{ industry.name }}</span>
+              </div>
               <div v-if="item.template.outputs.length">{{ t('outputs') }} · {{ outputNames(item.template) }}</div>
             </template>
             <button
@@ -25,25 +29,22 @@
               @click="select(item)"
             >
               <span class="template-catalog__heading">
-                <AIcon :type="item.icon" class="template-catalog__icon" />
-                <b>{{ item.template.name }}</b>
-                <AIcon v-if="item.kind !== 'template' || !$slots.actions" type="ArrowRightOutlined" class="template-catalog__open" />
+                <span class="template-catalog__icon"><AIcon :type="item.icon" /></span>
+                <span class="template-catalog__title">
+                  <b>{{ item.template.name }}</b>
+                  <small v-if="flat">{{ group.label }}</small>
+                </span>
               </span>
-              <span class="template-catalog__description">{{ item.template.options?.description }}</span>
+              <span class="template-catalog__description">{{ catalogDescription(item) }}</span>
               <span class="template-catalog__overview">
-                <span><b>{{ item.template.inputDefinitions.length }}</b>{{ t('inputs') }}</span>
+                <span>{{ t('inputs') }} <b>{{ item.template.inputDefinitions.length }}</b></span>
                 <AIcon type="ArrowRightOutlined" />
-                <span><b>{{ item.template.definitions.length }}</b>{{ t('calculation') }}</span>
+                <span>{{ t('calculation') }} <b>{{ item.template.definitions.length }}</b></span>
                 <AIcon type="ArrowRightOutlined" />
-                <span><b>{{ item.template.outputs.length }}</b>{{ t('outputs') }}</span>
+                <span>{{ t('outputs') }} <b>{{ item.template.outputs.length }}</b></span>
               </span>
-              <span v-if="item.kind === 'starter'" class="template-catalog__metadata">
-                <span>{{ item.starter.providerName || t('builtinExamples') }}</span>
-                <span v-for="industry in item.starter.industries" :key="industry.id">{{ industry.name }}</span>
-              </span>
-              <span v-else class="template-catalog__metadata">
+              <span v-if="item.kind === 'template'" class="template-catalog__metadata">
                 <StatusTag :status="item.entity.released ? 'success' : 'default'">{{ t(item.entity.released ? 'published' : 'draft') }}</StatusTag>
-                <span v-if="flat">{{ group.label }}</span>
                 <span>{{ t('version') }} {{ item.template.version }}</span>
                 <span v-if="reference && item.entity.revision">{{ t('referenceRevision', {revision:item.entity.revision}) }}</span>
                 <span v-else-if="!reference && item.entity.draft">{{ t('pendingChanges') }}</span>
@@ -61,7 +62,7 @@
 import { shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { metricMessages } from '../messages'
-import type { TemplateCatalogGroup, TemplateCatalogItem } from './templateCatalog'
+import { catalogDescription, type TemplateCatalogGroup, type TemplateCatalogItem } from './templateCatalog'
 import type { MetricTemplate, MetricTemplateEntity } from '../types'
 import StatusTag from '@jetlinks-web-core/components/StatusTag/index.vue'
 import { metricOutputName } from '../presentation'
@@ -96,7 +97,7 @@ function outputNames(template: MetricTemplate) {
 .template-catalog-grid--flat,
 .template-catalog__items {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18.5rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(19.875rem, 18vw, 22.25rem)), 1fr));
   gap: var(--space-4);
 }
 .template-catalog-grid--flat .template-catalog,
@@ -140,7 +141,7 @@ function outputNames(template: MetricTemplate) {
   cursor: pointer;
 }
 .template-catalog__item:hover {
-  border-color: var(--line-strong);
+  border-color: var(--info-border);
   box-shadow: var(--shadow-2);
 }
 .template-catalog__item:focus-visible {
@@ -149,7 +150,7 @@ function outputNames(template: MetricTemplate) {
 }
 .template-catalog__heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: var(--space-2);
   min-width: 0;
   min-height: 2.625rem;
@@ -163,46 +164,63 @@ function outputNames(template: MetricTemplate) {
   overflow-wrap: anywhere;
 }
 .template-catalog__heading b {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-14);
+  font-size: var(--fs-16);
   font-weight: 600;
   line-height: 1.5;
 }
-.template-catalog__icon,
-.template-catalog__open {
+.template-catalog__title {
+  min-width: 0;
+  flex: 1;
+}
+.template-catalog__title small {
+  display: block;
+  font-size: var(--fs-12);
+  color: var(--text-color-secondary);
+  overflow-wrap: anywhere;
+}
+.template-catalog__icon {
   flex: none;
-  line-height: 1.3125rem;
-  color: var(--primary-color);
-  font-size: var(--fs-16);
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: var(--r-5);
+  color: var(--info);
+  background: var(--info-bg);
+  font-size: var(--fs-20);
+}
+.template-catalog:nth-child(3n+2) .template-catalog__icon {
+  color: var(--success);
+  background: var(--success-bg);
+}
+.template-catalog:nth-child(3n) .template-catalog__icon {
+  color: var(--warning);
+  background: var(--warning-bg);
 }
 .template-catalog__description {
   min-height: 3em;
+  margin-bottom: auto;
   color: var(--text-color-secondary);
   font-size: var(--fs-13);
   line-height: 1.5;
 }
 .template-catalog__overview {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  text-align: center;
-  padding-block: var(--space-2);
-  border-radius: var(--r-3);
-  background: var(--bg-sunken);
+  gap: var(--space-2);
+  border-top: 1px solid var(--line);
+  padding-top: var(--space-3);
   font-size: var(--fs-12);
-  line-height: 1.5;
   color: var(--text-color-secondary);
 }
+.template-catalog__overview span { white-space: nowrap; }
 .template-catalog__overview b {
-  display: block;
-  font-size: var(--fs-16);
-  font-weight: 600;
+  font-weight: 500;
   color: var(--text-color);
   font-variant-numeric: tabular-nums;
 }
 .template-catalog__metadata {
-  margin-block-end: auto;
   display: flex;
   align-items: center;
   flex-wrap: wrap;

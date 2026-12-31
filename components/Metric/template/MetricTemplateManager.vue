@@ -1,37 +1,47 @@
 <template>
   <div ref="manager" class="metric-template-manager" @click.capture="rememberTrigger">
-    <header class="metric-template-manager__head">
-      <ConditionFilter v-if="entities.length" v-model="directory.terms.value" :fields="directory.fields.value" :common-fields="['keyword']" :placeholder="t('searchTemplates')" class="metric-template-manager__search" />
-      <a-space :size="8" class="metric-template-manager__main-actions">
-        <a-button type="text" size="small" :aria-label="t('refresh')" :title="t('refresh')" :loading="loading || categoriesLoading || startersLoading" @click="refresh"><AIcon type="ReloadOutlined" /></a-button>
-        <TemplateCreateMenu :editable="editable" :disabled="actionsBlocked" @blank="requestOpen()" @example="startCreating('examples')" @copy="startCreating('templates')" />
-      </a-space>
-    </header>
-    <MetricRequestFailure v-if="error && !draft" :message="t('readFailed')" :description="error" />
-    <MetricRequestFailure v-if="categoryError && !draft" :message="t('categoryLoadFailed')" :description="categoryError"><template #action><a-button size="small" :loading="categoriesLoading" @click="loadCategories">{{ t('retry') }}</a-button></template></MetricRequestFailure>
-    <MetricRequestFailure v-if="catalogError" :message="t('starterCatalogFailed')" :description="catalogError"><template #action><a-button size="small" :loading="startersLoading" @click="loadStarters">{{ t('retry') }}</a-button></template></MetricRequestFailure>
-    <nav v-if="entities.length" class="metric-template-manager__categories" :aria-label="t('templateCategory')">
-      <button type="button" :aria-pressed="directory.category.value === undefined" @click="directory.selectCategory()">{{ t('allCategories') }}<small>{{ entities.length }}</small></button>
-      <button v-for="group in catalog" :key="group.id" type="button" :aria-pressed="directory.category.value === group.id" @click="directory.selectCategory(group.id)">{{ group.label }}<small>{{ group.items.length }}</small></button>
-    </nav>
-    <div class="metric-template-manager__gallery">
-      <a-spin :spinning="loading">
-        <template v-if="entities.length">
-          <TemplateCatalog v-if="directory.visible.value.length" :groups="directory.visible.value" flat @select="selectCard">
-            <template #actions="{ entity }"><TemplateActions :editable="editable" :entity="entity" card :disabled="actionsBlocked" @edit="requestOpen(entity)" @new-version="startNewVersion(entity)" @availability="setAvailable($event, entity.id)" @remove="requestDelete(entity)" /></template>
-          </TemplateCatalog>
-          <a-empty v-else :description="t('noMatchingTemplates')"><a-button @click="directory.clear">{{ t('clearFilters') }}</a-button></a-empty>
-        </template>
-        <section v-else-if="!loading && !error" class="metric-template-manager__empty">
-          <template v-if="editable && allStarters.length">
-            <h3>{{ t('startWithScenario') }}</h3>
-            <TemplateCatalog :groups="starterGroups" @select="selectCard" />
+    <ResponsiveToolbar :stack-below="660" class="metric-template-manager__head">
+      <template #leading>
+        <a-segmented v-if="editable" class="metric-template-manager__sources" :value="source" :options="sources" :aria-label="t('templates')" @change="selectSource">
+          <template #label="{ payload }">
+            <span class="metric-template-manager__source">
+              <a-badge :color="payload.color" />
+              <span>{{ payload.label }}</span>
+              <SkeletonText v-if="payload.loading" :width="14" />
+              <span v-else class="metric-template-manager__count" :class="{ 'is-zero': payload.count === 0 }">{{ payload.count ?? '—' }}</span>
+            </span>
           </template>
-          <a-empty v-else :description="t('emptyTemplates')"><j-permission-button :has-permission="editable" type="primary" @click="requestOpen()">{{ t('newTemplate') }}</j-permission-button></a-empty>
-        </section>
+        </a-segmented>
+        <strong v-else>{{ t('projectTemplates') }}</strong>
+      </template>
+      <template #search>
+        <ConditionFilter :key="source" v-model="directory.terms.value" :fields="searchFields" :common-fields="['keyword']" :placeholder="t('searchTemplates')" compact />
+      </template>
+      <template #actions>
+        <a-space :size="8" class="metric-template-manager__main-actions">
+          <TemplateCreateMenu :editable="editable" :disabled="actionsBlocked" @blank="requestOpen()" @example="startCreating('examples')" @copy="startCreating('templates')" />
+          <a-button type="text" :aria-label="t('refresh')" :title="t('refresh')" :loading="loading || categoriesLoading || startersLoading" @click="refresh">
+            <template #icon><AIcon type="ReloadOutlined" /></template>
+          </a-button>
+        </a-space>
+      </template>
+    </ResponsiveToolbar>
+    <MetricRequestFailure v-if="loadError && !draft" :message="t('readFailed')" :description="loadError">
+      <template #action><a-button size="small" :loading="loading" @click="load">{{ t('retry') }}</a-button></template>
+    </MetricRequestFailure>
+    <MetricRequestFailure v-if="missingTarget && !draft" :message="t('overviewTemplateMissing')" show-status />
+    <MetricRequestFailure v-if="categoryError && !draft" :message="t('categoryLoadFailed')" :description="categoryError"><template #action><a-button size="small" :loading="categoriesLoading" @click="loadCategories">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+    <MetricRequestFailure v-if="catalogError && editable" :message="t('starterCatalogFailed')" :description="catalogError"><template #action><a-button size="small" :loading="startersLoading" @click="loadStarters">{{ t('retry') }}</a-button></template></MetricRequestFailure>
+    <div ref="gallery" class="metric-template-manager__gallery">
+      <a-spin :spinning="directoryLoading">
+        <TemplateCatalog v-if="directory.visible.value.length" :groups="directory.visible.value" flat @select="selectCard">
+          <template #actions="{ entity }"><TemplateActions :editable="editable" :entity="entity" card :disabled="actionsBlocked" @edit="requestOpen(entity)" @new-version="startNewVersion(entity)" @availability="setAvailable($event, entity.id)" @remove="requestDelete(entity)" /></template>
+        </TemplateCatalog>
+        <a-empty v-else-if="groups.length" :description="t('noMatchingTemplates')"><a-button @click="directory.clear">{{ t('clearFilters') }}</a-button></a-empty>
+        <a-empty v-else-if="!directoryLoading && !(examplesActive ? catalogError : loadError)" :description="t(examplesActive ? 'noTemplateExamples' : 'emptyTemplates')" />
       </a-spin>
     </div>
-    <a-drawer class="metric-template-editor-drawer" :open="!!draft" width="100%" placement="right" :closable="false" :mask-closable="false" :keyboard="false" :destroy-on-close="true"
+    <a-drawer class="metric-template-editor-drawer" root-class-name="metric-template-editor-layer" :open="!!draft" width="100%" placement="right" :closable="false" :mask-closable="false" :keyboard="false" :destroy-on-close="true"
       :header-style="{ display:'none' }" :body-style="{ padding:0, overflow:'hidden' }" @close="requestClose" @after-open-change="restoreFocus">
       <main v-if="draft" class="metric-template-manager__detail" :class="{ 'is-publication':tab === 'publication' }">
         <header class="metric-template-manager__editor-head">
@@ -40,7 +50,7 @@
           <span v-if="hasChanges" class="metric-template-manager__dirty" role="status">{{ t('unsavedChanges') }}</span>
           <j-permission-button :has-permission="metricEditable" v-if="canCreateMetric" :type="tab === 'design' && canPublish ? 'default' : 'primary'" :disabled="hasChanges || actionsBlocked" @click="createMetric"><AIcon type="LinkOutlined" />{{ t('applyToObject') }}</j-permission-button>
           <j-permission-button :has-permission="editable" v-if="tab === 'design'" class="metric-template-manager__simulate" :loading="simulating" :disabled="editing || trial.invalid || saving || updates.applying.value" @click="runSimulation"><AIcon type="PlayCircleOutlined" />{{ t('simulate') }}</j-permission-button>
-          <a-button type="text" class="metric-template-manager__close" :aria-label="t('close')" :title="t('close')" :disabled="saving || updates.applying.value" @click="requestClose"><AIcon type="CloseOutlined" /></a-button>
+          <a-button type="text" class="metric-template-manager__close" :aria-label="t('close')" :title="t('close')" :disabled="saving || publishing || updates.applying.value" @click="requestClose"><AIcon type="CloseOutlined" /></a-button>
         </header>
         <MetricRequestFailure v-if="error" :message="t('templateOperationFailed')" :description="error" />
         <a-tabs :active-key="tab" @update:active-key="changeTab">
@@ -69,24 +79,29 @@
           <MonacoEditor v-if="mode === 'full' && tab === 'design'" v-model="fullText" :language="format" :read-only="locked" theme="vs" class="metric-template-manager__full-code" :options="editorOptions" />
         </div>
         <StickyActionBar class="metric-template-manager__actions">
-          <template #hint><a-button :disabled="saving || updates.applying.value" @click="requestClose">{{ t('cancel') }}</a-button></template>
+          <template #hint>
+            <a-button :disabled="saving || publishing || updates.applying.value" @click="requestClose">{{ t('cancel') }}</a-button>
+            <a-button v-if="tab === 'design' && updates.referenceError.value" type="link" :title="t('referenceQueryFailed')" @click="changeTab('publication')">{{ t('retry') }} · {{ t('templateUses') }}</a-button>
+          </template>
           <a-popconfirm :disabled="readOnly || actionsBlocked" v-if="selected?.draft" :title="t('discardRevisionConfirm')" :ok-text="t('discardRevision')" :cancel-text="t('cancel')" @confirm="discardDraft">
             <j-permission-button :has-permission="editable" type="text" :disabled="editing || saving || updates.applying.value">{{ t('discardRevision') }}</j-permission-button>
           </a-popconfirm>
-          <a-popconfirm :disabled="readOnly || actionsBlocked" v-if="selected?.id && !selected.released" :title="t('confirmDeleteDraft')" :ok-text="t('deleteDraft')" :cancel-text="t('cancel')" @confirm="removeDraft()">
+          <a-popconfirm :disabled="readOnly || actionsBlocked" v-if="selected?.id && !selected.released" :title="deleteDraftMessage(selected)" :ok-text="t('deleteDraft')" :cancel-text="t('cancel')" @confirm="removeDraft()">
             <j-permission-button :has-permission="editable" type="text" danger :loading="saving" :disabled="editing || updates.applying.value">{{ t('deleteDraft') }}</j-permission-button>
           </a-popconfirm>
           <j-permission-button :has-permission="editable" :type="canPublish ? 'default' : 'primary'" :loading="saving && !publishing" :disabled="actionsBlocked" @click="save">{{ t('save') }}</j-permission-button>
-          <j-permission-button :has-permission="editable" v-if="canPublish" type="primary" :loading="publishing" :disabled="actionsBlocked" @click="publish"><AIcon type="CloudUploadOutlined" />{{ t('saveAndPublishTemplate') }}</j-permission-button>
+          <j-permission-button :has-permission="editable" v-if="canPublish" type="primary" :loading="publishing" :disabled="actionsBlocked || publicationBlocked" @click="publish"><AIcon type="CloudUploadOutlined" />{{ t('saveAndPublishTemplate') }}</j-permission-button>
         </StickyActionBar>
       </main>
     </a-drawer>
     <JlDrawerShell :open="choosingStarter" @after-open-change="restoreFocus" :title="t(referenceKind === 'examples' ? 'createFromTemplateExample' : 'copyPublishedTemplate')" :sub="t(referenceKind === 'examples' ? 'templateExampleCreateHint' : 'independentReference')" icon="AppstoreOutlined" :width="760" @update:open="choosingStarter = $event">
-      <ConditionFilter v-model="references.terms.value" :fields="references.fields.value.filter(field => field.dataIndex !== 'released')" :common-fields="['name']" :placeholder="t('searchTemplates')" />
+      <div class="metric-template-manager__picker-search">
+        <ConditionFilter :key="referenceKind" v-model="references.terms.value" :fields="references.fields.value.filter(field => field.dataIndex !== 'released')" :common-fields="['keyword']" :placeholder="t('searchTemplates')" />
+      </div>
       <a-spin :spinning="referenceKind === 'examples' ? startersLoading : loading">
-        <a-empty v-if="referenceKind === 'templates' && error" :description="t('readFailed')"><a-button @click="load">{{ t('retry') }}</a-button></a-empty>
+        <a-empty v-if="referenceKind === 'templates' && loadError" :description="t('readFailed')"><a-button @click="load">{{ t('retry') }}</a-button></a-empty>
         <a-empty v-else-if="referenceKind === 'examples' && catalogError && !references.visible.value.length" :description="t('starterCatalogFailed')"><a-button @click="loadStarters">{{ t('retry') }}</a-button></a-empty>
-        <TemplateCatalog v-else-if="references.visible.value.length" :groups="references.visible.value" reference @select="selectReference" />
+        <TemplateCatalog v-else-if="references.visible.value.length" :groups="references.visible.value" flat reference @select="selectReference" />
         <a-empty v-else-if="referenceKind === 'examples' ? !startersLoading && !catalogError : !loading" :description="t(referenceCatalog.length ? 'noMatchingTemplates' : referenceKind === 'examples' ? 'noTemplateExamples' : 'noPublishedReferences')"><a-button v-if="referenceCatalog.length" @click="references.clear">{{ t('clearFilters') }}</a-button></a-empty>
       </a-spin>
     </JlDrawerShell>
@@ -106,6 +121,8 @@ import { i18nText } from '@jetlinks-web-core/components/I18n/text'
 import { templateAuthoring, templateReferenceStarter } from './templateAuthoring'
 import { mergeTemplateStarters, starterCategories, starterCatalog, templateCatalog, type TemplateCatalogItem } from './templateCatalog'
 import { useTemplateCatalog } from './useTemplateCatalog'
+import SkeletonText from '@jetlinks-web-core/components/SkeletonText'
+import ResponsiveToolbar from '@jetlinks-web-core/components/ResponsiveToolbar'
 import ConditionFilter from '@jetlinks-web-core/components/ConditionFilter/index'
 import StickyActionBar from '@jetlinks-web-core/components/StickyActionBar/index.vue'
 import MonacoEditor from '@jetlinks-web-core/components/MonacoEditor/monacoEditor.vue'
@@ -122,22 +139,17 @@ import { metricAggregationsKey } from '../calculatorContext'
 import { useTemplateLeaveGuard } from './useTemplateLeaveGuard'
 import type { ConfigurationFormat } from './configurationText'
 import type { MetricContext, MetricSourcePicker, MetricTemplateEntity, MetricTemplateStarter, MetricTemplateReference } from '../types'
+const emit = defineEmits<{ consumed: [id: string] }>()
 const props = withDefaults(defineProps<{ editable?: boolean; metricEditable?: boolean; metricReadable?: boolean; starters?: MetricTemplateStarter[]; pickSource?:MetricSourcePicker; sourceContext?:MetricContext; applyTemplate?:(template:MetricTemplateReference)=>void; initialTemplateId?:string }>(), { editable: false, metricEditable: false, metricReadable: false, starters: () => [] })
 const { t: globalText } = useI18n({ useScope:'global' })
 const { t, locale } = useI18n({ useScope: 'local', messages: metricMessages })
 const { discoveredStarters, startersLoading, starterError, loadStarters, categories, categoriesLoading, categoryError, loadCategories, calculators, calculatorError, loadCalculators, aggregations, aggregationError, loadAggregations, entities, selected, draft, mode, format, fullText, simulationText, keepExample,
-  simulationResults, simulationResponse, error, simulationError, loading, saving, simulating, readOnly, hasChanges, identityErrors, validateCommittedId, load, open, close,
+  simulationResults, simulationResponse, loadError, error, simulationError, loading, saving, simulating, readOnly, hasChanges, identityErrors, validateCommittedId, load, open, close,
   switchMode, switchFormat, save, release, newVersion, setAvailable, removeDraft, removePublishedVersion, discardDraft, simulate, invalidateSimulation } = useMetricTemplates(toRef(props, 'editable'), undefined, t, description => {
     notifyMetricError('', metricErrorDescription(description, () => globalText('comm.api.timeout')))
   })
 provide(metricAggregationsKey,aggregations)
 const tab = ref('design')
-watch([()=>props.initialTemplateId,entities,loading],([id,items,busy])=>{
-  if(!id || busy || selected.value?.id===id)return
-  const entity=items.find(item=>item.id===id)
-  if(entity)requestOpen(entity)
-  else error.value=t('overviewTemplateMissing')
-})
 const editing = ref(false)
 const canReadMetrics = computed(() => props.metricReadable || props.metricEditable)
 const updates = useTemplateUpdates(selected, toRef(props, 'metricEditable'), undefined, canReadMetrics)
@@ -155,9 +167,45 @@ const allStarters = computed(() => mergedStarters.value.items)
 const catalogError = computed(() => starterError.value || (mergedStarters.value.conflicts.length ? t('starterCatalogConflict',{items:mergedStarters.value.conflicts.join(', ')}) : ''))
 const catalogCategories = computed(() => starterCategories(categories.value,allStarters.value,String(locale.value)))
 const catalog = computed(() => templateCatalog(entities.value, catalogCategories.value, String(locale.value), t('otherCategory')))
-const directory = useTemplateCatalog(catalog, t)
+const projectDirectory = useTemplateCatalog(catalog, t)
 const starterGroups = computed(() => starterCatalog(allStarters.value, String(locale.value), catalogCategories.value, t('otherCategory')))
-const referenceKind = ref<'templates' | 'examples'>('templates')
+const exampleDirectory = useTemplateCatalog(starterGroups, t)
+type DirectorySource = 'examples' | 'templates'
+const chosenSource = ref<DirectorySource>()
+const source = computed(() => {
+  if (!props.editable) return 'templates'
+  return chosenSource.value ?? (allStarters.value.length || catalogError.value ? 'examples' : 'templates')
+})
+const sources = computed(() => [
+  { value: 'examples', payload: { label: t('builtinExamples'), color: 'var(--success)', count: catalogError.value ? undefined : allStarters.value.length, loading: startersLoading.value } },
+  { value: 'templates', payload: { label: t('projectTemplates'), color: 'var(--info)', count: loadError.value ? undefined : entities.value.length, loading: loading.value } },
+])
+const examplesActive = computed(() => source.value === 'examples')
+const groups = computed(() => examplesActive.value ? starterGroups.value : catalog.value)
+const directory = computed(() => examplesActive.value ? exampleDirectory : projectDirectory)
+const directoryLoading = computed(() => examplesActive.value ? startersLoading.value : loading.value)
+const searchFields = computed(() => directory.value.fields.value.filter(field => !examplesActive.value || field.dataIndex !== 'released'))
+const gallery = ref<HTMLElement>()
+function selectSource(key: string | number) {
+  if (key === 'templates' || (key === 'examples' && props.editable)) chosenSource.value = key
+}
+watch([source, () => directory.value.terms.value], () => {
+  if (gallery.value) gallery.value.scrollTop = 0
+}, { flush: 'post' })
+// 目录读取成功后再消费深链，刷新和保存不能重放同一次导航。
+const missingTarget = ref(false)
+const pendingTarget = ref(props.initialTemplateId)
+watch(() => props.initialTemplateId, id => { pendingTarget.value = id })
+watch([pendingTarget, loading, entities], ([id, busy, items]) => {
+  if (!id || busy || loadError.value) return
+  pendingTarget.value = undefined
+  chosenSource.value = 'templates'
+  const target = items.find(item => item.id === id)
+  missingTarget.value = !target
+  if (target && selected.value?.id !== id) void requestOpen(target)
+  emit('consumed', id)
+})
+const referenceKind = ref<DirectorySource>('templates')
 const referenceCatalog = computed(() => referenceKind.value === 'examples' ? starterGroups.value : templateCatalog(entities.value.filter(entity => entity.released && entity.available),catalogCategories.value,String(locale.value),t('otherCategory')))
 const references = useTemplateCatalog(referenceCatalog,t)
 const reference = computed(() => draft.value && templateAuthoring(draft.value).reference)
@@ -165,19 +213,29 @@ const referenceName = computed(() => reference.value ? i18nText(reference.value.
 watch(locale, () => { loadCategories(); loadCalculators(); loadAggregations() })
 const publishing = ref(false)
 const actionsBlocked = computed(() => editing.value || saving.value || publishing.value || simulating.value || updates.applying.value)
+watch(() => selected.value?.id, (id, previousId) => {
+  if (id && !previousId && saving.value) chosenSource.value = 'templates'
+})
 const canPublish = computed(() => !selected.value?.released || hasChanges.value || !!selected.value.draft)
 const canCreateMetric = computed(() => !!(props.applyTemplate && selected.value?.released && selected.value.available))
 const locked = computed(() => readOnly.value || saving.value || publishing.value || updates.applying.value)
 const canEditIdentity = computed(() => !locked.value && !editing.value && mode.value === 'form')
 const displayTemplate = computed(() => draft.value ? localizedTemplate(draft.value, String(locale.value)) : undefined)
-watch([tab, canReadMetrics], ([value]) => { if (value === 'publication') updates.load() })
+const publicationBlocked = computed(() => !!updates.referenceError.value || updates.loading.value)
+watch([tab, canReadMetrics], ([value]) => {
+  if (value === 'publication' && !updates.referenceError.value && !updates.loading.value) void updates.load()
+})
+function deleteDraftMessage(entity: MetricTemplateEntity) {
+  const template = localizedTemplate(entity.template, String(locale.value))
+  return t('confirmDeleteDraft', { name: template.name || entity.name || template.id, version: template.version })
+}
 function requestDelete(entity = selected.value) {
   if (!entity?.id || readOnly.value || actionsBlocked.value) return
   const template = localizedTemplate(entity.template, String(locale.value))
   const action = entity.released ? 'deleteTemplateVersion' : 'deleteDraft'
   Modal.confirm({
     title: t(action),
-    content: entity.released ? t('confirmDeleteTemplateVersion', { name:template.name, version:template.version }) : t('confirmDeleteDraft'),
+    content: entity.released ? t('confirmDeleteTemplateVersion', { name:template.name, version:template.version }) : deleteDraftMessage(entity),
     okText: t(action), cancelText: t('cancel'), okButtonProps: { danger: true },
     async onOk() {
       if (readOnly.value || actionsBlocked.value) return
@@ -187,9 +245,18 @@ function requestDelete(entity = selected.value) {
   })
 }
 async function publish() {
-  if (readOnly.value || actionsBlocked.value || !canPublish.value) return
+  if (readOnly.value || actionsBlocked.value || !canPublish.value || publicationBlocked.value) return
   publishing.value = true
   try {
+    // 已发布模板也可从设计页直接发布，不能绕过引用查询失败保护。
+    const current = selected.value
+    if (current?.released && canReadMetrics.value && !updates.referencesLoaded.value) {
+      await updates.load()
+      if (selected.value?.id !== current.id || !updates.referencesLoaded.value || readOnly.value || editing.value || simulating.value) {
+        tab.value = 'publication'
+        return
+      }
+    }
     // 发布失败可能已保存草稿，只在发布成功后切换到发布页。
     if (await release()) {
       if (tab.value === 'publication') void updates.load()
@@ -243,6 +310,7 @@ async function requestOpen(entity?: MetricTemplateEntity, starter?: MetricTempla
   if (actionsBlocked.value || !await canLeave() || (!entity && !props.editable)) return false
   // 初始选择只消费一次，身份编辑或保存后的重建不能再次视为默认新输入。
   initialInput.value = !entity && !starter && props.editable
+  missingTarget.value = false
   open(entity, starter); trial.reset(); choosingStarter.value = false; tab.value = 'design'
   return true
 }
@@ -260,7 +328,7 @@ function changeTab(value: string | number) {
   if (value !== 'design' && mode.value === 'full') { switchMode('form'); if (mode.value === 'full') return }
   tab.value = String(value)
 }
-function refresh() { load(); loadCategories(); loadStarters() }
+function refresh() { missingTarget.value = false; load(); loadCategories(); loadStarters() }
 onMounted(() => { refresh(); loadCalculators(); loadAggregations() })
 </script>
 <style scoped lang="less">
@@ -274,66 +342,38 @@ onMounted(() => { refresh(); loadCalculators(); loadAggregations() })
   gap: var(--space-3);
   overflow: hidden;
 }
+/* 全屏编辑时将助手浮钮降至遮罩下，保留确认弹窗和菜单的层级。 */
+:global(body:has(.metric-template-editor-layer.ant-drawer-open)) {
+  --ai-chat-fab-z-index: calc(var(--z-modal, 1000) - 1);
+}
 .metric-template-manager__head {
-  display: flex;
+  flex: none;
+}
+.metric-template-manager__sources.ant-segmented {
+  --jet-segmented-control-height: 36px;
+}
+.metric-template-manager__source {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex: none;
-  min-height: 2rem;
-}
-.metric-template-manager__search {
-  flex: 1;
-  min-width: 0;
-}
-.metric-template-manager__main-actions {
-  flex: none;
-  margin-inline-start: auto;
-}
-.metric-template-manager__categories {
-  display: flex;
-  flex-wrap: wrap;
-  flex: none;
-  align-self: flex-start;
-  max-width: 100%;
-  box-sizing: border-box;
-  gap: var(--space-1);
-  padding: var(--space-1);
-  border-radius: var(--r-4);
-  background: var(--bg-sunken);
-}
-.metric-template-manager__categories button {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 2rem;
-  padding: var(--space-1) 0.625rem;
-  border: 0;
-  border-radius: var(--r-2);
-  background: none;
-  color: var(--text-color-secondary);
-  font: inherit;
+  gap: 5px;
+  white-space: nowrap;
   font-size: var(--fs-13);
-  cursor: pointer;
 }
-.metric-template-manager__categories button:hover {
-  background: var(--bg-hover);
-}
-.metric-template-manager__categories button[aria-pressed='true'] {
-  color: var(--text-color);
-  background: var(--bg);
-  box-shadow: var(--shadow-2);
-  font-weight: 500;
-}
-.metric-template-manager__categories button:focus-visible {
-  outline: 2px solid var(--primary-color);
-  outline-offset: 2px;
-}
-.metric-template-manager__categories small {
-  color: var(--text-color-secondary);
+.metric-template-manager__count {
+  min-width: 14px;
+  color: var(--text-color-muted);
   font-size: var(--fs-12);
-  font-weight: 400;
   font-variant-numeric: tabular-nums;
+}
+.metric-template-manager__sources :deep(.ant-segmented-item-selected) .metric-template-manager__count {
+  color: inherit;
+}
+.metric-template-manager__sources .metric-template-manager__count.is-zero {
+  color: var(--shell-btn-disabled-ink);
+}
+.metric-template-manager__picker-search {
+  flex: none;
+  min-width: 0;
 }
 .metric-template-manager__gallery {
   flex: 1;
@@ -342,11 +382,6 @@ onMounted(() => { refresh(); loadCalculators(); loadAggregations() })
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-}
-.metric-template-manager__empty > h3 {
-  margin: 0 0 var(--space-4);
-  font-size: var(--fs-16);
-  font-weight: 500;
 }
 .metric-template-manager__detail {
   display: flex;

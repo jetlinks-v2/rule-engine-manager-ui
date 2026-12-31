@@ -16,6 +16,7 @@ export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>
   const referencesLoaded = ref(false)
   const applying = ref(false)
   const error = ref('')
+  const referenceError = ref('')
   const outcomes = ref<Record<string, { error?: string; state?: string }>>({})
   const summary = ref({ saved: 0, failed: 0 })
   let generation = 0
@@ -34,11 +35,11 @@ export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>
     if (!readable.value || !entity.value?.released || loading.value || applying.value) return
     const token = generation
     loading.value = true
-    error.value = ''
+    referenceError.value = ''
     try {
       const values = await api.templateReferences(entity.value.id, references.value.at(-1)?.id)
       if (token === generation) { references.value.push(...values); referencesLoaded.value = true; hasMore.value = values.length === 32 }
-    } catch (cause) { if (token === generation) error.value = errorText(cause) }
+    } catch (cause) { if (token === generation) referenceError.value = errorText(cause) }
     finally { if (token === generation) loading.value = false }
   }
   async function load() {
@@ -49,6 +50,8 @@ export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>
     loading.value = false
     loadingRevisions.value = false
     referencesLoaded.value = false
+    hasMore.value = false; hasMoreRevisions.value = false
+    referenceError.value = ''
     references.value = []; revisions.value = []; selectedIds.value = []; outcomes.value = {}
     targetRevision.value = entity.value.revision || 1
     error.value = ''
@@ -128,9 +131,9 @@ export function useTemplateUpdates(entity: Ref<MetricTemplateEntity | undefined>
     reloadAfterApply = false
     loading.value = false; referencesLoaded.value = false; loadingRevisions.value = false
     references.value = []; revisions.value = []; selectedIds.value = []; outcomes.value = {}
-    hasMore.value = false; hasMoreRevisions.value = false; error.value = ''
+    hasMore.value = false; hasMoreRevisions.value = false; error.value = ''; referenceError.value = ''
     summary.value = { saved: 0, failed: 0 }
   }, { flush: 'sync' })
   onScopeDispose(() => { generation++; reloadAfterApply = false })
-  return { references, revisions, selectedIds, targetRevision, hasMore, hasMoreRevisions, loading, referencesLoaded, loadingRevisions, applying, error, outcomes, summary, load, loadMore, loadRevisions, apply }
+  return { references, revisions, selectedIds, targetRevision, hasMore, hasMoreRevisions, loading, referencesLoaded, loadingRevisions, applying, error, referenceError, outcomes, summary, load, loadMore, loadRevisions, apply }
 }

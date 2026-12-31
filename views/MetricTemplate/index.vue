@@ -1,5 +1,5 @@
 <template>
-  <MetricTemplateManager :initial-template-id="initialTemplateId" :editable="editable" :metric-editable="metricEditable" :metric-readable="metricReadable" :starters="starters" :pick-source="source?.pickSource" :source-context="sourceContext" :apply-template="applyTemplate" />
+  <MetricTemplateManager :initial-template-id="initialTemplateId" @consumed="clearTemplateTarget" :editable="editable" :metric-editable="metricEditable" :metric-readable="metricReadable" :starters="starters" :pick-source="source?.pickSource" :source-context="sourceContext" :apply-template="applyTemplate" />
   <component v-if="source?.host" :is="source.host" />
 </template>
 
@@ -26,6 +26,12 @@ const starters = [...moduleRegistry.getAllModules().values()].flatMap(module => 
 const router = useProjectRouter()
 const route=useRoute()
 const initialTemplateId=computed(()=>typeof route.query.metricTemplateId==='string'?route.query.metricTemplateId:undefined)
+function clearTemplateTarget(id: string) {
+  if (route.query.metricTemplateId !== id) return
+  const query = { ...route.query }
+  delete query.metricTemplateId
+  void router.replace({ path: route.path, query, hash: route.hash })
+}
 function applyTemplate(template:{id:string;version:string}) {
   if (!metricEditable.value) return
   void router.push({path:'/rule-engine/metrics',query:{metricApplyTemplate:template.id,metricApplyVersion:template.version}})

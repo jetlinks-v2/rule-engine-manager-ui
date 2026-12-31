@@ -62,6 +62,7 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   const keepExample = ref(false)
   const simulationResponse = ref<MetricSimulationResponse>()
   const simulationResults = computed(() => simulationResponse.value?.results || [])
+  const loadError = ref('')
   const error = ref('')
   const simulationError = ref('')
   const loading = ref(false)
@@ -116,12 +117,12 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   async function load() {
     const token = ++generation
     loading.value = true
-    error.value = ''
+    loadError.value = ''
     try {
       // 分类目录需要完整集合，不能把一页数据当成全部场景。
       const result = await api.queryTemplates({ paging: false, sorts: [{ name: 'modifyTime', order: 'desc' }] })
       if (token === generation) entities.value = result.data
-    } catch (cause) { if (token === generation) error.value = errorText(cause) }
+    } catch (cause) { if (token === generation) loadError.value = errorText(cause) }
     finally { if (token === generation) loading.value = false }
   }
   /** 目录只读且独立于用户草稿；失败清空发现结果，不能回落为过时内置代码。 */
@@ -451,6 +452,6 @@ export function useMetricTemplates(editable: Ref<boolean>, api: MetricApi = metr
   }
   onScopeDispose(() => { generation++; categoryGeneration++; simulationGeneration++; calculatorGeneration++; aggregationGeneration++; starterGeneration++ })
   return { discoveredStarters, startersLoading, starterError, loadStarters, categories, categoriesLoading, categoryError, loadCategories, calculators, calculatorError, loadCalculators, aggregations, aggregationError, loadAggregations, entities, selected, draft, mode, format, fullText, simulationText, keepExample,
-    simulationResults, simulationResponse, error, simulationError, loading, saving, simulating, readOnly, hasChanges, identityErrors, validateCommittedId,
+    simulationResults, simulationResponse, loadError, error, simulationError, loading, saving, simulating, readOnly, hasChanges, identityErrors, validateCommittedId,
     load, open, close, switchMode, switchFormat, save, release, newVersion, setAvailable, removeDraft, removePublishedVersion, discardDraft, simulate, invalidateSimulation }
 }
