@@ -34,7 +34,7 @@ import {
 } from './constants'
 import { visionScenesService } from './visionScenes.service'
 
-const t = (key: string) => i18n.global.t(`AlarmGeneralAgent.${key}`)
+const t = (key: string, locale?: string) => i18n.global.t(`AlarmGeneralAgent.${key}`, {}, { locale })
 
 const ALARM_TOOL_USAGE: Record<string, Omit<ClientToolDescription, 'text'>> = {
   alarm_search_vision_scenes: {
@@ -110,7 +110,7 @@ const selectIds = (field: string) => (result: any) => (
 const selectTrend = (result: any) => (
   Array.isArray(result.data)
     ? result.data.map((item: any) => ({
-        timestamp: Date.parse(String(item?.time || '')) || 0,
+        timestamp: item.timestamp,
         time: item?.time,
         count: item?.count,
       }))
@@ -261,6 +261,8 @@ const alarmOutputs = (id: string): ClientToolOutput<any> | ClientToolOutput<any>
       select: selectTrend,
       recordPath: '$',
       fields: ALARM_TREND_FIELDS,
+      fieldLabels: (field, locale) => ({ label: t(field.name === 'count' ? 'metrics.alarmCount' : 'fields.time', locale) }),
+      resolveLabel: (_result, _value, _fields, locale) => t('tools.alarm_query_trend.name', locale),
       ordering: { keys: [{ field: 'timestamp', direction: 'asc' }], producerGuaranteed: true },
     })
   }
@@ -271,6 +273,10 @@ const alarmOutputs = (id: string): ClientToolOutput<any> | ClientToolOutput<any>
       select: selectData,
       recordPath: '$',
       fields: ALARM_RANK_FIELDS,
+      fieldLabels: (field, locale) => ({
+        label: t(field.name === 'count' ? 'metrics.alarmCount' : field.name === 'id' ? 'fields.targetId' : 'fields.targetName', locale),
+      }),
+      resolveLabel: (_result, _value, _fields, locale) => t('tools.alarm_query_rank.name', locale),
     })
   }
   if (id === 'alarm_get_noise_summary') {

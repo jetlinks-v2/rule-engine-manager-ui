@@ -6,6 +6,7 @@ import {
 import {
   queryAlarmNoiseStatsByTimestampRange,
 } from './alarmData.service'
+import type { AiClientToolCall } from '@jetlinks-web-core/layout/components/AiChat/clientTools'
 import type { AlarmNoiseStats, EventSelection } from './alarmData.types'
 import {
   inputError,
@@ -15,7 +16,7 @@ import {
 } from './alarmAnalysis.shared'
 
 export const alarmNoiseService = {
-  getNoiseSummary: (args: Record<string, unknown>) => runAlarmTool<AlarmNoiseStats>({
+  getNoiseSummary: (args: Record<string, unknown>, _context?: unknown, call?: AiClientToolCall) => runAlarmTool<AlarmNoiseStats>({
     total: 0,
     valid: 0,
     filtered: 0,
@@ -38,7 +39,7 @@ export const alarmNoiseService = {
       domain: 'alarm',
       timeRange: range,
       filters: { source: 'vision', sceneId: sceneId || undefined, spaceId: spaceId || undefined },
-      summary: { source: sourceValue('vision'), ...data },
+      summary: { source: sourceValue('vision', call?.executionContext?.locale), ...data },
       data,
       total: data.total,
       cardinality: createDomainAgentRecordSetCardinality({ returnedCount: data.total }),

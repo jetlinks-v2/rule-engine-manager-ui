@@ -37,7 +37,7 @@ export interface AlarmEventItem {
   levelLabel?: string
   levelShortLabel?: string
   severity: AlarmEventSeverity
-  status: AlarmEventStatus
+  status?: AlarmEventStatus
   summary?: string
   ruleName?: string
   handleContext?: AlarmEventHandleContext
@@ -45,7 +45,7 @@ export interface AlarmEventItem {
 
 export interface AlarmEventPage {
   data: AlarmEventItem[]
-  total: number
+  total?: number
 }
 
 export interface AlarmEventQueryOptions {
@@ -64,15 +64,15 @@ export interface AlarmEventQueryOptions {
 export interface AlarmHandleHistoryItem {
   alarmTime: string
   handleTime: string
-  state: 'warning' | 'normal'
-  stateText: string
+  state?: 'processed' | 'unprocessed'
+  stateText?: string
   handleType: string
   handleResult: string
 }
 
 export interface AlarmHandleHistoryPage {
   data: AlarmHandleHistoryItem[]
-  total: number
+  total?: number
 }
 
 export interface AlarmNoiseStats {

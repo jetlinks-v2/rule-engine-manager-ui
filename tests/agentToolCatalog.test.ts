@@ -11,6 +11,7 @@ import {
 } from '@jetlinks-web-core/layout/components/AiChat/clientToolRouting';
 import { createBoundedQueryEvidence } from '../agentCapabilities/alarmAnalysis/alarmAnalysis.shared';
 import { createAlarmAnalysisTools } from '../agentCapabilities/alarmAnalysis/tools';
+import { alarmAnalysisService } from '../agentCapabilities/alarmAnalysis/alarmAnalysis.service';
 import { targetInputs } from '../views/DashBoard/homeAgentToolInputs';
 import { createAlarmDashboardTools } from '../views/DashBoard/homeAgentTools';
 import { createAiClientToolRuntime } from '@jetlinks-web-core/layout/components/AiChat/clientTools';
@@ -369,6 +370,80 @@ const trendWindow = {
   endTime: new Date(2026, 3, 12, 11).toISOString(),
 };
 
+test('alarm analysis keeps activity, handling history and record coverage independent', async (t) => {
+  const globals = globalThis as any;
+  const terms: any[][] = [];
+  let state = 'warning';
+  let handling: string | undefined = 'processed';
+  globals.__ruleEditorActionsTest = { request: async (_method: string, url: string, body: any) => {
+    if (url === '/alarm/config/default/level') return { result: { levels: [] } };
+    if (url.includes('/aiTaskMediaTarget/')) return { success: false, result: [] };
+    if (url.endsWith('/_aggregation')) {
+      return { result: [{ state: 'warning', count: 2 }, { state: 'normal', count: 1 }, { count: 3 }] };
+    }
+    if (url.includes('/handle-history/')) return { result: { data: [{ state: handling, id: 'h' }], total: 1 } };
+    if (url.startsWith('/alarm/history/')) return { result: { data: [], total: 0 } };
+    terms.push(body.terms);
+    return { result: { data: [{ id: 'record', state }] } };
+  } };
+  t.after(() => { delete globals.__ruleEditorActionsTest; });
+  const args = { ...trendWindow, source: 'iot' };
+  const overview = await alarmAnalysisService.overview(args);
+  assert.deepEqual(overview.summary, { total: 6, warning: 2, normal: 1, unknownState: 3 });
+  const partial = await alarmAnalysisService.overview({ ...args, source: 'all' });
+  assert.equal(partial.status, 'partial');
+  assert.equal(partial.total, undefined);
+  assert.equal(partial.data.total, undefined);
+  assert.equal((partial.data.bySource as any[])[0].total, 6);
+  for (const [filter, activity, disposition] of [
+    ['open', 'warning', 'processed'],
+    ['handled', 'normal', 'unprocessed'],
+    ['handled', 'normal', undefined],
+  ] as const) {
+    state = activity;
+    handling = disposition;
+    const page = await alarmAnalysisService.queryRecords({ ...args, state: filter });
+    assert.equal(terms.at(-1)?.find(term => term.column === 'state')?.value, activity);
+    assert.equal(page.status, 'partial');
+    assert.equal(page.total, undefined);
+    assert.equal(page.evidence?.cardinality?.kind, 'preview');
+    const detail = await alarmAnalysisService.getRecordDetail({ source: 'iot', alarmRecordId: 'record' });
+    assert.equal((detail.data.record as any).state.value, activity);
+    assert.equal((detail.data.recentHandling as any[])[0].state, disposition);
+  }
+  const before = terms.length;
+  await assert.rejects(alarmAnalysisService.queryRecords({ ...args, state: 'processed' }));
+  assert.equal(terms.length, before);
+});
+
+test('domain trend keeps a reported zero at local midnight and leaves missing data unknown', async (t) => {
+  const globals = globalThis as any;
+  let rows: any[] = [{ time: '2026-04-12', count: 0 }];
+  globals.__ruleEditorActionsTest = { request: async () => ({ result: rows }) };
+  t.after(() => { delete globals.__ruleEditorActionsTest; });
+  const args = { ...trendWindow, source: 'iot', interval: '1d' };
+  const trend = await alarmAnalysisService.queryTrend(args);
+  assert.equal(trend.data[0].timestamp, new Date(2026, 3, 12).valueOf());
+  assert.equal(trend.summary?.total, 0);
+  const real = createI18n({ legacy: false, locale: 'zh', messages: { zh, en } });
+  t.mock.method(i18n.global, 't', real.global.t);
+  const tool = toolById(createAlarmAnalysisTools(), 'alarm_query_trend');
+  const result = await tool.execute(args, {}, {
+    environment: { timeZone: 'Asia/Tokyo' }, executionContext: { locale: 'en' },
+  });
+  const binding = result.outputBindings.find((item: any) => item.name === 'alarm-trend-summary');
+  assert.equal(binding.label, en['AlarmGeneralAgent.tools.alarm_query_trend.name']);
+  assert.equal(binding.fields.find((field: any) => field.name === 'count').label, en['AlarmGeneralAgent.metrics.alarmCount']);
+  assert.equal(result.__clientToolOutputs.output0[0].timestamp, Date.parse('2026-04-12T00:00:00+09:00'));
+  rows = [];
+  const empty = await alarmAnalysisService.queryTrend(args);
+  assert.equal(empty.summary?.total, undefined);
+  assert.equal(empty.summary?.peak, undefined);
+  for (rows of [[{ time: 'invalid', count: 2 }], [{ time: '2026-04-12', count: null }]]) {
+    assert.equal((await alarmAnalysisService.queryTrend(args)).success, false);
+  }
+});
+
 test('dashboard time comes from the source bucket, independent of transport order and index', async () => {
   const tools = createAlarmDashboardTools();
   const globals = globalThis as any;
@@ -400,6 +475,11 @@ test('dashboard time comes from the source bucket, independent of transport orde
       assert.equal(result.evidence.claims[0].value, 18);
       assert.equal(result.evidence.claims[0].binding, result.outputBindings[0].name);
     }
+    const zoned = await toolById(tools, 'alarm_dashboard_query_trend').execute({
+      ...trendWindow, startTime: '2026-04-12T00:30:00Z', endTime: '2026-04-12T02:00:00Z',
+    }, {}, { environment: { timeZone: 'Asia/Tokyo' }, executionContext: { locale: 'en' } });
+    const [points] = Object.values(zoned.__clientToolOutputs) as any[][];
+    assert.deepEqual(points.map(row => row.timestamp), [0, 1, 2].map(hour => Date.UTC(2026, 3, 12, hour)));
     for (const value of ['invalid', '2026-04-11 10:00:00', '2026-04-12 08:30:00', '2026-04-12 11:00:01']) {
       time = value;
       for (const id of ['alarm_dashboard_query_trend', 'alarm_dashboard_get_overview']) {
@@ -726,6 +806,7 @@ test('alarm record columns keep source values and separate display fields from l
     const result = await records.execute({ timeRange: '24h', state: 'warning' }, {}, { executionContext: { locale: 'en' } });
     assert.equal(result.success, true);
     assert.deepEqual(result.summary.filters, { state: 'warning' });
+    assert.equal(result.summary.stateMeaning, 'alarmDashboard.homeAgent.tool.records.stateMeaning');
     assert.deepEqual(result.__clientToolOutputs.output0, ['a', 'b', 'c', 'v']);
     const [row, legacy, sparse] = result.__clientToolOutputs.output1;
     assert.deepEqual(row, { ...first, stateText: 'Pending', levelName: 'Critical', sourceText: 'AlarmGeneralAgent.values.source.iot' });

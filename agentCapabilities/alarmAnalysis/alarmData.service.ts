@@ -66,7 +66,7 @@ export async function queryAlarmEvents(
     }),
     queryAlarmLevelOptions(),
   ])
-  const page = extractPage(response)
+  const page = extractPage(response, (options.pageIndex ?? 0) * (options.pageSize ?? 50))
   return {
     data: page.data.map(raw => normalizeAlarmRecord(raw, source, levels)),
     total: page.total,
@@ -123,7 +123,7 @@ export async function queryAlarmHandleHistoryPage(
       sorts: [{ name: 'createTime', order: 'desc' }],
     },
   )
-  const page = extractPage(response)
+  const page = extractPage(response, pageIndex * pageSize)
   return { data: page.data.map(normalizeHandleHistory), total: page.total }
 }
 

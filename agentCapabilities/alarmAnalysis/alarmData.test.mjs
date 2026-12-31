@@ -30,6 +30,17 @@ try {
   assert.equal(page.total, 4)
   assert.equal(page.data[0].id, 'record-1')
   assert.equal(extractCount({ result: { count: 6 } }), 6)
+  assert.equal(extractCount({ result: 0 }), 0)
+  for (const response of [{}, { count: null }, { count: '' }, { count: -1 }, { success: false, result: 0 }]) {
+    assert.throws(() => extractCount(response))
+  }
+  assert.throws(() => extractPage({ result: { total: 0 } }))
+  assert.equal(extractPage({ data: [], total: 0 }).total, 0)
+  assert.equal(extractPage([{ id: 'one' }]).total, undefined)
+  for (const total of [undefined, null, 0, 1, '']) {
+    assert.equal(extractPage({ data: [{ id: 'one' }, { id: 'two' }], total }).total, undefined)
+  }
+  assert.equal(extractPage({ data: [{ id: 'three' }], total: 2 }, 2).total, undefined)
 
   const record = normalizeAlarmRecord({
     id: 'record-1',
@@ -76,9 +87,15 @@ try {
     handleType: { value: 'user', text: '人工处理' },
     description: '已确认并关闭',
   })
-  assert.equal(handling.state, 'normal')
+  assert.equal(handling.state, 'processed')
   assert.equal(handling.handleType, '人工处理')
   assert.equal(handling.handleResult, '已确认并关闭')
+  assert.equal(normalizeAlarmRecord({ state: 'normal' }, 'iot').status, 'handled')
+  const unknown = normalizeAlarmRecord({ state: 'unknown', alarmConfigId: 'one' }, 'iot')
+  assert.equal(unknown.status, undefined)
+  assert.equal(unknown.id, '')
+  assert.equal(normalizeHandleHistory({ state: 'unprocessed' }).state, 'unprocessed')
+  assert.equal(normalizeHandleHistory({ state: 'normal', handleType: 'user', handleTime: 1710000003000 }).state, undefined)
 } finally {
   await rm(tempDir, { recursive: true, force: true })
 }

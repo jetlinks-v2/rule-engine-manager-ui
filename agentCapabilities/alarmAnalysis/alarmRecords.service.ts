@@ -1,9 +1,11 @@
+import type { AiClientToolCall } from '@jetlinks-web-core/layout/components/AiChat/clientTools'
 import i18n from '@jetlinks-web-core/locales'
 import {
   consumeControlledEntryContext,
   saveControlledEntryContext,
 } from '@jetlinks-web-core/layout/components/AiChat/controlledEntryContext'
 import {
+  createDomainAgentPreviewCardinality,
   createDomainAgentRecordSetCardinality,
   createDomainAgentToolResult,
   resolveDomainAgentInteger,
@@ -17,7 +19,7 @@ import {
   queryLatestAlarmHistoryEvent,
   querySpaceBoundChannelIds,
 } from './alarmData.service'
-import type { AlarmEventItem, AlarmEventPage } from './alarmData.types'
+import type { AlarmEventPage } from './alarmData.types'
 import {
   ALARM_MENU_ANCHORS,
   ALARM_RECORD_ENTRY_NAMESPACE,
@@ -96,12 +98,17 @@ const mergePages = (pages: Partial<Record<AlarmRecordSource, AlarmEventPage>>, p
     .slice(0, pageSize)
   return {
     records,
-    total: Object.values(pages).reduce((sum, page) => sum + (page?.total || 0), 0),
+    total: Object.values(pages).reduce<number | undefined>((sum, page) => (
+      sum !== undefined && page?.total !== undefined && Number.isSafeInteger(sum + page.total)
+        ? sum + page.total
+        : undefined
+    ), 0),
   }
 }
 
 export const alarmRecordsService = {
-  queryRecords: (args: Record<string, unknown>) => runAlarmTool<ReturnType<typeof safeAlarmRecord>[]>([], async () => {
+  queryRecords: (args: Record<string, unknown>, _context?: unknown, call?: AiClientToolCall) => runAlarmTool<ReturnType<typeof safeAlarmRecord>[]>([], async () => {
+    const locale = call?.executionContext?.locale
     const source = resolveAlarmSource(args.source)
     const range = resolveDomainAgentTimeRange(args)
     const pageIndex = resolveDomainAgentInteger(args.pageIndex, { name: 'pageIndex', defaultValue: 0, min: 0, max: 10000 })
@@ -115,19 +122,21 @@ export const alarmRecordsService = {
     const loaded = await loadAlarmSources(
       source,
       item => querySourceRecords(item, args, range, source === 'all' ? 0 : pageIndex, pageSize),
+      locale,
     )
     const merged = mergePages(loaded.data, pageSize)
-    const data = merged.records.map(safeAlarmRecord)
+    const data = merged.records.map(record => safeAlarmRecord(record, locale))
+    const total = loaded.warnings.length ? undefined : merged.total
     const warnings = [
       ...loaded.warnings,
-      ...(source === 'all' && merged.total > data.length
-        ? [i18n.global.t('AlarmGeneralAgent.warnings.allSourcePagination')]
+      ...(source === 'all' && total !== undefined && total > data.length
+        ? [i18n.global.t('AlarmGeneralAgent.warnings.allSourcePagination', {}, { locale })]
         : []),
     ]
-    const hasNext = source !== 'all' && (pageIndex + 1) * pageSize < merged.total
+    const hasNext = source !== 'all' && total !== undefined && (pageIndex + 1) * pageSize < total
     return createDomainAgentToolResult({
       domain: 'alarm',
-      status: loaded.warnings.length ? 'partial' : data.length ? undefined : 'empty',
+      status: total === undefined ? 'partial' : data.length ? undefined : 'empty',
       timeRange: range,
       filters: {
         source,
@@ -138,21 +147,20 @@ export const alarmRecordsService = {
         spaceId: args.spaceId,
         keyword: args.keyword,
       },
-      summary: { returned: data.length, total: merged.total },
+      summary: { returned: data.length, total },
       data,
-      total: merged.total,
-      cardinality: createDomainAgentRecordSetCardinality({
-        returnedCount: data.length,
-        totalCount: merged.total,
-      }),
-      truncated: merged.total > data.length,
+      ...(total === undefined
+        ? { cardinality: createDomainAgentPreviewCardinality({ displayedCount: data.length }) }
+        : { total, cardinality: createDomainAgentRecordSetCardinality({ returnedCount: data.length, totalCount: total }) }),
+      truncated: total === undefined || total > data.length,
       nextPage: hasNext ? pageIndex + 1 : undefined,
       warnings: warnings.length ? warnings : undefined,
-      supportsAbsenceClaim: warnings.length === 0 && merged.total === 0,
+      supportsAbsenceClaim: total === 0,
     })
   }),
 
-  getRecordDetail: (args: Record<string, unknown>) => runAlarmTool<Record<string, unknown>>({}, async () => {
+  getRecordDetail: (args: Record<string, unknown>, _context?: unknown, call?: AiClientToolCall) => runAlarmTool<Record<string, unknown>>({}, async () => {
+    const locale = call?.executionContext?.locale
     const source = resolveAlarmSource(args.source, { allowAll: false }) as AlarmRecordSource
     const recordId = normalizeText(args.alarmRecordId)
     if (!recordId) throw inputError('ALARM_RECORD_ID_REQUIRED', 'recordIdRequired')
@@ -164,11 +172,11 @@ export const alarmRecordsService = {
     const latest = latestResult.status === 'fulfilled' ? latestResult.value : undefined
     const handling = handlingResult.status === 'fulfilled' ? handlingResult.value : undefined
     const warnings = [
-      ...(latestResult.status === 'rejected' ? [i18n.global.t('AlarmGeneralAgent.warnings.historyUnavailable')] : []),
-      ...(handlingResult.status === 'rejected' ? [i18n.global.t('AlarmGeneralAgent.warnings.handleHistoryUnavailable')] : []),
+      ...(latestResult.status === 'rejected' ? [i18n.global.t('AlarmGeneralAgent.warnings.historyUnavailable', {}, { locale })] : []),
+      ...(handlingResult.status === 'rejected' ? [i18n.global.t('AlarmGeneralAgent.warnings.handleHistoryUnavailable', {}, { locale })] : []),
     ]
     const data = {
-      record: safeAlarmRecord(latest ? { ...record, ...latest } : record),
+      record: safeAlarmRecord(latest ?? record, locale),
       recentHandling: (handling?.data || []).map(item => ({
         alarmTime: item.alarmTime,
         handleTime: item.handleTime,
@@ -180,14 +188,15 @@ export const alarmRecordsService = {
     }
     return createDomainAgentToolResult({
       domain: 'alarm',
-      status: warnings.length ? 'partial' : undefined,
-      summary: { source: sourceValue(source), alarmRecordId: recordId, handlingCount: handling?.total || 0 },
+      status: warnings.length || handling?.total === undefined || handling.total > handling.data.length ? 'partial' : undefined,
+      summary: { source: sourceValue(source, locale), alarmRecordId: recordId, handlingCount: handling?.total },
       data,
       warnings: warnings.length ? warnings : undefined,
     })
   }),
 
-  openRecord: (args: Record<string, unknown>, context: GeneralAgentContext) => runAlarmTool<Record<string, unknown>>({}, async () => {
+  openRecord: (args: Record<string, unknown>, context: GeneralAgentContext, call?: AiClientToolCall) => runAlarmTool<Record<string, unknown>>({}, async () => {
+    const locale = call?.executionContext?.locale
     const source = resolveAlarmSource(args.source, { allowAll: false }) as AlarmRecordSource
     const recordId = normalizeText(args.alarmRecordId)
     if (!recordId) throw inputError('ALARM_RECORD_ID_REQUIRED', 'recordIdRequired')
@@ -203,8 +212,8 @@ export const alarmRecordsService = {
     const opened = context.navigateToMenu(menu.code, { query: { agentEntry: entryKey } })
     return createDomainAgentToolResult({
       domain: 'alarm',
-      summary: { opened, source: sourceValue(source), alarmRecordId: record.id, alarmName: record.algo },
-      data: { opened, menuCode: menu.code, record: safeAlarmRecord(record) },
+      summary: { opened, source: sourceValue(source, locale), alarmRecordId: record.id, alarmName: record.algo },
+      data: { opened, menuCode: menu.code, record: safeAlarmRecord(record, locale) },
     })
   }),
 }
