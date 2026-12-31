@@ -1730,7 +1730,7 @@ test('卡片与编辑使用配置名称和模板图标，实时值类型变化�
   } finally { view.close(); moduleRegistry.clear() }
 })
 
-test('只读卡片的三处诊断分别选择各自输出，不打开计算详情', async () => {
+test('只读卡片只在标题后展示主输出诊断，不在各输出值旁重复展示', async () => {
   defaults(); moduleRegistry.clear()
   api.configTemplate = async () => ({
     ...template,
@@ -1749,21 +1749,10 @@ test('只读卡片的三处诊断分别选择各自输出，不打开计算详�
     await flush()
     const header = walk(view.root, node => node.props.class === 'metric-card-shell__head')[0]
     const actions = () => nodes(view.root, 'a-button').filter(node => textContent(node).includes('Troubleshoot result'))
-    assert.equal(actions().length, 3)
-    const readingRows = () => walk(view.root, node => node.props.class === 'metric-value__main')
-      .filter(row => nodes(row, 'a-button').some(button => actions().includes(button)))
-    assert.equal(readingRows().length, 3)
-    for (const [index, row] of readingRows().entries()) {
-      assert.ok(row.children.filter(child => child.type !== '#text').at(-1) === actions()[index], 'each action stays in its own reading row')
-    }
-    const stateRow = readingRows()[1]
-    const stateContent = stateRow.children.filter(child => child.type !== '#text' && child.type !== '#comment')
-    const [stateValue, stateHint, stateAction] = stateContent.slice(-3)
-    assert.equal(textContent(stateValue), '正常')
-    assert.equal(stateHint.type, 'a-tooltip')
-    assert.equal(stateHint.children[0].props.class, 'metric-value__inline-issue')
-    assert.equal(stateAction, actions()[1])
-    assert.match(textContent(readingRows()[2]), /—.*Troubleshoot result/, 'unavailable output keeps the action by its placeholder')
+    assert.equal(actions().length, 1)
+    assert.equal(nodes(header, 'a-button').filter(node => textContent(node).includes('Troubleshoot result')).length, 1)
+    assert.equal(walk(view.root, node => node.props.class === 'metric-value__main')
+      .filter(row => nodes(row, 'a-button').some(button => actions().includes(button))).length, 0)
     assert.equal(nodes(header, 'a-menu-item').length, 0)
     await click(actions()[0])
     assert.equal(inspected[0].value, '0 kW')
@@ -1772,11 +1761,7 @@ test('只读卡片的三处诊断分别选择各自输出，不打开计算详�
     assert.deepEqual(inspected[0].relatedOutputs.map(item => item.reference.outputId), ['state', 'trend'])
     assert.equal(inspected[0].relatedOutputs[0].sample.value, 0)
     assert.equal(inspected[0].relatedOutputs[1].value, undefined)
-    await click(actions()[1])
-    await click(actions()[2])
-    assert.deepEqual(inspected.map(item => item.reference.outputId), ['value', 'state', 'trend'])
-    assert.equal(inspected[1].sample.value, 0)
-    assert.equal(inspected[1].value, '正常')
+    assert.deepEqual(inspected.map(item => item.reference.outputId), ['value'])
     assert.equal(nodes(view.root, 'external-shell').some(node => node.props.open), false)
     await click(nodes(view.root, 'button').find(node => node.props.class?.includes('metric-panel__card')))
     const detail = nodes(view.root, 'external-shell').find(node => node.props.open)

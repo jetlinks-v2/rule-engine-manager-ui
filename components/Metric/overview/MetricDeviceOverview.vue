@@ -24,6 +24,7 @@
                 <h4 class="metric-device-overview__item-name">
                   <span class="metric-device-overview__item-title">{{ item.title }}</span>
                   <span v-if="!item.inaccessible && metricFeatured(item.configuration)" class="metric-device-overview__star" role="img" :aria-label="t('featuredMetric')" :title="t('featuredMetric')">★</span>
+                <MetricCardResultButton v-if="item.diagnosis" :action="item.diagnosis" :output-name="item.title" button-type="link" />
                 </h4>
               </div>
               <a-tooltip v-if="item.time" :title="item.time.hint" :trigger="['hover', 'focus']">
@@ -40,14 +41,9 @@
                 <p v-else-if="item.blocked" class="metric-device-overview__message">{{ t('readFailed') }}</p>
                 <MetricCardContent v-else-if="item.template && item.output" :context="context" :configuration="item.configuration"
                   :template="item.template" :output="item.output" :value="item.value" :related-results="item.samples"
-                  :result-facts="item.facts" :runtime="runtimes[item.id]" device-detail overview hide-overview-label wrap-reading>
-                  <template v-if="item.diagnosis" #result-action>
-                    <MetricCardResultButton :action="item.diagnosis" :output-name="item.title" button-type="link" />
-                  </template>
-                </MetricCardContent>
+                  :result-facts="item.facts" :runtime="runtimes[item.id]" device-detail overview hide-overview-label wrap-reading />
                 <p v-else class="metric-device-overview__message">{{ t('waiting') }}</p>
               </div>
-              <MetricCardResultButton v-if="item.diagnosis && (item.blocked || item.inaccessible || !item.template || !item.output)" :action="item.diagnosis" :output-name="item.title" button-type="link" />
             </div>
           </div>
           <MetricDeviceOverviewDetail v-if="item.template && item.output && item.hasDetail"

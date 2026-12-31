@@ -43,6 +43,9 @@
             'is-selected': reference?.configId === card.reference.configId, 'is-stopped': card.config.state === 'disabled',
             'is-boolean': typeof outputs[card.reference.configId]?.[card.reference.outputId]?.value === 'boolean' || card.output.valueType === 'boolean' }">
         <template #drag><button v-if="canOrder(card.config)" type="button" class="metric-order-handle" :class="{'is-saving':busyId===card.config.id && busyAction==='order'}" :aria-label="t('dragMetric')" :title="t('dragMetric')" :aria-busy="busyId===card.config.id && busyAction==='order'" :disabled="!!busyId" @pointerdown="drag.start(card.config,$event)" @pointermove="drag.move" @pointerup="drag.finish" @pointercancel="drag.cancel" @lostpointercapture="drag.cancel" @keydown.up.prevent="moveCard(card.config,-1)" @keydown.down.prevent="moveCard(card.config,1)"><AIcon :type="busyId===card.config.id && busyAction==='order' ? 'LoadingOutlined' : 'HolderOutlined'" :spin="busyId===card.config.id && busyAction==='order'" /></button></template>
+        <template v-if="resultActions.get(card.reference.configId)" #title-action>
+          <MetricCardResultButton :action="resultActions.get(card.reference.configId)" :output-name="configName(card.config)" button-type="link" />
+        </template>
         <template #actions>
           <a-button v-if="!scopeDefinition(card.config) && canRetryCard(card.reference.configId)" type="text" size="small" :loading="cardRetrying(card.reference.configId)" :title="t('retry')" :aria-label="t('retry')" @click="retryReading(card.reference.configId)">
             <template #icon><AIcon type="SyncOutlined" /></template>
@@ -76,9 +79,7 @@
             <strong>—</strong><a-tag>{{ t(error || latestErrors[card.reference.configId] ? 'readFailed' : 'noAccess') }}</a-tag>
             <small v-if="latestErrors[card.reference.configId]">{{ latestErrors[card.reference.configId] }}</small>
           </div>
-          <MetricCardContent v-else :workspace="inlineToolbar" :context="configurationContext ? configurationContext(card.config) : context" :configuration="card.config" :template="templates[card.reference.configId]" :output="card.output" :device-detail="context.cardPresentation === 'device-detail'" :value="outputs[card.reference.configId]?.[card.reference.outputId]" :runtime="runtimes[card.reference.configId]" :related-results="outputs[card.reference.configId]" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])">
-            <template #result-action><MetricCardResultButton :action="resultAction(card.reference)" :output-name="metricOutputName(card.output, templates[card.reference.configId])" /></template>
-          </MetricCardContent>
+          <MetricCardContent v-else :workspace="inlineToolbar" :context="configurationContext ? configurationContext(card.config) : context" :configuration="card.config" :template="templates[card.reference.configId]" :output="card.output" :device-detail="context.cardPresentation === 'device-detail'" :value="outputs[card.reference.configId]?.[card.reference.outputId]" :runtime="runtimes[card.reference.configId]" :related-results="outputs[card.reference.configId]" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])" />
         </div>
         <template v-if="templates[card.reference.configId] && !scopeDefinition(card.config)" #footer>
         <div class="metric-panel__secondary-outputs" :class="{ 'is-link': card.config.state === 'disabled' || !card.secondary.length }">
@@ -93,7 +94,6 @@
             <MetricOutputLabel :label="metricOutputName(secondary.output, templates[card.reference.configId]) || t('unnamedOutput')" :hint="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.hint" />
             <span v-if="cardReadBlocked(card.reference.configId)">— <a-tag>{{ t(error || latestErrors[card.reference.configId] ? 'readFailed' : 'noAccess') }}</a-tag></span>
             <MetricValueView v-else :value="outputs[card.reference.configId]?.[secondary.reference.outputId]" :card-detail="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.detail" :card-detail-color="secondaryReadings.get(secondary.reference.configId)?.get(secondary.reference.outputId)?.detailColor" :result-facts="metricResultFacts(templates[card.reference.configId], outputs[card.reference.configId])" :template="templates[card.reference.configId]" :output="secondary.output" :unit="secondary.output.unit" :current-source="{ context: configurationContext ? configurationContext(card.config) : context, configuration: card.config }" :settings="card.settings" :disabled="card.config.state === 'disabled'" hide-quality inline>
-              <template #result-action><MetricCardResultButton :action="resultAction(secondary.reference)" :output-name="metricOutputName(secondary.output, templates[card.reference.configId])" /></template>
             </MetricValueView>
           </div>
           <button v-if="card.config.state === 'disabled' || !card.secondary.length" type="button" class="metric-panel__details" :disabled="inaccessibleIds.includes(card.reference.configId) || !!error || !!latestErrors[card.reference.configId]" @click="select(card.reference.configId, card.reference.outputId)">{{ t(tracksStateIntervals(templates[card.reference.configId], card.reference.outputId) ? 'viewRecords' : 'viewTrend') }}<AIcon type="RightOutlined" /></button>
@@ -231,16 +231,11 @@ const resultActions = computed(() => {
     const target = metricDataTarget(card.config, props.context)
     if (!template || !target || scopeDefinition(card.config) || inaccessibleIds.value.includes(id) || latestErrors.value[id]) return []
     const samples = card.config.state === 'disabled' ? undefined : outputs.value[id]
-    const visible = card.config.state === 'disabled' ? [card] : [card, ...card.secondary]
-    return [[id, new Map(visible.map(({ reference, output }) => [reference.outputId,
-      resolveMetricCardResultAction(resolve, { ...reference, ...target }, output, template,
-        samples?.[reference.outputId], configName(card.config), String(locale.value), { config: card.config, samples }),
-    ] as const))] as const]
+    const action = resolveMetricCardResultAction(resolve, { ...card.reference, ...target }, card.output, template,
+      samples?.[card.reference.outputId], configName(card.config), String(locale.value), { config: card.config, samples })
+    return action ? [[id, action] as const] : []
   }))
 })
-function resultAction(reference: MetricReference) {
-  return resultActions.value.get(reference.configId)?.get(reference.outputId)
-}
 function cardReadBlocked(id: string) {
   return !!error.value || inaccessibleIds.value.includes(id) || !!latestErrors.value[id]
 }
