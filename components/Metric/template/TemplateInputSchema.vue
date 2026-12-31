@@ -1,6 +1,11 @@
 <template>
   <div class="input-schema">
-    <div class="input-schema__line" :class="{ 'is-compact':$slots.prefix || $slots.suffix }"><slot name="prefix"><span v-if="!hideTypeLabel">{{ t('inputDataType') }}</span></slot><Editable type="select" :value="modelValue?.type" :component-props="{ disabled, bordered:false, defaultOpen:true, placeholder:t('inputChooseType'), 'aria-label':t('inputDataType'), options:types }" @change="changeType(String($event))" /><slot name="suffix" /></div>
+    <slot name="heading" />
+    <div class="input-schema__line" :class="{ 'input-schema__controls': $slots.suffix }">
+      <span v-if="!$slots.heading">{{ t('inputDataType') }}</span>
+      <Editable type="select" :value="modelValue?.type" :component-props="{ disabled, bordered:false, defaultOpen:true, placeholder:t('inputChooseType'), 'aria-label':t('inputDataType'), options:types }" @change="changeType(String($event))" />
+      <slot name="suffix" />
+    </div>
     <details v-if="modelValue?.type === 'enum'" :open="expanded">
       <summary>{{ t('inputConfigureChoices') }} · {{ elements.length }}</summary>
       <div v-for="(element,index) in elements" :key="index" class="input-schema__entry">
@@ -29,7 +34,7 @@ import Editable from '@jetlinks-web-core/components/Editable/index.vue'
 import MetricParameterValue from '../MetricParameterValue.vue'
 import { metricTypeOptions } from '../parameterPresentation'
 import { metricMessages } from '../messages'
-const props = defineProps<{modelValue?:Record<string,unknown>;disabled?:boolean;unitEditable?:boolean;hideTypeLabel?:boolean}>()
+const props = defineProps<{modelValue?:Record<string,unknown>;disabled?:boolean;unitEditable?:boolean}>()
 const emit = defineEmits<{(event:'update:modelValue',value:Record<string,unknown>):void}>()
 const {t} = useI18n({useScope:'local',messages:metricMessages})
 const expanded = ref(false)
@@ -60,6 +65,9 @@ function addProperty() { let n=1; while(properties.value.some(item=>item.id===`f
   font-size: var(--fs-13);
 }
 .input-schema__line {
+  flex: 1 1 100%;
+}
+.input-schema__line {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -75,16 +83,13 @@ function addProperty() { let n=1; while(properties.value.some(item=>item.id===`f
   min-width: 3.75rem;
   color: var(--primary-color);
 }
-.input-schema__line.is-compact {
+.input-schema__controls {
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
+  column-gap: var(--space-3);
 }
-.input-schema__line.is-compact > :first-child {
-  flex: none;
-}
-.input-schema__line.is-compact > :deep(.editable-field) {
-  flex: 0 1 auto;
-  min-width: 0;
+.input-schema__controls > :deep(.editable-field:first-child) {
+  flex: 1 1 8rem;
+  min-inline-size: min(100%, 8rem);
 }
 .input-schema summary {
   cursor: pointer;

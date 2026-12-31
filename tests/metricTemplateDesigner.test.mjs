@@ -15,6 +15,8 @@ const { useTemplateDesigner } = load('components/Metric/template/useTemplateDesi
 const { useMetricTemplates } = load('components/Metric/template/useMetricTemplates.ts')
 const { templateGraph } = load('components/Metric/template/designer.ts')
 const NodeEditor = load('components/Metric/template/TemplateNodeEditor.vue').default
+const InputEditor = load('components/Metric/template/TemplateInputEditor.vue').default
+const { dataCapabilityRequestKey } = load('data-capability/request.ts')
 const template = () => ({ id: 'rise', version: '1', name: '温升',
   inputDefinitions: [{ id: 'temperature', name: '绕组温度', unit: 'Cel', maxAge: 'PT30S', custom: false }, { id: 'ambient', name: '环境温度', unit: 'Cel' }],
   definitions: [{ id: 'rise', type: 'composite', dependsOn: ['temperature'], expression: '#temperature', window: { mode: 'none', extension: 0 } }],
@@ -98,6 +100,43 @@ test('从业务起点创建独立模板与试算事实，固定引用随新身�
     assert.equal(starter.simulation.configuration.templateId, 'rise')
   } finally { scope.stop() }
 })
+test('空白新建模板用请求内临时身份试算，不改变草稿和样本，也不能替代正式保存标识', async () => {
+  const scope = effectScope(), requests = [], saves = []
+  const view = scope.run(() => useMetricTemplates(ref(true), {
+    simulate: async value => { requests.push(value); return { status: 'success', results: [] } },
+    saveTemplate: async value => { saves.push(value) },
+  }))
+  try {
+    view.open()
+    view.switchFormat('json')
+    view.draft.value.name = 'Draft'
+    view.draft.value.definitions = [{ id: 'result1', expression: 'input1', dependsOn: ['input1'] }]
+    const facts = JSON.parse(view.simulationText.value)
+    facts.samples = [{ thingType: 'device', thingId: 'simulation-0', metricId: 'sample-0', value: 60, eventTime: 1000 }]
+    view.simulationText.value = JSON.stringify(facts)
+    const sampleText = view.simulationText.value
+    await view.simulate()
+    assert.match(requests[0].template.id, /^simulation-.+$/)
+    assert.equal(requests[0].configuration.templateId, requests[0].template.id)
+    assert.equal(requests[0].template.version, '1')
+    assert.equal(requests[0].configuration.templateVersion, '1')
+    assert.deepEqual(requests[0].samples, facts.samples)
+    assert.equal(view.draft.value.id, '')
+    assert.equal(view.simulationText.value, sampleText)
+    await view.save()
+    assert.equal(saves.length, 0)
+    assert.equal(view.identityErrors.value.id, 'templateIdRequired')
+
+    view.draft.value.id = '00123'
+    view.draft.value.version = ' '
+    await view.simulate()
+    assert.equal(requests[1].configuration.templateId, '00123')
+    assert.equal(requests[1].template.id, '00123')
+    assert.equal(requests[1].configuration.templateVersion, '1')
+    assert.equal(view.draft.value.version, ' ')
+  } finally { scope.stop() }
+})
+
 function designer() {
   const scope = effectScope(); const value = ref(template()); const disabled = ref(false); const commits = []
   const view = scope.run(() => useTemplateDesigner(value, disabled, next => { commits.push(next); value.value = next }))
@@ -343,6 +382,80 @@ test('撤销与配置往返忽略对象顺序及空值字面量省略，保留�
   } finally {scope.stop()}
 })
 
+test('新建模板一次定位所有必填项，修改字段仅清除对应提示', async () => {
+  const scope = effectScope(), calls = [], notifications = []
+  const view = scope.run(() => useMetricTemplates(ref(true), {
+    saveTemplate: async value => { calls.push(value); return { id: 'saved', template: value } },
+    queryTemplates: async () => ({ data: [], total: 0 }),
+  }, key => key, message => notifications.push(message)))
+  try {
+    view.open()
+    view.draft.value.version = ' '
+    assert.equal(await view.release(), false)
+    assert.deepEqual(calls, [])
+    assert.deepEqual(notifications, ['templateNameRequired · templateIdRequired · templateVersionRequired'])
+    assert.deepEqual(view.identityErrors.value, { name: 'templateNameRequired', id: 'templateIdRequired', version: 'templateVersionRequired' })
+    view.draft.value.name = '  示范指标  '
+    assert.deepEqual(view.identityErrors.value, { id: 'templateIdRequired', version: 'templateVersionRequired' })
+    view.draft.value.version = '1'
+    for (const id of ['中文标识', 'metric/template', 'metric template']) {
+      view.draft.value.id = id
+      await view.save()
+      assert.deepEqual(calls, [])
+      assert.deepEqual(view.identityErrors.value, { id: 'templateIdInvalid' })
+    }
+    for (const [index, id] of [' metric-template_1 ', '1template', '00123'].entries()) {
+      view.draft.value.id = id
+      view.validateCommittedId()
+      assert.deepEqual(view.identityErrors.value, {})
+      assert.ok(await view.save())
+      assert.equal(calls[index].name, '示范指标')
+      assert.equal(calls[index].id, id.trim())
+    }
+  } finally { scope.stop() }
+})
+
+test('历史标识和新版本沿用原值，新标识校验及版本冲突不覆盖已有模板', async () => {
+  const scope = effectScope(), calls = []
+  const original = { id: 'legacy', released: true, editRevision: 2, template: { ...template(), id: '旧标识' } }
+  const view = scope.run(() => useMetricTemplates(ref(true), {
+    saveTemplate: async (value, revision) => { calls.push([value, revision]); return { ...original, template: value } },
+    queryTemplates: async () => ({ data: [original], total: 1 }),
+  }))
+  try {
+    view.open(original)
+    await view.save()
+    assert.equal(calls[0][0].id, '旧标识')
+    assert.equal(calls[0][1], 2)
+    view.newVersion()
+    view.draft.value.version = '1'
+    await view.save()
+    assert.equal(calls.length, 1)
+    assert.equal(view.identityErrors.value.version, 'templateVersionExists')
+    view.draft.value.version = '2'
+    assert.deepEqual(view.identityErrors.value, {})
+    await view.save()
+    assert.equal(calls[1][0].id, '旧标识')
+    assert.equal(calls[1][1], undefined)
+  } finally { scope.stop() }
+})
+
+test('完整配置模式同样校验标识，不在未同步的页头字段上标错', async () => {
+  const scope = effectScope(), calls = [], notifications = []
+  const view = scope.run(() => useMetricTemplates(ref(true), { saveTemplate: async value => calls.push(value) }, key => key, message => notifications.push(message)))
+  try {
+    view.open({ id: 'e', template: template() })
+    view.switchMode('full'); view.switchFormat('json')
+    view.fullText.value = JSON.stringify({ ...template(), id: 'metric.invalid' })
+    await view.save()
+    assert.deepEqual(calls, [])
+    assert.deepEqual(view.identityErrors.value, {})
+    assert.deepEqual(notifications, ['templateIdInvalid'])
+    assert.equal(JSON.parse(view.fullText.value).id, 'metric.invalid')
+    assert.equal(view.draft.value.id, 'rise')
+  } finally { scope.stop() }
+})
+
 test('完整配置校验定位业务区块，失败时保留原文与草稿且不发出保存', async () => {
   const scope=effectScope(),calls=[],notifications=[]
   const view=scope.run(()=>useMetricTemplates(ref(true),{saveTemplate:async()=>{calls.push('save')}},
@@ -407,7 +520,7 @@ test('保存并发布期间撤权不继续发起发布', async () => {
   const scope = effectScope(); const editable = ref(true); let finishSave; let releases = 0
   const view = scope.run(() => useMetricTemplates(editable, { saveTemplate: () => new Promise(resolve => { finishSave = resolve }), queryTemplates: async () => ({ data: [], total: 0 }), releaseTemplate: async () => { releases++ } }))
   try {
-    view.open(); const pending = view.release(); editable.value = false
+    view.open(); view.draft.value.name = '测试模板'; view.draft.value.id = 'test-template'; const pending = view.release(); editable.value = false
     finishSave({ id: 'e', released: false, template: template() }); await pending; assert.equal(releases, 0)
   } finally { scope.stop() }
 })
@@ -570,6 +683,60 @@ test('更换计算方式不清除仍适用的附加条件草稿错误', async ()
     walk(editor.root,node=>node.type==='formula-boundary')[0].props.onInvalid(false);await flush()
     assert.equal(editor.invalid.at(-1),false)
   } finally {editor.close()}
+})
+
+test('输入单位预设优先保存符号，次数用名称，自定义和旧值保留原文', async () => {
+  const { renderer, root } = createMetricRenderer()
+  const props = reactive({ input:{ id:'temperature', valueType:{ type:'double' } }, published:false })
+  const requests = [], patches = []
+  const app = renderer.createApp({ setup:() => () => h(InputEditor, { ...props, onPatch:patch => {
+    patches.push(patch); Object.assign(props.input, patch)
+  } }) })
+  app.provide(dataCapabilityRequestKey, { get:async path => {
+    requests.push(path)
+    return { status:200, result:[
+      { id:'percent', name:'百分比', symbol:'%' },
+      { id:'celsiusDegrees', name:'摄氏度', symbol:'℃' },
+      { id:'days', name:'天', symbol:'d' },
+      { id:'count', name:'次', symbol:'count' },
+    ] }
+  } })
+  app.config.warnHandler = () => {}; app.mount(root)
+  const unit = () => inlineField(root,'unit')
+  try {
+    await flush()
+    assert.deepEqual(requests,['/protocol/units'])
+    const controls = inlineField(root,'inputDataType').parent
+    assert.equal(unit().parent.parent,controls,'两个下拉框同处标题下面的控件行')
+    const heading = controls.parent.children.find(node=>node.props.class === 'input-editor__schema-label')
+    assert.match(textContent(heading), /inputDataType/)
+    assert.ok(controls.parent.children.indexOf(heading) < controls.parent.children.indexOf(controls))
+    assert.equal(unit().props.type,'select')
+    assert.ok('allow-custom' in unit().props)
+    assert.equal(unit().props['component-props'].allowClear,true)
+    assert.deepEqual(unit().props['component-props'].options,[
+      {value:'%',label:'百分比 (%)',title:'%'},
+      {value:'℃',label:'摄氏度 (℃)',title:'℃'},
+      {value:'d',label:'天 (d)',title:'d'},
+      {value:'次',label:'次 (count)',title:'次'},
+    ])
+    assert.equal(textContent(unit()),'noUnit')
+    for (const value of ['%','次','℃','d','百分比','件/批']) {
+      unit().props.onChange(value); await flush()
+      assert.equal(textContent(unit()),value)
+    }
+    unit().props.onChange(undefined); await flush()
+    assert.equal(textContent(unit()),'noUnit')
+    assert.deepEqual(patches,[{unit:'%'},{unit:'次'},{unit:'℃'},{unit:'d'},{unit:'百分比'},{unit:'件/批'},{unit:undefined}])
+    props.published = true
+    for (const value of ['days','count','百分比']) {
+      props.input.unit = value; await flush()
+      assert.equal(textContent(unit()),value)
+      assert.equal(unit().props.value,value)
+    }
+    assert.equal(unit().props['component-props'].disabled,true)
+    unit().props.onChange('ignored'); assert.equal(patches.length,7)
+  } finally { app.unmount() }
 })
 
 test('输入侧栏展示枚举合法选项和区间时间，读取模式切换不改变候选且不产生额外修改', async () => {
@@ -807,6 +974,8 @@ test('节点名称与标识首行，计算方式归入用途标题，类型切�
   try {
     const identity = walk(editor.root, node => node.type === 'header')[0]
     const id = walk(identity, node => node.props['aria-label'] === 'declarationId')[0]
+    const nameTip = walk(identity, node => node.type === 'a-tooltip' && node.props.title === '单位产量能耗')[0]
+    assert.ok(nameTip)
     assert.equal(textContent(id), 'ratio')
     assert.equal(id.props['aria-label'], 'declarationId')
     assert.equal(walk(identity,node=>node.props['aria-label']==='calculationMethod').length,0)

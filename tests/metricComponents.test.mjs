@@ -797,6 +797,27 @@ test('全部添加入口明确范围，单个对象复用原导航，取消选�
   }finally{view.close();moduleRegistry.clear();discoverObjectTypes=prior}
 })
 
+test('全部指标未查完可以续查，最终空态只使用已提交的关键词',async()=>{
+  defaults()
+  const client=componentStubs['@jetlinks-web/core'].request
+  const original=client.post
+  let queries=0
+  client.post=async url=>({status:200,result:url==='/relation/objects/_query'
+    ? ++queries===1 ? {data:Array.from({length:8},(_,i)=>({id:String(i)})),total:12} : {data:[],total:0}
+    : [{items:[]}]})
+  const view=mount(load('components/Metric/workspace/MetricTypeResults.vue').default,{type:'device',scopeKey:'search'})
+  const empty=()=>nodes(view.root,'external-shell').find(node=>node.props.class==='metric-type-results__empty')
+  const search=()=>nodes(view.root,'a-input-search')[0]
+  try{
+    await flush();assert.equal(queries,1);assert.equal(empty(),undefined)
+    await click(nodes(view.root,'a-button').find(node=>textContent(node)==='loadMore'))
+    assert.equal(queries,2);assert.equal(empty().props.search,'')
+    search().props['onUpdate:value']('  不存在  ');await flush();assert.equal(empty().props.search,'')
+    search().props.onSearch();await flush();assert.equal(empty().props.search,'不存在')
+    search().props['onUpdate:value']('');search().props.onSearch();await flush();assert.equal(empty().props.search,'')
+  }finally{view.close();client.post=original}
+})
+
 test('模板进入全部页仍先选范围，无类型范围能力时只提供单个对象入口',async()=>{
   const TypePanel=load('components/Metric/workspace/MetricTypePanel.vue').default
   for(const supported of [true,false]){
@@ -3110,16 +3131,16 @@ test('设计页保存并发布成功后进入发布标签，并可从发布快�
   } finally { view.close() }
 })
 
-test('新版本保存和发布失败仅在右上角通知并保留草稿', async () => {
+test('新版本必填错误同时标记字段并通知，接口保存和发布失败保留草稿', async () => {
   defaults(); notifications.length = 0
   const original = { id: 'original', name: 'Power', released: true, revision: 1, available: true, template }
-  let saved, releases = 0
+  let saved, saves = 0, releases = 0
   api.queryTemplates = async () => ({ data: [original], total: 1 })
   api.templateReferences = async () => []
   api.templateRevisions = async () => []
   const badRequest = message => Object.assign(new Error('Request failed with status code 400'), { response: { data: { message } } })
   api.saveTemplate = async value => {
-    if (!value.version.trim()) throw badRequest('Version is required')
+    if (++saves === 1) throw badRequest('Save denied')
     saved = value; return { id: 'next-draft', template: value, editRevision: 1, released: false }
   }
   api.releaseTemplate = async () => { releases++; throw badRequest(releases === 1 ? 'Publish denied' : undefined) }
@@ -3143,15 +3164,21 @@ test('新版本保存和发布失败仅在右上角通知并保留草稿', async
     assert.equal(findText(actionBar(), 'a-button', 'saveAndPublishTemplate').props.type, 'primary')
     await changeVersion(' ')
     await click(findText(view.root, 'a-button', 'save'))
-    expectNotifications('Version is required'); assert.equal(version().props.value, ' ')
+    const fieldError = () => walk(version().parent.parent, node => node.props.role === 'alert').map(textContent)
+    expectNotifications('templateVersionRequired'); assert.equal(version().props.value, ' ')
+    assert.deepEqual(fieldError(), ['templateVersionRequired'])
     await publish()
-    expectNotifications('Version is required', 'Version is required'); assert.equal(releases, 0)
-    await changeVersion('3'); await publish()
-    expectNotifications('Version is required', 'Version is required', 'Publish denied')
+    expectNotifications('templateVersionRequired', 'templateVersionRequired'); assert.equal(saves, 0); assert.equal(releases, 0)
+    await changeVersion('3')
+    assert.deepEqual(fieldError(), [])
+    await publish()
+    expectNotifications('templateVersionRequired', 'templateVersionRequired', 'Save denied'); assert.equal(releases, 0); assert.equal(version().props.value, '3')
+    await publish()
+    expectNotifications('templateVersionRequired', 'templateVersionRequired', 'Save denied', 'Publish denied')
     assert.equal(saved.version, '3'); assert.equal(version().props.value, '3'); assert.equal(releases, 1)
     assert.match(textContent(walk(view.root, node => node.props.class === 'template-publication__status')[0]), /draft/)
     await publish()
-    expectNotifications('Version is required', 'Version is required', 'Publish denied', 'templateReleaseFailed')
+    expectNotifications('templateVersionRequired', 'templateVersionRequired', 'Save denied', 'Publish denied', 'templateReleaseFailed')
   } finally { view.close() }
 })
 
@@ -3213,6 +3240,46 @@ test('来源适配器装载失败显示错误且以只读面板保留查看能�
   try {
     await flush(); assert.ok(nodes(view.root, 'a-alert').some(node => node.props.description === 'Source adapter missing'))
     assert.equal(findText(view.root, 'a-button', 'add'), undefined)
+  } finally { view.close() }
+})
+
+test('模板标识确认编辑时显示简短错误，保存仍在右上角显示完整原因', async () => {
+  defaults(); notifications.length = 0
+  let saves = 0
+  api.queryTemplates = async () => ({ data: [], total: 0 })
+  api.saveTemplate = async () => { saves++ }
+  const view = mount(Manager, { editable: true })
+  const field = predicate => nodes(view.root, 'external-shell').find(predicate)
+  const name = () => field(node => node.props.field === 'name')
+  const id = () => field(node => node.props.placeholder === 'templateId')
+  const errors = area => walk(area, node => node.props.class === 'template-identity__error' && node.props.role === 'alert').map(textContent)
+  try {
+    await flush(); await click(templateCreateChoice(view.root, 'createBlankTemplate'))
+    assert.equal(name().props.label, 'templateName')
+    assert.deepEqual(errors(id().parent.parent), [])
+    await click(findText(view.root, 'a-button', 'save'))
+    assert.deepEqual(errors(name().parent.parent), ['templateNameRequired'])
+    assert.deepEqual(errors(id().parent.parent), ['templateIdRequired'])
+    name().props.onChange({ value: '测试指标', i18nMessages: {} }); await flush()
+    assert.deepEqual(errors(name().parent.parent), [])
+    assert.deepEqual(errors(id().parent.parent), ['templateIdRequired'])
+    id().props['onUpdate:value']('非法标识'); await flush()
+    const idField = () => id().parent.parent
+    assert.equal(idField().props['aria-invalid'], true)
+    assert.deepEqual(errors(idField()), ['templateIdInvalidShort'])
+    assert.equal(nodes(idField(), 'a-tooltip').find(node => node.props.title === 'templateIdInvalid').props.trigger.includes('focus'), true)
+    assert.equal(notifications.length, 1, '失焦确认只显示字段提示，不弹通知')
+    await click(findText(view.root, 'a-button', 'saveAndPublishTemplate'))
+    assert.deepEqual(errors(idField()), ['templateIdInvalidShort'])
+    assert.equal(saves, 0)
+    assert.deepEqual(notifications.map(({ placement, description }) => [placement, description]), [
+      ['topRight', 'templateNameRequired · templateIdRequired'],
+      ['topRight', 'templateIdInvalid'],
+    ])
+    id().props['onUpdate:value']('valid-template'); await flush()
+    assert.deepEqual(errors(idField()), [])
+    assert.equal(idField().props['aria-invalid'], undefined)
+    assert.equal(notifications.length, 2)
   } finally { view.close() }
 })
 
