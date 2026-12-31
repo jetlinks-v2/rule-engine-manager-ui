@@ -110,7 +110,8 @@ const trendFailed = computed(() => props.kind === 'AlarmTrend' && data.value.ser
 }
 
 .alarm-widget-metric {
-  padding: var(--space-4);
+  /* 网格行高为固定 px（h=4 为 120px），避免 2K/4K 根字号放大 rem 内边距导致溢出出现滚动条。 */
+  padding: 14px 16px;
 }
 
 header {
