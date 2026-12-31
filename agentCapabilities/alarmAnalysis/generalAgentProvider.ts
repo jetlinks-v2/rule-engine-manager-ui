@@ -77,17 +77,6 @@ export const alarmAnalysisGeneralAgentProvider: GeneralAgentCapabilityProvider =
       notes: [i18n.global.t('AlarmGeneralAgent.workflows.risk.note')],
     },
     {
-      id: 'alarm-situation-analysis',
-      title: i18n.global.t('AlarmGeneralAgent.workflows.situation.title'),
-      when: i18n.global.t('AlarmGeneralAgent.workflows.situation.when'),
-      steps: [
-        { capability: 'alarm.overview.aggregate', evidence: 'alarm-overview-summary', required: true },
-        { capability: 'alarm.trend.aggregate', evidence: 'alarm-trend-summary', required: false },
-        { capability: 'alarm.rank.aggregate', evidence: 'alarm-rank-summary', required: false },
-      ],
-      output: i18n.global.t('AlarmGeneralAgent.workflows.output'),
-    },
-    {
       id: 'alarm-record-investigation',
       title: i18n.global.t('AlarmGeneralAgent.workflows.record.title'),
       when: i18n.global.t('AlarmGeneralAgent.workflows.record.when'),

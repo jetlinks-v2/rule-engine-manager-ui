@@ -1,4 +1,6 @@
 import { computed, onScopeDispose, ref } from 'vue'
+import { useAuthStore } from '@jetlinks-web-core/store/auth'
+import { useRulePermission } from '../../../hook/usePermission'
 import { saveRule } from '../../../api/instance'
 import { hasTemplateDeviceService, loadRuleTemplateNodes, ruleApiResult } from '../../../api/ruleTemplates'
 import { buildTemplateFlow, validateTemplateParameters } from './buildFlow'
@@ -8,6 +10,8 @@ import { defaultTemplateParameters, type RuleTemplate, type TemplateInitializati
 export interface CreatedTemplateRule { rule:Record<string,unknown> & {id:string}; initialization:TemplateInitialization }
 export function useRuleTemplateCreation(t:Translate,locale:()=>string) {
   const available=ref(new Set<string>()),loading=ref(false),loadError=ref(false),creating=ref(false),error=ref(''),validationIssue=ref<string>()
+  const permissionKey = useRulePermission()
+  const auth = useAuthStore()
   const devices = ref(false)
   const templates = computed(() => ruleTemplates.filter(template => !missingComponents(template).length))
   let generation=0
@@ -37,6 +41,11 @@ export function useRuleTemplateCreation(t:Translate,locale:()=>string) {
   }
   async function create(id:TemplateId,parameters:TemplateParameters,configureLater=false):Promise<CreatedTemplateRule|undefined> {
     if(creating.value)return
+    // A parameter panel can remain open after its original menu authorization changes.
+    if (!auth.hasPermission(`${permissionKey}:add`)) {
+      error.value = t('ruleInstance.homeAgent.tool.create.noPermission')
+      return
+    }
     error.value=''
     validationIssue.value=undefined
     const template=getRuleTemplate(id)
