@@ -1,4 +1,5 @@
 import i18n from '@jetlinks-web-core/locales'
+import { formatDateTime } from '@jetlinks-web-core/utils/time'
 import {
   createDomainAgentErrorResult,
   createDomainAgentInputError,
@@ -9,6 +10,7 @@ import {
   type DomainAgentToolResult,
 } from '@jetlinks-web-core/layout/components/AiChat/domainAgentTools'
 import { queryAlarmLevelOptions } from './alarmLevel'
+import { extractPage } from './alarmData.mapper'
 import type { AlarmEventItem, AlarmLevelOption } from './alarmData.types'
 import {
   ALARM_RECORD_STATE_FILTER,
@@ -88,13 +90,13 @@ export const recordSources = (source: AlarmSource): AlarmRecordSource[] => (
   source === 'all' ? [...ALARM_RECORD_SOURCES] : [source]
 )
 
-export const sourceValue = (source: AlarmRecordSource) => ({
+export const sourceValue = (source: AlarmRecordSource, locale?: string) => ({
   value: source,
-  text: i18n.global.t(`AlarmGeneralAgent.values.source.${source}`),
+  text: i18n.global.t(`AlarmGeneralAgent.values.source.${source}`, {}, { locale }),
 })
 
 export const resolveAlarmState = (value: unknown): AlarmState | undefined => {
-  if (!normalizeText(value)) return undefined
+  if (value === undefined || value === null || value === '') return undefined
   return resolveDomainAgentEnum(value, ALARM_RECORD_STATES, { name: 'state' })
 }
 
@@ -127,16 +129,7 @@ export const buildAlarmRecordTerms = (
   ...(level ? [{ column: 'level', termType: 'eq', value: level.level }] : []),
 ]
 
-export const unwrapAggregationRows = (response: unknown): AggregationRow[] => {
-  const result = response && typeof response === 'object' && 'result' in response
-    ? (response as { result?: unknown }).result
-    : response
-  if (Array.isArray(result)) return result.filter(item => item && typeof item === 'object') as AggregationRow[]
-  if (result && typeof result === 'object' && Array.isArray((result as { data?: unknown }).data)) {
-    return (result as { data: unknown[] }).data.filter(item => item && typeof item === 'object') as AggregationRow[]
-  }
-  return []
-}
+export const unwrapAggregationRows = (response: unknown) => extractPage(response).data
 
 export const toNumber = (value: unknown) => {
   const parsed = Number(value)
@@ -149,12 +142,8 @@ export const dictValue = (value: unknown) => (
     : normalizeText(value)
 )
 
-export const formatLocalDateTime = (timestamp: number, milliseconds = false) => {
-  const date = new Date(timestamp)
-  const pad = (value: number, width = 2) => String(value).padStart(width, '0')
-  const text = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-  return milliseconds ? `${text}.${pad(date.getMilliseconds(), 3)}` : text
-}
+export const formatLocalDateTime = (timestamp: number, timeZone?: string) =>
+  `${formatDateTime(timestamp, timeZone)}.${String(new Date(timestamp).getMilliseconds()).padStart(3, '0')}`
 
 export const resolveTrendInterval = (
   args: Record<string, unknown>,
@@ -181,12 +170,12 @@ export const resolveTrendInterval = (
   return { interval, bucketCount }
 }
 
-const stateValue = (state: AlarmState) => ({
-  value: state,
-  text: i18n.global.t(`AlarmGeneralAgent.values.state.${state}`),
+const stateValue = (state: AlarmState, locale?: string) => ({
+  value: toBackendState(state),
+  text: i18n.global.t(`AlarmGeneralAgent.values.state.${state}`, {}, { locale }),
 })
 
-export const safeAlarmRecord = (event: AlarmEventItem) => {
+export const safeAlarmRecord = (event: AlarmEventItem, locale?: string) => {
   const isVision = event.source === 'vision'
   const targetId = isVision ? event.sourceId : event.handleContext?.targetId
   const targetName = isVision
@@ -195,7 +184,7 @@ export const safeAlarmRecord = (event: AlarmEventItem) => {
   return {
     id: event.id,
     name: event.algo,
-    source: sourceValue(event.source),
+    source: sourceValue(event.source, locale),
     target: {
       type: isVision ? 'media-channel' : 'device',
       id: targetId,
@@ -208,8 +197,8 @@ export const safeAlarmRecord = (event: AlarmEventItem) => {
       value: event.level,
       text: event.levelLabel || event.levelShortLabel || String(event.level),
     },
-    state: stateValue(event.status),
-    alarmTime: event.handleContext?.alarmTime,
+    state: event.status ? stateValue(event.status, locale) : undefined,
+    alarmTime: event.handleContext?.alarmTime || undefined,
     time: event.time,
     summary: event.summary || event.handleContext?.actualDesc || event.handleContext?.triggerDesc,
     ruleName: event.ruleName,
@@ -234,16 +223,15 @@ export const resolveAlarmRecord = async (source: AlarmRecordSource, recordId: st
   return record
 }
 
-export const sourceUnavailableWarning = (source: AlarmRecordSource) => (
-  i18n.global.t('AlarmGeneralAgent.warnings.sourceUnavailable', {
-    source: i18n.global.t(`AlarmGeneralAgent.values.source.${source}`),
-  })
+export const sourceUnavailableWarning = (source: AlarmRecordSource, locale?: string) => (
+  i18n.global.t('AlarmGeneralAgent.warnings.sourceUnavailable', { source: sourceValue(source, locale).text }, { locale })
 )
 
 /** Runs source-specific requests independently so `all` can preserve real partial results. */
 export const loadAlarmSources = async <T>(
   source: AlarmSource,
   loader: (item: AlarmRecordSource) => Promise<T>,
+  locale?: string,
 ) => {
   const sources = recordSources(source)
   const settled = await Promise.allSettled(sources.map(loader))
@@ -255,7 +243,7 @@ export const loadAlarmSources = async <T>(
     if (result.status === 'fulfilled') data[item] = result.value
     else {
       firstError ??= result.reason
-      warnings.push(sourceUnavailableWarning(item))
+      warnings.push(sourceUnavailableWarning(item, locale))
     }
   })
   if (!Object.keys(data).length && firstError) throw firstError

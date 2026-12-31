@@ -9,7 +9,7 @@ export type UnknownRecord = Record<string, unknown>
 
 export interface NormalizedPage<T> {
   data: T[]
-  total: number
+  total?: number
 }
 
 export function asRecord(value: unknown): UnknownRecord {
@@ -18,27 +18,30 @@ export function asRecord(value: unknown): UnknownRecord {
     : {}
 }
 
-export function extractPage(response: unknown): NormalizedPage<UnknownRecord> {
+function validCount(value: unknown): number | undefined {
+  const count = typeof value === 'string' && value.trim() ? Number(value) : value
+  return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined
+}
+
+export function extractPage(response: unknown, offset = 0): NormalizedPage<UnknownRecord> {
   const result = unwrapResult(response)
-  if (Array.isArray(result)) {
-    const data = result.map(asRecord).filter(item => Object.keys(item).length > 0)
-    return { data, total: data.length }
-  }
   const page = asRecord(result)
-  const rows = Array.isArray(page.data)
-    ? page.data
-    : Array.isArray(page.records)
-      ? page.records
-      : []
-  const data = rows.map(asRecord).filter(item => Object.keys(item).length > 0)
-  return { data, total: finiteNumber(page.total) ?? data.length }
+  const rows = Array.isArray(result) ? result : page.data ?? page.records
+  if (!Array.isArray(rows)) throw new Error('Invalid alarm page')
+  const data = rows.map(asRecord)
+  if (data.some(row => !Object.keys(row).length)) throw new Error('Invalid alarm row')
+  const total = validCount(page.total)
+  // A short page alone does not establish the total. Empty pages past the end are valid.
+  const trusted = total !== undefined && (data.length ? total >= offset + data.length : total <= offset)
+  return { data, total: trusted ? total : undefined }
 }
 
 export function extractCount(response: unknown): number {
   const result = unwrapResult(response)
-  if (typeof result === 'number') return result
   const record = asRecord(result)
-  return finiteNumber(record.total ?? record.count ?? record.value) ?? 0
+  const count = validCount(record.total ?? record.count ?? record.value ?? result)
+  if (count === undefined) throw new Error('Invalid alarm count')
+  return count
 }
 
 /** Converts the variable alarm-record response into the bounded shape exposed by agent tools. */
@@ -47,8 +50,8 @@ export function normalizeAlarmRecord(
   source: AlarmEventSource,
   levels: AlarmLevelOption[] = [],
 ): AlarmEventItem {
-  const alarmTimestamp = pickTimestamp(raw.alarmTime, raw.createTime)
-  const displayTimestamp = pickTimestamp(raw.lastAlarmTime, raw.alarmTime, raw.createTime)
+  const alarmTimestamp = pickTimestamp(raw.alarmTime)
+  const displayTimestamp = pickTimestamp(raw.lastAlarmTime, raw.alarmTime)
   const level = normalizeLevel(raw.level)
   const state = dictValue(raw.state)
   const bizType = text(raw.bizType)
@@ -58,7 +61,7 @@ export function normalizeAlarmRecord(
   const option = levels.find(item => item.level === level)
 
   return {
-    id: text(raw.id) || `${text(raw.alarmConfigId) || 'alarm'}-${displayTimestamp || alarmTimestamp || Date.now()}`,
+    id: text(raw.id),
     source,
     sourceId: text(raw.sourceId) || undefined,
     pack: bizType,
@@ -73,7 +76,7 @@ export function normalizeAlarmRecord(
     levelLabel: option?.label,
     levelShortLabel: option?.shortLabel,
     severity: option?.tone ?? resolveSeverity(level),
-    status: state === 'warning' ? 'open' : 'handled',
+    status: state === 'warning' ? 'open' : state === 'normal' ? 'handled' : undefined,
     summary: text(raw.actualDesc, raw.triggerDesc, raw.description) || undefined,
     ruleName: text(raw.alarmName) || undefined,
     handleContext: {
@@ -130,19 +133,16 @@ export function mergeAlarmHistory(
 
 export function normalizeHandleHistory(raw: UnknownRecord): AlarmHandleHistoryItem {
   const alarmTime = pickTimestamp(raw.alarmTime)
-  const handleTime = pickTimestamp(raw.handleTime, raw.createTime)
-  const alarmState = dictValue(raw.state)
-  const handleState = dictValue(raw.handleState)
-  const handleType = dictValue(raw.handleType)
-  const handled = ['processed', 'done'].includes(handleState)
-    || alarmState === 'normal'
-    || handleTime > 0
-    || Boolean(handleType)
+  const handleTime = pickTimestamp(raw.handleTime)
+  // AlarmHandleHistoryEntity.state uses a different dictionary from AlarmRecordEntity.state.
+  const rawState = raw.handleState ?? raw.state
+  const state = dictValue(rawState)
+  const handleState = state === 'processed' || state === 'unprocessed' ? state : undefined
   return {
     alarmTime: alarmTime ? formatDateTime(alarmTime) : '--',
     handleTime: handleTime ? formatDateTime(handleTime) : '--',
-    state: handled ? 'normal' : 'warning',
-    stateText: dictText(raw.handleState) || (handled ? '已处理' : '待处理'),
+    state: handleState,
+    stateText: handleState && dictText(rawState),
     handleType: dictText(raw.handleType) || '--',
     handleResult: text(raw.description, raw.describe, raw.remark) || '--',
   }
@@ -162,6 +162,7 @@ export function text(...values: unknown[]): string {
 
 function unwrapResult(value: unknown): unknown {
   const record = asRecord(value)
+  if (record.success === false || Number(record.status) >= 400) throw new Error('Alarm query failed')
   return 'result' in record ? record.result : value
 }
 

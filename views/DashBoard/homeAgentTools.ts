@@ -1,5 +1,6 @@
 import i18n from '@jetlinks-web-core/locales';
 import dayjs from 'dayjs';
+import { parseDateTime } from '@jetlinks-web-core/utils/time';
 import type { HomeAgentCapabilityContext } from '@jetlinks-web-core/layout/components/AiChat/homeAgentCapabilities';
 import {
   clientToolOutput,
@@ -59,7 +60,9 @@ type ApiResponse<T> = { status?: number; success?: boolean; result?: T; message?
 type DashboardResponseItem = { group?: string; data?: Record<string, any> };
 type ToolArgs = Record<string, any>;
 
-const t = (key: string, args?: unknown[]) => i18n.global.t(key, args as any);
+const t = (key: string, args?: unknown[], locale?: string) => locale
+  ? i18n.global.t(key, args || [], { locale })
+  : i18n.global.t(key, args as any);
 
 const DEFAULT_TREND_PARAMS = {
   time: '1h',
@@ -108,10 +111,10 @@ const ensureSuccess = <T>(response: ApiResponse<T> | undefined): T => {
   return (response.result ?? null) as T;
 };
 
-const toCount = (value: unknown) => {
+const toCount = (value: unknown, locale?: string) => {
   const count = typeof value === 'string' && value.trim() ? Number(value) : value;
   if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
-    throw new Error(t('alarmDashboard.homeAgent.tool.invalidCount'));
+    throw new Error(t('alarmDashboard.homeAgent.tool.invalidCount', undefined, locale));
   }
   return count;
 };
@@ -151,11 +154,11 @@ const dashboardTimeScope = (includeCurrent: boolean) => {
   return scope;
 };
 
-const pickMetricParams = (args: ToolArgs, defaults: Record<string, any>, range = resolveDomainAgentTimeRange(args)) => {
+const pickMetricParams = (args: ToolArgs, defaults: Record<string, any>, timeZone?: string, range = resolveDomainAgentTimeRange(args)) => {
   const params: Record<string, any> = {
     ...defaults,
-    from: formatLocalDateTime(range.start, true),
-    to: formatLocalDateTime(range.end, true),
+    from: formatLocalDateTime(range.start, timeZone),
+    to: formatLocalDateTime(range.end, timeZone),
     time: args.time || args.interval || defaults.time,
     format: args.format || defaults.format,
     targetType: normalizeText(args.targetType) || undefined,
@@ -188,13 +191,13 @@ const getDashboardItems = async (request: DashboardMeasurementRequest) => {
 };
 
 // Interval uses calendar units for months and quarters. A partial first bucket can start before the query.
-const coversStart = (bucket: dayjs.Dayjs, interval: string, start: number) => {
+const coversStart = (bucket: dayjs.Dayjs, interval: string, start: number, timeZone?: string) => {
   const match = /^([1-9]\d*)([yqMwdhmsS])$/.exec(interval);
   if (!match) return false;
   const [, amount, unit] = match;
   const end = unit === 'q' ? bucket.add(Number(amount) * 3, 'month')
     : bucket.add(Number(amount), unit === 'S' ? 'ms' : unit as dayjs.ManipulateType);
-  return end.valueOf() > start;
+  return parseDateTime(end.format('YYYY-MM-DD HH:mm:ss.SSS'), timeZone) > start;
 };
 
 // timeString is the only bucket coordinate. A display format may omit the date or collapse adjacent buckets.
@@ -207,31 +210,32 @@ const trendCoordinateFormat = (format: string, interval: string) => {
 };
 
 const toTrendSeries = (
-  items: DashboardResponseItem[], range: { start: number; end: number }, interval: string, displayFormat?: string,
+  items: DashboardResponseItem[], range: { start: number; end: number }, interval: string, displayFormat?: string, locale?: string, timeZone?: string,
 ) => items
   .filter((item) => item.group === 'alarmTrend')
   .map((item) => {
     // The dashboard's numeric timestamp is a bucket index. Only timeString carries the bucket time.
     const time = item.data?.timeString;
     const bucket = typeof time === 'string' ? dayjs(time) : null;
-    if (!bucket?.isValid() || bucket.valueOf() > range.end
-      || (bucket.valueOf() < range.start && !coversStart(bucket, interval, range.start))) {
-      throw new Error(t('alarmDashboard.homeAgent.tool.trend.invalidTime'));
+    if (!bucket?.isValid()) throw new Error(t('alarmDashboard.homeAgent.tool.trend.invalidTime', undefined, locale));
+    const timestamp = timeZone ? parseDateTime(time, timeZone) : bucket.valueOf();
+    if (timestamp > range.end || (timestamp < range.start && !coversStart(bucket, interval, range.start, timeZone))) {
+      throw new Error(t('alarmDashboard.homeAgent.tool.trend.invalidTime', undefined, locale));
     }
     return {
       time: displayFormat ? bucket.format(displayFormat) : time,
-      value: toCount(item.data?.value),
-      timestamp: bucket.valueOf(),
+      value: toCount(item.data?.value, locale),
+      timestamp,
     };
   })
   .sort((left, right) => left.timestamp - right.timestamp);
 
-const toRankItems = (items: DashboardResponseItem[], group: string) => items
+const toRankItems = (items: DashboardResponseItem[], group: string, locale?: string) => items
   .filter((item) => item.group === group)
   .map(({ data }) => ({
     targetId: normalizeText(data?.value?.targetId),
     targetName: normalizeText(data?.value?.targetName || data?.value?.targetId),
-    count: toCount(data?.value?.count),
+    count: toCount(data?.value?.count, locale),
   }));
 
 // AlarmMeasurementUtils applies these equalities before resolving the target type's asset scope.
@@ -245,10 +249,10 @@ const TREND_FILTERS = {
   filterBindings: TREND_FILTER_BINDINGS,
 };
 
-const queryAlarmTrend = async (args: ToolArgs = {}, locale?: string) => {
+const queryAlarmTrend = async (args: ToolArgs = {}, locale?: string, _userMessage?: string, timeZone?: string) => {
   const range = resolveDomainAgentTimeRange(args);
-  const params: Record<string, any> = pickMetricParams(args, DEFAULT_TREND_PARAMS, range);
-  const coordinateFormat = trendCoordinateFormat(params.format, params.time);
+  const params: Record<string, any> = pickMetricParams(args, DEFAULT_TREND_PARAMS, timeZone, range);
+  const coordinateFormat = trendCoordinateFormat(timeZone ? DEFAULT_TREND_PARAMS.format : params.format, params.time);
   const displayFormat = coordinateFormat === params.format ? undefined : metricDateFormat(params.format);
   params.format = coordinateFormat;
   const items = await getDashboardItems(createRequest('trend', 'alarmTrend', params));
@@ -256,7 +260,7 @@ const queryAlarmTrend = async (args: ToolArgs = {}, locale?: string) => {
     TREND_FILTER_BINDINGS.some(binding => binding.valueArgument === key)));
   // The asset-scoped endpoint does not attest a target-type equality.
   const requestedTargetType: string | undefined = params.targetType;
-  const series = toTrendSeries(items, range, params.time, displayFormat);
+  const series = toTrendSeries(items, range, params.time, displayFormat, locale, timeZone);
   // The history endpoint counts triggers per bucket and provides no total or hasMore at the limit.
   const exhaustive = series.length < params.limit
     && series.every((bucket, index) => index === 0 || bucket.timestamp > series[index - 1].timestamp);
@@ -276,19 +280,19 @@ const queryAlarmTrend = async (args: ToolArgs = {}, locale?: string) => {
   });
 };
 
-const queryAlarmRank = async (args: ToolArgs = {}) => {
+const queryAlarmRank = async (args: ToolArgs = {}, locale?: string, timeZone?: string) => {
   const params = {
-    ...pickMetricParams(args, DEFAULT_RANK_PARAMS),
+    ...pickMetricParams(args, DEFAULT_RANK_PARAMS, timeZone),
     group: resolveDomainAgentEnum(args.group ?? args.groupBy, [DEFAULT_RANK_PARAMS.group], {
       name: 'group', defaultValue: DEFAULT_RANK_PARAMS.group, unsupportedValueRecovery: 'terminal',
     }),
     order: normalizeText(args.order || DEFAULT_RANK_PARAMS.order).toLowerCase() === 'asc' ? 'asc' : 'desc',
   };
   const items = await getDashboardItems(createRequest('rank', 'alarmRank', params));
-  return { params, items: toRankItems(items, 'alarmRank') };
+  return { params, items: toRankItems(items, 'alarmRank', locale) };
 };
 
-const getConfigStats = async () => {
+const getConfigStats = async (_args: ToolArgs, locale?: string) => {
   const [total, enabled, disabled] = await Promise.all([
     getAlarmConfigCount({}),
     getAlarmConfigCount({ terms: [{ column: 'state', value: 'enabled' }] }),
@@ -296,9 +300,9 @@ const getConfigStats = async () => {
   ]);
   return {
     ok: true,
-    total: toCount(ensureSuccess<number>(total)),
-    enabled: toCount(ensureSuccess<number>(enabled)),
-    disabled: toCount(ensureSuccess<number>(disabled)),
+    total: toCount(ensureSuccess<number>(total), locale),
+    enabled: toCount(ensureSuccess<number>(enabled), locale),
+    disabled: toCount(ensureSuccess<number>(disabled), locale),
   };
 };
 
@@ -320,15 +324,15 @@ const queryAlarmRecords = async (args: ToolArgs = {}, locale?: string, userMessa
   const state = args.state ?? (current ? ALARM_RECORD_STATE_FILTER.warning : ALARM_RECORD_STATE_FILTER.all);
   if (current && (state !== ALARM_RECORD_STATE_FILTER.warning || args.timeColumn !== undefined
     || args.startTime !== undefined || args.endTime !== undefined)) {
-    throw new DomainAgentInputError('TIME_RANGE_CONFLICT', t('alarmDashboard.homeAgent.tool.records.range'));
+    throw new DomainAgentInputError('TIME_RANGE_CONFLICT', t('alarmDashboard.homeAgent.tool.records.range', undefined, locale));
   }
   const range = current ? undefined : resolveDomainAgentTimeRange(args);
   const timeColumn = args.timeColumn ?? 'alarmTime';
   if (!recordTimeColumns.includes(timeColumn)) {
-    throw new DomainAgentInputError('INVALID_TIME_COLUMN', t('alarmDashboard.homeAgent.tool.records.timeColumn'));
+    throw new DomainAgentInputError('INVALID_TIME_COLUMN', t('alarmDashboard.homeAgent.tool.records.timeColumn', undefined, locale));
   }
   if (!recordStates.includes(state)) {
-    throw new DomainAgentInputError('INVALID_ALARM_STATE', t('alarmDashboard.homeAgent.tool.records.state'));
+    throw new DomainAgentInputError('INVALID_ALARM_STATE', t('alarmDashboard.homeAgent.tool.records.state', undefined, locale));
   }
   const filters = [
     { column: 'state', value: state === ALARM_RECORD_STATE_FILTER.all ? undefined : state },
@@ -355,7 +359,7 @@ const queryAlarmRecords = async (args: ToolArgs = {}, locale?: string, userMessa
   ]);
   const levels = (levelsResponse && ensureSuccess<Record<string, any>>(levelsResponse)?.levels) || [];
   const records = ensureSuccess<{ data?: Array<Record<string, any>>; total?: number }>(recordsResponse);
-  if (!Array.isArray(records?.data)) throw new Error(t('alarmDashboard.homeAgent.tool.records.invalidPage'));
+  if (!Array.isArray(records?.data)) throw new Error(t('alarmDashboard.homeAgent.tool.records.invalidPage', undefined, locale));
   const data = records.data.map((item) => ({
     id: item.id,
     alarmName: item.alarmName,
@@ -374,7 +378,7 @@ const queryAlarmRecords = async (args: ToolArgs = {}, locale?: string, userMessa
   }));
   const total = records.total;
   if (total != null && (!Number.isSafeInteger(total) || total < data.length)) {
-    throw new Error(t('alarmDashboard.homeAgent.tool.records.invalidPage'));
+    throw new Error(t('alarmDashboard.homeAgent.tool.records.invalidPage', undefined, locale));
   }
   const applied = Object.fromEntries(filters.map(({ column, value }) => [column, value]));
   const { targetId, targetType } = applied;
@@ -395,8 +399,8 @@ const queryAlarmRecords = async (args: ToolArgs = {}, locale?: string, userMessa
     items: data,
     total,
     summary: total == null
-      ? t('alarmDashboard.homeAgent.tool.records.returned', [data.length])
-      : t('alarmDashboard.homeAgent.tool.records.summary', [total, data.length]),
+      ? t('alarmDashboard.homeAgent.tool.records.returned', [data.length], locale)
+      : t('alarmDashboard.homeAgent.tool.records.summary', [total, data.length], locale),
   };
 };
 
@@ -730,6 +734,7 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
             hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, timeZoneName: 'longOffset',
           }).format(queriedAt),
           timeColumn: range?.column, filters: page.filters, returned: returnedCount, total: page.total,
+          ...(returnedCount && { stateMeaning: t('alarmDashboard.homeAgent.tool.records.stateMeaning', undefined, locale) }),
         },
       };
       if (page.total == null) {
@@ -803,8 +808,8 @@ export const createAlarmDashboardTools = () => defineClientTools<HomeAgentCapabi
       recordPath: '$',
       ...dashboardColumns(DASHBOARD_RANK_FIELDS),
     }),
-    async (args) => {
-      const result = await queryAlarmRank(args);
+    async (args, locale, _userMessage, timeZone) => {
+      const result = await queryAlarmRank(args, locale, timeZone);
       const evidence = createBoundedQueryEvidence(result.items.length, result.params.limit);
       return clientToolResult.partial(result, {
         displayTruncated: evidence.truncated,

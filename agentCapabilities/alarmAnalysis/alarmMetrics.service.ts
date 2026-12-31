@@ -1,3 +1,5 @@
+import type { AiClientToolCall } from '@jetlinks-web-core/layout/components/AiChat/clientTools'
+import { parseDateTime } from '@jetlinks-web-core/utils/time'
 import {
   createDomainAgentAggregateCardinality,
   createDomainAgentRecordSetCardinality,
@@ -7,6 +9,7 @@ import {
   resolveDomainAgentTimeRange,
 } from '@jetlinks-web-core/layout/components/AiChat/domainAgentTools'
 import { aggregationRecord } from '@rule-engine-manager-ui/api/board'
+import { extractCount } from './alarmData.mapper'
 import { resolveAlarmRecordTargetType } from './alarmData.service'
 import { queryAlarmLevelOptions } from './alarmLevel'
 import type { AlarmLevelOption } from './alarmData.types'
@@ -39,9 +42,9 @@ type AlarmRankGroup = typeof ALARM_RANK_GROUPS[number]
 interface SourceOverview {
   source: ReturnType<typeof sourceValue>
   total: number
-  open: number
-  handled: number
-  handledRate: number
+  warning: number
+  normal: number
+  unknownState: number
   byLevel: Array<{ level: ReturnType<typeof levelValue>; count: number }>
 }
 
@@ -56,6 +59,7 @@ const querySourceOverview = async (
   state: AlarmState | undefined,
   level: AlarmLevelOption | undefined,
   levels: AlarmLevelOption[],
+  locale?: string,
 ): Promise<SourceOverview> => {
   const rows = unwrapAggregationRows(await aggregationRecord(resolveAlarmRecordTargetType(source), {
     columns: [{ column: 'id', alias: 'count', aggregation: 'COUNT' }],
@@ -66,22 +70,24 @@ const querySourceOverview = async (
     filter: { terms: buildAlarmRecordTerms(range, state, level) },
   }))
   const byLevelMap = new Map<number, number>()
-  let open = 0
-  let handled = 0
+  let warning = 0
+  let normal = 0
+  let unknownState = 0
   rows.forEach((row) => {
-    const count = toNumber(row.count)
+    const count = extractCount(row.count)
     const levelNumber = toNumber(row.level)
     if (levelNumber) byLevelMap.set(levelNumber, (byLevelMap.get(levelNumber) || 0) + count)
-    if (dictValue(row.state) === toBackendState('open')) open += count
-    else handled += count
+    const activity = dictValue(row.state)
+    if (activity === toBackendState('open')) warning += count
+    else if (activity === toBackendState('handled')) normal += count
+    else unknownState += count
   })
-  const total = open + handled
   return {
-    source: sourceValue(source),
-    total,
-    open,
-    handled,
-    handledRate: total ? Number(((handled / total) * 100).toFixed(2)) : 0,
+    source: sourceValue(source, locale),
+    total: warning + normal + unknownState,
+    warning,
+    normal,
+    unknownState,
     byLevel: Array.from(byLevelMap.entries())
       .map(([value, count]) => ({ level: levelValue(value, levels), count }))
       .sort((left, right) => left.level.value - right.level.value),
@@ -93,14 +99,11 @@ const mergeOverview = (items: SourceOverview[], levels: AlarmLevelOption[]) => {
   items.forEach(item => item.byLevel.forEach(({ level, count }) => {
     byLevel.set(level.value, (byLevel.get(level.value) || 0) + count)
   }))
-  const total = items.reduce((sum, item) => sum + item.total, 0)
-  const open = items.reduce((sum, item) => sum + item.open, 0)
-  const handled = items.reduce((sum, item) => sum + item.handled, 0)
   return {
-    total,
-    open,
-    handled,
-    handledRate: total ? Number(((handled / total) * 100).toFixed(2)) : 0,
+    total: items.reduce((sum, item) => sum + item.total, 0),
+    warning: items.reduce((sum, item) => sum + item.warning, 0),
+    normal: items.reduce((sum, item) => sum + item.normal, 0),
+    unknownState: items.reduce((sum, item) => sum + item.unknownState, 0),
     byLevel: Array.from(byLevel.entries())
       .map(([value, count]) => ({ level: levelValue(value, levels), count }))
       .sort((left, right) => left.level.value - right.level.value),
@@ -114,30 +117,37 @@ const querySourceTrend = async (
   interval: string,
   state: AlarmState | undefined,
   level: AlarmLevelOption | undefined,
+  timeZone?: string,
 ) => {
-  const format = interval === '1m' || interval === '1h' ? 'yyyy-MM-dd HH:mm' : 'yyyy-MM-dd'
+  const clock = interval === '1m' || interval === '1h' ? ' HH:mm' : ''
   const rows = unwrapAggregationRows(await aggregationRecord(resolveAlarmRecordTargetType(source), {
     columns: [{ column: 'id', alias: 'count', aggregation: 'COUNT' }],
     groupByTime: {
       column: 'alarmTime',
       alias: 'time',
       interval,
-      format,
-      from: formatLocalDateTime(range.start, true),
-      to: formatLocalDateTime(range.end, true),
+      format: `yyyy-MM-dd${clock}`,
+      from: formatLocalDateTime(range.start, timeZone),
+      to: formatLocalDateTime(range.end, timeZone),
     },
     filter: { terms: buildAlarmRecordTerms(range, state, level) },
   }))
   return rows
-    .map(row => ({ time: String(row.time || ''), count: toNumber(row.count) }))
-    .filter(item => item.time)
+    .map(row => {
+      const time = String(row.time || '')
+      // The API uses the same local calendar for group keys and query bounds.
+      const timestamp = parseDateTime(clock ? time : `${time} 00:00`, timeZone)
+      return { time, timestamp, count: extractCount(row.count) }
+    })
     .sort((left, right) => left.time.localeCompare(right.time))
 }
 
-const mergeTrend = (trends: Partial<Record<AlarmRecordSource, Array<{ time: string; count: number }>>>) => {
-  const buckets = new Map<string, { time: string; count: number; bySource: Partial<Record<AlarmRecordSource, number>> }>()
+type TrendPoint = { time: string; timestamp: number; count: number }
+
+const mergeTrend = (trends: Partial<Record<AlarmRecordSource, TrendPoint[]>>) => {
+  const buckets = new Map<string, TrendPoint & { bySource: Partial<Record<AlarmRecordSource, number>> }>()
   Object.entries(trends).forEach(([source, points]) => points?.forEach((point) => {
-    const bucket = buckets.get(point.time) || { time: point.time, count: 0, bySource: {} }
+    const bucket = buckets.get(point.time) || { time: point.time, timestamp: point.timestamp, count: 0, bySource: {} }
     bucket.count += point.count
     bucket.bySource[source as AlarmRecordSource] = point.count
     buckets.set(point.time, bucket)
@@ -161,40 +171,47 @@ const rankGroupColumns = (source: AlarmRecordSource, groupBy: AlarmRankGroup) =>
 }
 
 export const alarmMetricsService = {
-  overview: (args: Record<string, unknown>) => runAlarmTool<Record<string, unknown>>({}, async () => {
+  overview: (args: Record<string, unknown>, _context?: unknown, call?: AiClientToolCall) => runAlarmTool<Record<string, unknown>>({}, async () => {
+    const locale = call?.executionContext?.locale
     const source = resolveAlarmSource(args.source)
     const range = resolveDomainAgentTimeRange(args)
     const state = resolveAlarmState(args.state)
     const [level, levels] = await Promise.all([resolveAlarmLevel(args.level), queryAlarmLevelOptions()])
-    const loaded = await loadAlarmSources(source, item => querySourceOverview(item, range, state, level, levels))
-    const data = mergeOverview(Object.values(loaded.data), levels)
+    const loaded = await loadAlarmSources(source, item => querySourceOverview(item, range, state, level, levels, locale), locale)
+    const bySource = Object.values(loaded.data)
+    const filters = { source, state, level: level?.level }
+    if (loaded.warnings.length) {
+      return createDomainAgentToolResult({
+        domain: 'alarm', status: 'partial', timeRange: range, filters,
+        summary: {}, data: { bySource }, warnings: loaded.warnings, supportsAbsenceClaim: false,
+      })
+    }
+    const data = mergeOverview(bySource, levels)
     return createDomainAgentToolResult({
       domain: 'alarm',
-      status: loaded.warnings.length ? 'partial' : data.total ? undefined : 'empty',
+      status: data.total ? undefined : 'empty',
       timeRange: range,
-      filters: { source, state, level: level?.level },
-      summary: { total: data.total, open: data.open, handled: data.handled, handledRate: data.handledRate },
+      filters,
+      summary: { total: data.total, warning: data.warning, normal: data.normal, unknownState: data.unknownState },
       data,
       total: data.total,
       cardinality: createDomainAgentRecordSetCardinality({ returnedCount: data.total }),
-      warnings: loaded.warnings.length ? loaded.warnings : undefined,
-      supportsAbsenceClaim: loaded.warnings.length === 0 && data.total === 0,
+      supportsAbsenceClaim: data.total === 0,
     })
   }),
 
-  queryTrend: (args: Record<string, unknown>) => runAlarmTool<AggregationRow[]>([], async () => {
+  queryTrend: (args: Record<string, unknown>, _context?: unknown, call?: AiClientToolCall) => runAlarmTool<AggregationRow[]>([], async () => {
+    const locale = call?.executionContext?.locale
     const source = resolveAlarmSource(args.source)
     const range = resolveDomainAgentTimeRange(args)
     const state = resolveAlarmState(args.state)
     const level = await resolveAlarmLevel(args.level)
     const { interval, bucketCount } = resolveTrendInterval(args, range)
-    const loaded = await loadAlarmSources(source, item => querySourceTrend(item, range, interval, state, level))
+    const loaded = await loadAlarmSources(source, item => querySourceTrend(item, range, interval, state, level, call?.environment?.timeZone), locale)
     const data = mergeTrend(loaded.data)
-    const total = data.reduce((sum, item) => sum + item.count, 0)
-    const peak = data.reduce<{ time?: string; count: number }>(
-      (current, item) => item.count > current.count ? item : current,
-      { count: 0 },
-    )
+    const canSummarize = !loaded.warnings.length && data.length > 0
+    const total = canSummarize ? data.reduce((sum, item) => sum + item.count, 0) : undefined
+    const peak = canSummarize ? data.reduce((current, item) => item.count > current.count ? item : current) : undefined
     return createDomainAgentToolResult({
       domain: 'alarm',
       status: loaded.warnings.length ? 'partial' : data.length ? undefined : 'empty',
@@ -208,11 +225,12 @@ export const alarmMetricsService = {
         measurementCount: data.length,
       }),
       warnings: loaded.warnings.length ? loaded.warnings : undefined,
-      supportsAbsenceClaim: loaded.warnings.length === 0 && data.length === 0,
+      supportsAbsenceClaim: false,
     })
   }),
 
-  queryRank: (args: Record<string, unknown>) => runAlarmTool<AggregationRow[]>([], async () => {
+  queryRank: (args: Record<string, unknown>, _context?: unknown, call?: AiClientToolCall) => runAlarmTool<AggregationRow[]>([], async () => {
+    const locale = call?.executionContext?.locale
     const source = resolveAlarmSource(args.source, { allowAll: false }) as AlarmRecordSource
     const range = resolveDomainAgentTimeRange(args)
     const groupBy = resolveDomainAgentEnum(args.groupBy, ALARM_RANK_GROUPS, { name: 'groupBy', defaultValue: 'target' })
@@ -224,21 +242,21 @@ export const alarmMetricsService = {
       filter: { terms: buildAlarmRecordTerms(range) },
     }))
     const data = rows.map(row => ({
-      source: sourceValue(source),
+      source: sourceValue(source, locale),
       id: String(row.key || ''),
       name: groupBy === 'level'
         ? levelValue(toNumber(row.key), levels).text
         : String(row.name || row.key || ''),
       level: groupBy === 'level' ? levelValue(toNumber(row.key), levels) : undefined,
       sceneId: groupBy === 'algorithm' ? String(row.scene || '') : undefined,
-      count: toNumber(row.count),
+      count: extractCount(row.count),
     })).filter(item => item.id).sort((left, right) => right.count - left.count).slice(0, limit)
     return createDomainAgentToolResult({
       domain: 'alarm',
       status: data.length ? undefined : 'empty',
       timeRange: range,
       filters: { source, groupBy, limit },
-      summary: { source: sourceValue(source), groupBy, returned: data.length, requestedLimit: limit },
+      summary: { source: sourceValue(source, locale), groupBy, returned: data.length, requestedLimit: limit },
       data,
       ...createBoundedQueryEvidence(data.length, limit),
     })
