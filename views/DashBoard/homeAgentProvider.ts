@@ -1,3 +1,4 @@
+import { getAlarmConfigurationGuidance } from '../../agentCapabilities/alarmAnalysis/configurationGuidance';
 import i18n from '@jetlinks-web-core/locales';
 import {
   registerHomeAgentCapabilityProvider,
@@ -151,9 +152,10 @@ export const alarmDashboardHomeAgentProvider: HomeAgentCapabilityProvider = {
   getClientTools: (context) => (isAlarmDashboardAvailable(context) ? createAlarmDashboardTools() : []),
   getPromptExamples: (context) => (isAlarmDashboardRoute(context) ? getPromptExamples() : []),
   getWorkflowGuides: (context) => (isAlarmDashboardAvailable(context) ? getWorkflowGuides() : []),
-  getSystemPromptLines: (context) => (isAlarmDashboardRoute(context)
-    ? i18n.global.t('alarmDashboard.homeAgent.prompt.system')
-    : []),
+  getSystemPromptLines: (context) => [
+    ...(isAlarmDashboardRoute(context) ? [i18n.global.t('alarmDashboard.homeAgent.prompt.system')] : []),
+    ...getAlarmConfigurationGuidance(context),
+  ],
 };
 
 export const registerAlarmDashboardHomeAgentProvider = () => (

@@ -8,6 +8,7 @@
               <a-input
                 :placeholder="$t('Base.index.021452-1')"
                 v-model:value="form.name"
+              @update:value="edited.add('name')"
               ></a-input> </a-form-item
           ></a-col>
           <a-col :span="12">
@@ -43,13 +44,14 @@
               <a-select
                 :options="options"
                 v-model:value="form.targetType"
+              @update:value="edited.add('targetType')"
                 :disabled="selectDisable"
               ></a-select>
             </a-form-item>
           </a-col>
         </a-row>
         <a-form-item :label="$t('Base.index.021452-7')" name="level">
-          <a-radio-group v-model:value="form.level" class="levelSelect">
+          <a-radio-group v-model:value="form.level" class="levelSelect" @update:value="edited.add('level')">
             <a-radio-button
               v-for="(item, index) in levelOption"
               :key="index"
@@ -75,6 +77,7 @@
         <a-form-item :label="$t('Base.index.021452-8')" name="description">
           <a-textarea
             v-model:value="form.description"
+            @update:value="edited.add('description')"
             showCount
             :maxlength="200"
           ></a-textarea>
@@ -118,8 +121,14 @@ import { isNoCommunity } from "@jetlinks-web-core/utils/utils";
 import { useI18n } from "vue-i18n";
 import { useAlarmConfigType } from "@rule-engine-manager-ui/hook/useAlarmConfigType";
 import { cloneDeep } from "lodash-es";
+import { useAuthStore, useOrganizationScopeStore, useUserStore } from '@jetlinks-web-core/store';
+import { getProjectCodeFromLocation, getProjectIdFromLocation } from '@jetlinks-web-core/utils/project-runtime';
+import { homeAgentCapabilityRegistry } from '@jetlinks-web-core/layout/components/AiChat/homeAgentRegistry';
+import type { HomeAgentCapabilityContext } from '@jetlinks-web-core/layout/components/AiChat/homeAgentContracts';
+import { useAgentPageFields } from '@jetlinks-web-core/layout/components/AiChat/useAgentPageFields';
+import { createAlarmPrefillTool, type AlarmBasics } from './alarmPrefill';
 
-const { t: $t } = useI18n();
+const { t: $t, locale } = useI18n();
 const route = useRoute();
 let selectDisable = ref(false);
 const alarmConfigurationStore = useAlarmConfigurationStore();
@@ -131,9 +140,10 @@ const permissionKey = inject('alarmConfigurationPermissionKey', 'rule-engine/Ala
 const emit = defineEmits(["change"]);
 
 const queryData = () => {
-  if (route.query?.id) {
-    detail(route.query?.id).then((res) => {
-      if (res.status === 200) {
+  const id = route.query?.id;
+  if (id) {
+    detail(id).then((res) => {
+      if (res.status === 200 && route.query.id === id) {
         emit("change", res?.result?.targetType);
         form.value = cloneDeep(res?.result);
         configurationData.value.current = res.result;
@@ -157,7 +167,7 @@ const queryData = () => {
             },
           ],
         }).then((resq) => {
-          if (resq.status === 200) {
+          if (resq.status === 200 && route.query.id === id) {
             selectDisable.value = !!resq.result.data?.length;
           }
         });
@@ -195,17 +205,82 @@ const rule = {
     },
   ],
 };
-let form = ref({
+const form = ref<AlarmBasics>({
   level: "",
   targetType: "",
   name: "",
   description: "",
 });
 const { supports: options } = useAlarmConfigType(['networkCardPool']);
-let levelOption = ref();
+const levelOption = ref<{ label: string; value: number }[]>([]);
 let loading = ref(false);
 const formRef = ref();
 const menuStory = useMenuStore();
+const edited = new Set<keyof AlarmBasics>();
+const auth = useAuthStore();
+const user = useUserStore();
+const owner = user.userInfo.id;
+const organization = useOrganizationScopeStore();
+const revision = organization.revision;
+const currentProject = () => getProjectCodeFromLocation() || getProjectIdFromLocation();
+const project = currentProject();
+const path = route.fullPath;
+const mounted = ref(false);
+const saved = ref(false);
+onMounted(() => { mounted.value = true });
+onActivated(() => { mounted.value = true });
+onDeactivated(() => { mounted.value = false });
+
+const typeHelp = computed<Record<string, string>>(() => ({
+  product: $t("Base.index.021452-3"),
+  device: $t("Base.index.021452-4"),
+  ...(isNoCommunity ? { organization: $t("Base.index.021452-5") } : {}),
+  scene: $t("Base.index.021452-6"),
+  ...(isNoCommunity ? { collector: $t("Base.index.021452-15") } : {}),
+}));
+const isNew = () => !Object.hasOwn(route.query, 'id') && !('id' in form.value) && !saved.value;
+const inScope = () => mounted.value && !!owner && user.userInfo.id === owner && user.isCurrentSession()
+  && organization.revision === revision && currentProject() === project
+  && [route.params.projectId, route.query.projectId].every(value => value === undefined || value === project);
+useAgentPageFields(permissionKey, () => {
+  if (!inScope() || !auth.hasPermission(permissionKey + (isNew() ? ':add' : ':view'))) return [];
+  const section = $t('Save.index.021441-0');
+  return [
+    { section, name: $t('Base.index.021452-0'), required: true, description: $t('Base.index.021452-10') },
+    {
+      section, name: $t('Base.index.021452-2'), required: true,
+      options: options.value.map(item => Object.hasOwn(typeHelp.value, item.value) ? typeHelp.value[item.value] : item.label),
+    },
+    {
+      section, name: $t('Base.index.021452-7'), required: true,
+      description: $t('alarmPrefill.levelHelp'), options: levelOption.value.map(item => item.label),
+    },
+    { section, name: $t('Base.index.021452-8'), description: $t('Base.index.021452-13') },
+  ];
+}, isNew() ? 'add' : 'view');
+
+const canFill = () => inScope() && route.fullPath === path && isNew()
+  && !loading.value && !selectDisable.value && auth.hasPermission(permissionKey + ':add');
+watch([canFill, options, levelOption, locale], ([allowed, targets, levels], _, onCleanup) => {
+  if (!allowed || !targets.length || !levels.length) return;
+  let registered = true;
+  const current = (context: HomeAgentCapabilityContext) =>
+    registered && canFill() && context.currentRoute.fullPath === path
+    && context.findCurrentMenu?.(permissionKey)?.code === permissionKey;
+  const tool = createAlarmPrefillTool({ form: form.value, targets, levels, edited, isCurrent: current });
+  const provider = {
+    id: 'alarm-configuration-prefill',
+    getClientTools: (context: HomeAgentCapabilityContext) => current(context) ? [tool] : [],
+  };
+  const unregisterHome = homeAgentCapabilityRegistry.register(provider, 'home');
+  const unregisterProject = homeAgentCapabilityRegistry.register(provider, 'general');
+  onCleanup(() => {
+    registered = false;
+    unregisterHome();
+    unregisterProject();
+  });
+}, { flush: 'sync' });
+
 const getLevel = () => {
   queryLevel().then((res) => {
     if (res.status === 200) {
@@ -214,7 +289,7 @@ const getLevel = () => {
         .map((item: { level: number; title: string }) => ({
           label: item.title,
           value: item.level,
-        }));
+        })) ?? [];
     }
   });
 };
@@ -228,6 +303,7 @@ const handleSave = async () => {
         ? await update(form.value)
         : await save(form.value);
       if (res.status === 200) {
+        saved.value = true;
         onlyMessage($t("Base.index.021452-14"));
         loading.value = false;
         emit("change", form.value.targetType);

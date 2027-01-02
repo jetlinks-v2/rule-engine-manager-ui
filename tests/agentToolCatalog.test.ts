@@ -10,10 +10,13 @@ import {
   normalizeAiClientToolRoutingMetadata,
 } from '@jetlinks-web-core/layout/components/AiChat/clientToolRouting';
 import { createBoundedQueryEvidence } from '../agentCapabilities/alarmAnalysis/alarmAnalysis.shared';
+import { createAlarmPrefillTool, type AlarmBasics } from '../views/Alarm/Configuration/Save/Base/alarmPrefill';
+import { getAlarmConfigurationGuidance } from '../agentCapabilities/alarmAnalysis/configurationGuidance';
 import { createAlarmAnalysisTools } from '../agentCapabilities/alarmAnalysis/tools';
 import { targetInputs } from '../views/DashBoard/homeAgentToolInputs';
 import { createAlarmDashboardTools } from '../views/DashBoard/homeAgentTools';
-import { createAiClientToolRuntime } from '@jetlinks-web-core/layout/components/AiChat/clientTools';
+import { createAiClientToolRuntime, type AiClientToolConfirmationRequest } from '@jetlinks-web-core/layout/components/AiChat/clientTools';
+import { createNewNamePrefillTool } from '@jetlinks-web-core/layout/components/AiChat/newNamePrefill';
 import { createRuleInstanceTools, ruleInstanceHomeAgentProvider } from '../views/Instance/homeAgentProvider';
 import { createI18n } from 'vue-i18n';
 import zh from '../locales/lang/zh.json';
@@ -46,6 +49,165 @@ const toolById = (tools: readonly Record<string, any>[], id: string) => {
   assert.ok(tool, id);
   return tool!;
 };
+
+test('alarm guidance is scoped to the currently visible configuration menu and add permission', t => {
+  const globals = globalThis as any;
+  const code = 'rule-engine/Alarm/Configuration';
+  const menu = { code };
+  let granted = false;
+  globals.__ruleEditorActionsTest = { hasPermission: (key: string) => granted && key === code + ':add' };
+  t.after(() => { delete globals.__ruleEditorActionsTest; });
+  const context = { menus: [menu], findCurrentMenu: () => menu } as any;
+  assert.deepEqual(getAlarmConfigurationGuidance(context), []);
+  granted = true;
+  assert.deepEqual(getAlarmConfigurationGuidance(context), ['alarmPrefill.guidance']);
+  assert.deepEqual(getAlarmConfigurationGuidance({ ...context, menus: [] }), []);
+  assert.deepEqual(getAlarmConfigurationGuidance({ ...context, findCurrentMenu: () => undefined }), []);
+});
+
+test('new alarm prefill uses an immutable confirmation and never saves or replays a proposal', async t => {
+  const blank: AlarmBasics = { name: '', targetType: '', level: '', description: '' };
+  const form = { ...blank };
+  const edited = new Set<keyof AlarmBasics>();
+  const levels = [{ value: 1, label: 'Critical' }];
+  let current = true;
+  const tool = createAlarmPrefillTool({
+    form, levels, targets: [{ value: 'device', label: 'Equipment' }], edited, isCurrent: () => current,
+  });
+  const runtime = createAiClientToolRuntime([tool], { includeHelpTool: false });
+  t.after(() => runtime.dispose());
+  const proposal = { name: 'Storage alarm', targetType: 'device', level: 1, description: 'Check current readings' };
+  const confirmations: string[] = [];
+  const invoke = (id: string, args: object, confirm: () => boolean, signal?: AbortSignal) =>
+    runtime.handleClientToolCall({
+      id, toolName: tool.id, arguments: args, signal,
+      requestConfirmation(request) {
+        confirmations.push(request.content);
+        assert.equal(request.allowArgumentEdits, false);
+        return { approved: confirm(), arguments: { name: 'unapproved' } };
+      },
+    }) as Promise<any>;
+
+  assert.ok(tool.confirm && typeof tool.confirm === 'object' && tool.confirm.requireExplicitApproval);
+  for (const invalid of [{}, { name: ' ' }, { name: 'a'.repeat(65) }, { description: 'x'.repeat(201) },
+    { targetType: 'removed' }, { level: '1' }, { level: 2 }, { ...proposal, enabled: true }]) {
+    assert.equal((await invoke('invalid', invalid, () => true)).code, 'alarm.prefill.invalid');
+  }
+  assert.equal(confirmations.length, 0);
+  const rejected = await invoke('rejected', proposal, () => false);
+  assert.equal(rejected.externalExecutionStarted, false);
+  for (const label of ['Storage alarm', 'Equipment', 'Critical', 'Check current readings']) {
+    assert.ok(confirmations[0].includes(label));
+  }
+  assert.deepEqual(form, blank);
+  assert.equal((await invoke('revoked', proposal, () => { current = false; return true; })).code,
+    'alarm.prefill.unavailable');
+  current = true;
+  assert.equal((await invoke('replaced', proposal, () => { levels[0].label = 'Low'; return true; })).code,
+    'alarm.prefill.invalid');
+  const controller = new AbortController();
+  await assert.rejects(invoke('expired', proposal, () => { controller.abort(); return true; }, controller.signal),
+    { name: 'AbortError' });
+  assert.deepEqual(form, blank);
+
+  const accepted = await invoke('accepted', proposal, () => true);
+  assert.deepEqual(form, proposal);
+  assert.deepEqual(accepted.__clientToolOutputs.output0,
+    { status: 'prefilled', fields: ['name', 'targetType', 'level', 'description'], saved: false });
+  const count = confirmations.length;
+  form.name = 'Manual';
+  assert.equal((await invoke('accepted', proposal, () => true)).code, 'alarm.prefill.unavailable');
+  assert.equal((await invoke('existing', { name: 'Other' }, () => true)).code, 'alarm.prefill.conflict');
+  assert.equal(form.name, 'Manual');
+  assert.equal(confirmations.length, count);
+
+  form.name = '';
+  assert.equal((await invoke('cleared', { name: 'Other' }, () => { edited.add('name'); return true; })).code,
+    'alarm.prefill.conflict');
+  assert.equal((await invoke('new-attempt', { name: 'Other' }, () => true)).code, 'alarm.prefill.conflict');
+  assert.equal(form.name, '');
+});
+
+for (const module of ['jetlinks-space-ui', 'device-manager-ui'] as const) {
+  test(module + ' fills only the approved name on the same untouched and authorized form', async t => {
+    let name = 'Page default';
+    let edited = false;
+    let authorized = true;
+    let scope: string | undefined = 'project-a/parent-a';
+    let parent = 'Selected parent';
+    const writes: string[] = [];
+    const confirmations: AiClientToolConfirmationRequest[] = [];
+    const build = () => createNewNamePrefillTool({
+      module, scope: () => scope, scopeLabel: () => parent, isCurrent: () => authorized,
+      read: () => name, edited: () => edited, set: value => { writes.push(value); name = value; },
+      maxLength: 16, label: () => 'New name', description: () => 'Prefill the name without saving.',
+    });
+    let tool = build();
+    const runtime = createAiClientToolRuntime(() => [tool], { includeHelpTool: false });
+    t.after(() => runtime.dispose());
+    const invoke = (id: string, args: Record<string, unknown>, approve = () => true) =>
+      runtime.handleClientToolCall({
+        id, toolName: 'home_agent_prefill_name', arguments: args,
+        requestConfirmation(request) {
+          confirmations.push(request);
+          return { approved: approve(), arguments: { name: 'Not approved' } };
+        },
+      });
+
+    const proposal = { name: 'New area' };
+    await invoke('default', proposal);
+    assert.equal(name, 'Page default');
+    name = '';
+    const invalid = [{}, { name: '   ' }, { name: 'x'.repeat(17) }, { ...proposal, id: 'other' }];
+    for (const [index, args] of invalid.entries()) {
+      await invoke('invalid-' + index, args);
+    }
+    scope = undefined;
+    await invoke('missing-parent', proposal);
+    scope = 'project-a/parent-a';
+    parent = 'x'.repeat(1201);
+    await invoke('truncated-preview', proposal);
+    parent = 'Selected parent';
+    assert.equal(confirmations.length, 0);
+    await invoke('declined', proposal, () => false);
+    await invoke('revoked', proposal, () => { authorized = false; return true; });
+    authorized = true;
+    await invoke('moved', proposal, () => { scope = 'project-a/parent-b'; return true; });
+    scope = 'project-a/parent-a';
+    await invoke('changed-project', proposal, () => { scope = 'project-b/parent-a'; return true; });
+    scope = 'project-a/parent-a';
+    await invoke('renamed', proposal, () => { parent = 'Renamed parent'; return true; });
+    await invoke('typed', proposal, () => { name = 'My edit'; return true; });
+    assert.equal(name, 'My edit');
+    name = '';
+    await invoke('cleared', proposal, () => { edited = true; return true; });
+    await invoke('still-cleared', proposal);
+    assert.deepEqual(confirmations.map(item => item.id),
+      ['declined', 'revoked', 'moved', 'changed-project', 'renamed', 'typed', 'cleared']);
+    assert.equal(name, '');
+    assert.deepEqual(writes, []);
+
+    edited = false;
+    await assert.rejects(invoke('old-form', proposal, () => {
+      tool = build();
+      runtime.refreshClientTools();
+      return true;
+    }), { name: 'AbortError' });
+    assert.deepEqual(writes, []);
+    const accepted = await invoke('fresh', proposal);
+    const shown = confirmations.at(-1)!;
+    assert.equal(shown.allowArgumentEdits, false);
+    assert.deepEqual(shown.arguments, proposal);
+    assert.ok(shown.content.includes(parent) && shown.content.includes(proposal.name));
+    assert.deepEqual(accepted.__clientToolOutputs.output0, { status: 'prefilled', fields: ['name'], saved: false });
+    assert.deepEqual(writes, [proposal.name]);
+    const count = confirmations.length;
+    name = '';
+    await invoke('fresh', proposal);
+    assert.equal(confirmations.length, count);
+    assert.deepEqual(writes, [proposal.name]);
+  });
+}
 
 test('create draft compiles as a defineClientTool write with state-change producer', () => {
   const tools = createRuleInstanceTools();
