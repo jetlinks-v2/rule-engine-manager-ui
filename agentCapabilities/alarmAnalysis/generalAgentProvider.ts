@@ -1,3 +1,4 @@
+import { getAlarmConfigurationGuidance } from './configurationGuidance'
 import i18n from '@jetlinks-web-core/locales'
 import type {
   GeneralAgentCapabilityProvider,
@@ -17,6 +18,7 @@ const findMenu = (context: GeneralAgentContext, anchors: readonly string[]) => (
 export const alarmAnalysisGeneralAgentProvider: GeneralAgentCapabilityProvider = {
   id: ALARM_ANALYSIS_PROVIDER_ID,
   order: 40,
+  getSystemPromptLines: getAlarmConfigurationGuidance,
   getCapabilities: (context) => {
     const eventsMenu = findMenu(context, ALARM_MENU_ANCHORS.events)
     if (!eventsMenu) return []
